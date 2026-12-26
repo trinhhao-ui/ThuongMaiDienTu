@@ -33,6 +33,14 @@ const formSchema = z.object({
 type FormData = z.infer<typeof formSchema>
 
 export const Route = createFileRoute("/login")({
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } => ({
+    redirect:
+      typeof search.redirect === "string" &&
+      search.redirect.startsWith("/") &&
+      !search.redirect.startsWith("//")
+        ? search.redirect
+        : undefined,
+  }),
   component: Login,
   beforeLoad: async () => {
     if (isLoggedIn()) {
@@ -51,7 +59,8 @@ export const Route = createFileRoute("/login")({
 })
 
 function Login() {
-  const { loginMutation } = useAuth()
+  const { redirect: redirectTarget } = Route.useSearch()
+  const { loginMutation } = useAuth(redirectTarget)
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     mode: "onBlur",

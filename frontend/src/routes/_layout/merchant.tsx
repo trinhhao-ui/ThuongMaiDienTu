@@ -4,6 +4,7 @@ import {
   DollarSign,
   Package,
   Power,
+  Settings,
   TicketPercent,
 } from "lucide-react"
 
@@ -16,6 +17,7 @@ import { MerchantLedgerTab } from "@/components/Merchant/MerchantLedgerTab"
 import { MerchantMenuTab } from "@/components/Merchant/MerchantMenuTab"
 import { MerchantOrdersTab } from "@/components/Merchant/MerchantOrdersTab"
 import { MerchantRegistrationCard } from "@/components/Merchant/MerchantRegistrationCard"
+import { MerchantSettingsTab } from "@/components/Merchant/MerchantSettingsTab"
 import { MerchantVouchersTab } from "@/components/Merchant/MerchantVouchersTab"
 import { ModifierManagerDialog } from "@/components/Merchant/ModifierManagerDialog"
 import { Badge } from "@/components/ui/badge"
@@ -213,6 +215,10 @@ function MerchantPortal() {
             <DollarSign className="size-4" />
             Lịch sử Đối soát
           </TabsTrigger>
+          <TabsTrigger value="SETTINGS" className="gap-1.5">
+            <Settings className="size-4" />
+            Cài đặt quán
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="ORDERS" className="mt-4 w-full min-w-0">
@@ -260,6 +266,14 @@ function MerchantPortal() {
 
         <TabsContent value="LEDGER" className="mt-4 w-full min-w-0">
           <MerchantLedgerTab rows={dash?.recent_ledger ?? []} />
+        </TabsContent>
+
+        <TabsContent value="SETTINGS" className="mt-4 w-full min-w-0">
+          <MerchantSettingsTab
+            store={store}
+            isSaving={m.updateStoreProfileMutation.isPending}
+            onSave={(body) => m.updateStoreProfileMutation.mutate(body)}
+          />
         </TabsContent>
       </Tabs>
 

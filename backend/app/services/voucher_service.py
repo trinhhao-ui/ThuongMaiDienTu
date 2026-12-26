@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.models.voucher import DiscountType, Voucher
 
@@ -41,7 +42,11 @@ def calculate_discount(
     if voucher.discount_type == DiscountType.FIXED:
         discount = min(int(voucher.discount_value), int(subtotal))
     elif voucher.discount_type == DiscountType.PERCENT:
-        raw = round(int(subtotal) * int(voucher.discount_value) / 100)
+        raw = int(
+            (Decimal(subtotal) * Decimal(voucher.discount_value) / Decimal(100)).quantize(
+                Decimal("1"), rounding=ROUND_HALF_UP
+            )
+        )
         if voucher.max_discount is not None:
             raw = min(raw, int(voucher.max_discount))
         discount = min(raw, int(subtotal))

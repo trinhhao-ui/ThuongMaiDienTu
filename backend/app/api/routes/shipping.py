@@ -5,7 +5,7 @@ from typing import Any
 from fastapi import APIRouter, Header, HTTPException, Request, status
 from sqlmodel import select
 
-from app.api.deps import CurrentUser, MerchantStoreDep, SessionDep
+from app.api.deps import ApprovedMerchantStoreDep, CurrentUser, SessionDep
 from app.api.routes.orders import _build_sub_order_public
 from app.core.config import settings
 from app.models.order import SubOrder, SubOrderPublic
@@ -47,6 +47,7 @@ def get_shipping_quote(
         to_district=body.to_district,
         fulfillment_type=body.fulfillment_type,
         weight_grams=body.weight_grams,
+        to_city=body.to_city,
     )
 
 
@@ -57,7 +58,7 @@ def get_shipping_quote(
 def merchant_dispatch_sub_order(
     sub_order_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     current_user: CurrentUser,
 ) -> Any:
     sub_order = session.get(SubOrder, sub_order_id)
@@ -137,11 +138,15 @@ def simulate_mock_shipping_event(
 
     store = session.get(Store, sub_order.store_id)
     is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
-    is_merchant_owner = store is not None and store.owner_id == current_user.id
+    is_merchant_owner = (
+        store is not None
+        and store.owner_id == current_user.id
+        and store.status == StoreStatus.APPROVED
+    )
     if not (is_admin or is_merchant_owner):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the store merchant or an admin can simulate carrier webhooks",
+            detail="Only an approved store merchant or an admin can simulate carrier webhooks",
         )
 
     shipment = session.exec(

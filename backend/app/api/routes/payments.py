@@ -15,7 +15,10 @@ from app.models.payment import (
     VNPayCreateUrlResponse,
 )
 from app.models.user import UserRole
-from app.services.state_machine import cancel_order_for_payment_failure
+from app.services.state_machine import (
+    cancel_order_for_payment_failure,
+    reconcile_cancelled_sub_orders_on_payment,
+)
 from app.services.vnpay_service import (
     build_payment_url,
     process_ipn,
@@ -57,6 +60,10 @@ def create_vnpay_payment_url(
         )
     if str(order.payment_status) == PaymentStatus.PAID.value:
         raise HTTPException(status_code=400, detail="Order is already paid")
+    if order.grand_total <= 0:
+        raise HTTPException(
+            status_code=400, detail="VNPay cannot process 0 VND orders"
+        )
     _ensure_order_payable(session, order)
 
     client_ip = request.client.host if request.client else "127.0.0.1"
@@ -141,7 +148,11 @@ def mock_complete_payment(
 
     response_code = "00" if body.success else "99"
     if body.success:
-        order.payment_status = PaymentStatus.PAID
+        reconcile_cancelled_sub_orders_on_payment(
+            session,
+            order,
+            late_reason="Thanh toán Mock hoàn tất sau khi đơn con đã bị hủy",
+        )
     else:
         order.payment_status = PaymentStatus.FAILED
         cancel_order_for_payment_failure(

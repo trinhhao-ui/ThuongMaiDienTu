@@ -165,6 +165,7 @@ def compute_sub_order_calculation(
     store_lines: list[tuple[CartItem, Product, Product | None, list[Modifier], int]],
     fulfillment_type: FulfillmentType,
     to_district: str,
+    to_city: str = "TP.HCM",
     store_voucher_code: str | None,
     voucher_by_code: dict[str, Voucher],
 ) -> dict[str, Any]:
@@ -181,6 +182,7 @@ def compute_sub_order_calculation(
         to_district=to_district,
         fulfillment_type=fulfillment_type,
         weight_grams=store_weight,
+        to_city=to_city,
     )
     original_shipping_fee = quote.shipping_fee
     shipping_fee = original_shipping_fee
@@ -229,8 +231,8 @@ def compute_sub_order_calculation(
         else settings.DEFAULT_COMMISSION_RATE
     )
     platform_fee = calculate_platform_fee_vnd(net_after_store, commission_rate)
-    # Store FREESHIP subsidy is funded by the merchant (deducted from merchant payout)
-    merchant_payout = max(0, net_after_store - platform_fee - store_shipping_subsidy)
+    # Store FREESHIP subsidy is funded by the merchant; do not clamp at 0 so ledger reconciles to 0
+    merchant_payout = net_after_store - platform_fee - store_shipping_subsidy
 
     return {
         "store": store,

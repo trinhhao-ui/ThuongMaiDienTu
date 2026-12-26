@@ -111,7 +111,7 @@ export function OrderCard({
                 Thanh toán lại VNPay
               </Button>
             )}
-            <span className="font-bold text-orange-600">
+            <span className="whitespace-nowrap font-bold text-orange-600">
               {formatVnd(order.grand_total)}
             </span>
           </div>
@@ -272,7 +272,7 @@ export function OrderCard({
                           .join(", ")})`
                       : ""}
                   </span>
-                  <span className="font-medium">
+                  <span className="shrink-0 whitespace-nowrap font-medium">
                     {formatVnd(item.line_total)}
                   </span>
                 </div>
@@ -285,7 +285,7 @@ export function OrderCard({
                 {formatVnd(so.platform_discount_allocated)} · Ship 3PL:{" "}
                 {formatVnd(so.shipping_fee)}
               </span>
-              <span className="font-semibold text-foreground">
+              <span className="whitespace-nowrap font-semibold text-foreground">
                 Khách trả: {formatVnd(so.customer_paid)}
               </span>
             </div>

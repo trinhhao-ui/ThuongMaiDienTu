@@ -54,7 +54,8 @@ class Settings(BaseSettings):
             self.EMAILS_FROM_NAME = self.PROJECT_NAME
         return self
 
-    EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 48
+    EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 1
+    ENABLE_BACKGROUND_EXPIRY_WORKER: bool = True
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -69,6 +70,14 @@ class Settings(BaseSettings):
     DEFAULT_COMMISSION_RATE: float = 0.15
     ENABLE_MOCK_PAYMENT: bool = False
     RATE_LIMIT_ENABLED: bool = True
+    TRUSTED_PROXIES: str = ""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def trusted_proxies_set(self) -> frozenset[str]:
+        return frozenset(
+            ip.strip() for ip in self.TRUSTED_PROXIES.split(",") if ip.strip()
+        )
 
     # 3PL Logistics Integrations (AhaMove v3 + GHN v2 + Sandbox Simulator)
     ENABLE_MOCK_SHIPPING: bool = False

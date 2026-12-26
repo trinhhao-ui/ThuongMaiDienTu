@@ -4,7 +4,12 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import col, select
 
-from app.api.deps import MerchantStoreDep, SessionDep, require_roles
+from app.api.deps import (
+    ApprovedMerchantStoreDep,
+    MerchantStoreDep,
+    SessionDep,
+    require_roles,
+)
 from app.core.logging_utils import normalize_vietnamese_text
 from app.models.store import (
     Store,
@@ -126,7 +131,7 @@ def get_merchant_store(store: MerchantStoreDep) -> Any:
 @router.patch("/merchant/store", response_model=StorePublic)
 def update_merchant_store(
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: StoreUpdate,
 ) -> Any:
     update_data = body.model_dump(exclude_unset=True)

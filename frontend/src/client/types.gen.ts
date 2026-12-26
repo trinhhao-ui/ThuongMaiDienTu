@@ -21,6 +21,10 @@ export type AdminDashboardPublic = {
      */
     total_platform_subsidy?: number;
     /**
+     * Total Store Shipping Subsidy
+     */
+    total_store_shipping_subsidy?: number;
+    /**
      * Net Platform Revenue
      */
     net_platform_revenue?: number;
@@ -641,7 +645,7 @@ export type OrderPublic = {
 /**
  * OrderStatus
  */
-export type OrderStatus = 'PENDING' | 'PREPARING' | 'PACKING' | 'DELIVERING' | 'COMPLETED' | 'CANCELLED';
+export type OrderStatus = 'PENDING' | 'PREPARING' | 'PACKING' | 'DISPATCHING' | 'DELIVERING' | 'COMPLETED' | 'CANCELLED';
 
 /**
  * OrdersPublic
@@ -963,6 +967,84 @@ export type ProductsPublic = {
 };
 
 /**
+ * RefundRecordPublic
+ */
+export type RefundRecordPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Order Id
+     */
+    order_id: string;
+    /**
+     * Sub Order Id
+     */
+    sub_order_id?: string | null;
+    /**
+     * Payment Txn Ref
+     */
+    payment_txn_ref?: string;
+    order_payment_status?: PaymentStatus | null;
+    /**
+     * Amount
+     */
+    amount: number;
+    /**
+     * Reason
+     */
+    reason: string;
+    status: RefundStatus;
+    /**
+     * Resolved At
+     */
+    resolved_at?: string | null;
+    /**
+     * Resolved By Id
+     */
+    resolved_by_id?: string | null;
+    /**
+     * Resolution Note
+     */
+    resolution_note?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
+
+/**
+ * RefundRecordResolveRequest
+ */
+export type RefundRecordResolveRequest = {
+    status: RefundStatus;
+    /**
+     * Resolution Note
+     */
+    resolution_note?: string | null;
+};
+
+/**
+ * RefundRecordsPublic
+ */
+export type RefundRecordsPublic = {
+    /**
+     * Data
+     */
+    data: Array<RefundRecordPublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * RefundStatus
+ */
+export type RefundStatus = 'PENDING' | 'COMPLETED' | 'REJECTED';
+
+/**
  * ReorderResponse
  */
 export type ReorderResponse = {
@@ -1220,6 +1302,10 @@ export type ShippingQuoteRequest = {
      * To District
      */
     to_district: string;
+    /**
+     * To City
+     */
+    to_city?: string;
     fulfillment_type: FulfillmentType;
     /**
      * Weight Grams
@@ -4046,6 +4132,74 @@ export type paymentsMockCompletePaymentResponses = {
 };
 
 export type paymentsMockCompletePaymentResponse = paymentsMockCompletePaymentResponses[keyof paymentsMockCompletePaymentResponses];
+
+export type refundsAdminListRefundsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Status
+         */
+        status?: RefundStatus | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/admin/refunds';
+};
+
+export type refundsAdminListRefundsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type refundsAdminListRefundsError = refundsAdminListRefundsErrors[keyof refundsAdminListRefundsErrors];
+
+export type refundsAdminListRefundsResponses = {
+    /**
+     * Successful Response
+     */
+    200: RefundRecordsPublic;
+};
+
+export type refundsAdminListRefundsResponse = refundsAdminListRefundsResponses[keyof refundsAdminListRefundsResponses];
+
+export type refundsAdminResolveRefundData = {
+    body: RefundRecordResolveRequest;
+    path: {
+        /**
+         * Refund Id
+         */
+        refund_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/refunds/{refund_id}';
+};
+
+export type refundsAdminResolveRefundErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type refundsAdminResolveRefundError = refundsAdminResolveRefundErrors[keyof refundsAdminResolveRefundErrors];
+
+export type refundsAdminResolveRefundResponses = {
+    /**
+     * Successful Response
+     */
+    200: RefundRecordPublic;
+};
+
+export type refundsAdminResolveRefundResponse = refundsAdminResolveRefundResponses[keyof refundsAdminResolveRefundResponses];
 
 export type reviewsCreateReviewData = {
     body: ReviewCreate;

@@ -31,6 +31,11 @@ const makeIdempotencyKey = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random()}`
 
+const getApiErrorDetail = (err: unknown): string | undefined =>
+  err instanceof AxiosError
+    ? (err.response?.data as { detail?: string })?.detail
+    : undefined
+
 export function useCheckoutFlow(initialType?: CartType) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -46,6 +51,7 @@ export function useCheckoutFlow(initialType?: CartType) {
     phone: "",
     addressLine: "",
     district: "",
+    wardCode: "",
     city: "TP.HCM",
   })
   const [addressHydrated, setAddressHydrated] = useState(false)
@@ -60,6 +66,7 @@ export function useCheckoutFlow(initialType?: CartType) {
   const idempotencyKeyRef = useRef<string>(makeIdempotencyKey())
 
   const debouncedDistrict = useDebounce(draft.district.trim(), 350)
+  const debouncedCity = useDebounce(draft.city.trim(), 350)
 
   useEffect(() => {
     if (initialType) {
@@ -69,11 +76,6 @@ export function useCheckoutFlow(initialType?: CartType) {
       setStoreDiscountPreviews({})
     }
   }, [initialType])
-
-  useEffect(() => {
-    setStoreDiscountPreviews({})
-    setPlatformPreview(null)
-  }, [])
 
   const paymentConfigQuery = useQuery({
     queryKey: ["payment-config"],
@@ -102,6 +104,7 @@ export function useCheckoutFlow(initialType?: CartType) {
       phone: addr.phone,
       addressLine: addr.address_line,
       district: addr.district,
+      wardCode: addr.ward_code ?? "",
       city: addr.city ?? "TP.HCM",
     })
   }, [])
@@ -208,6 +211,7 @@ export function useCheckoutFlow(initialType?: CartType) {
         storeId,
         cartType,
         debouncedDistrict || "Quận 1",
+        debouncedCity || "TP.HCM",
         Math.max(100, grp.weightGrams),
       ],
       queryFn: async () =>
@@ -216,6 +220,7 @@ export function useCheckoutFlow(initialType?: CartType) {
             body: {
               store_id: storeId,
               to_district: debouncedDistrict || "Quận 1",
+              to_city: debouncedCity || "TP.HCM",
               fulfillment_type: cartType,
               weight_grams: Math.max(100, grp.weightGrams),
             },
@@ -289,19 +294,15 @@ export function useCheckoutFlow(initialType?: CartType) {
         return next
       })
       setPlatformPreview(null)
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Mã giảm giá của quán không hợp lệ")
+      toast.error(getApiErrorDetail(err) || "Mã giảm giá của quán không hợp lệ")
     },
   })
 
   const previewPlatformMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (overrideCode?: string) =>
       VouchersService.previewVoucher({
         body: {
-          code: platformVoucher.trim(),
+          code: (overrideCode ?? platformVoucher).trim(),
           subtotal: estNetAfterStore,
           shipping_fee: estShippingAfterStore,
         },
@@ -317,11 +318,7 @@ export function useCheckoutFlow(initialType?: CartType) {
     },
     onError: (err) => {
       setPlatformPreview(null)
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Mã giảm giá không hợp lệ")
+      toast.error(getApiErrorDetail(err) || "Mã giảm giá không hợp lệ")
     },
   })
 
@@ -348,13 +345,19 @@ export function useCheckoutFlow(initialType?: CartType) {
         body: {
           fulfillment_type: cartType,
           payment_method: paymentMethod,
-          shipping_address: {
-            recipient_name: draft.recipientName.trim(),
-            phone: draft.phone.replace(/\s+/g, ""),
-            address_line: draft.addressLine.trim(),
-            district: draft.district.trim(),
-            city: draft.city.trim() || "TP.HCM",
-          },
+          address_id: selectedAddressId ?? null,
+          shipping_address: selectedAddressId
+            ? null
+            : {
+                recipient_name: draft.recipientName.trim(),
+                phone: draft.phone.replace(/\s+/g, ""),
+                address_line: draft.addressLine.trim(),
+                district: draft.district.trim(),
+                city: draft.city.trim() || "TP.HCM",
+                ...(draft.wardCode?.trim()
+                  ? { ward_code: draft.wardCode.trim() }
+                  : {}),
+              },
           store_voucher_codes: cleanedStoreVouchers,
           platform_voucher_code: platformVoucher.trim()
             ? platformVoucher.trim().toUpperCase()
@@ -419,12 +422,9 @@ export function useCheckoutFlow(initialType?: CartType) {
       navigate({ to: "/orders" })
     },
     onError: (err) => {
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
       toast.error(
-        detail || "Đặt hàng thất bại. Vui lòng kiểm tra lại giỏ hàng.",
+        getApiErrorDetail(err) ||
+          "Đặt hàng thất bại. Vui lòng kiểm tra lại giỏ hàng.",
       )
     },
     onSettled: () => {
@@ -446,8 +446,10 @@ export function useCheckoutFlow(initialType?: CartType) {
     enableMockPayment,
     selectedAddressId,
     draft,
-    updateDraft: (patch: Partial<ShippingAddressDraft>) =>
-      setDraft((prev) => ({ ...prev, ...patch })),
+    updateDraft: (patch: Partial<ShippingAddressDraft>) => {
+      setSelectedAddressId(null)
+      setDraft((prev) => ({ ...prev, ...patch }))
+    },
     applyAddress,
     showAddressDialog,
     setShowAddressDialog,

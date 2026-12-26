@@ -5,7 +5,12 @@ import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
-import { type UserPublic, UsersService } from "@/client"
+import {
+  type UserPublic,
+  type UserRole,
+  UsersService,
+  type UserUpdate,
+} from "@/client"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -33,19 +38,19 @@ import { handleError } from "@/utils"
 
 const formSchema = z
   .object({
-    email: z.email({ message: "Invalid email address" }),
+    email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
+    role: z.enum(["CUSTOMER", "MERCHANT", "ADMIN"]),
     password: z
       .string()
-      .min(8, { message: "Password must be at least 8 characters" })
+      .min(8, { message: "Mật khẩu phải có ít nhất 8 ký tự" })
       .optional()
       .or(z.literal("")),
     confirm_password: z.string().optional(),
-    is_superuser: z.boolean().optional(),
     is_active: z.boolean().optional(),
   })
   .refine((data) => !data.password || data.password === data.confirm_password, {
-    message: "The passwords don't match",
+    message: "Mật khẩu xác nhận không khớp",
     path: ["confirm_password"],
   })
 
@@ -61,6 +66,10 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
   const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
 
+  const initialRole: UserRole = user.is_superuser
+    ? "ADMIN"
+    : (user.role ?? "CUSTOMER")
+
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
     mode: "onBlur",
@@ -68,16 +77,16 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
     defaultValues: {
       email: user.email,
       full_name: user.full_name ?? undefined,
-      is_superuser: user.is_superuser,
+      role: initialRole,
       is_active: user.is_active,
     },
   })
 
   const mutation = useMutation({
-    mutationFn: (data: FormData) =>
+    mutationFn: (data: UserUpdate) =>
       UsersService.updateUser({ path: { user_id: user.id }, body: data }),
     onSuccess: () => {
-      showSuccessToast("User updated successfully")
+      showSuccessToast("Đã cập nhật tài khoản thành công")
       setIsOpen(false)
       onSuccess()
     },
@@ -88,10 +97,14 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
   })
 
   const onSubmit = (data: FormData) => {
-    // exclude confirm_password from submission data and remove password if empty
-    const { confirm_password: _, ...submitData } = data
-    if (!submitData.password) {
-      delete submitData.password
+    const { confirm_password: _, ...rest } = data
+    const submitData: UserUpdate = {
+      email: rest.email,
+      full_name: rest.full_name,
+      role: rest.role as UserRole,
+      is_superuser: rest.role === "ADMIN",
+      is_active: rest.is_active,
+      ...(rest.password ? { password: rest.password } : {}),
     }
     mutation.mutate(submitData)
   }
@@ -103,15 +116,15 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
         onClick={() => setIsOpen(true)}
       >
         <Pencil />
-        Edit User
+        Chỉnh sửa
       </DropdownMenuItem>
       <DialogContent className="sm:max-w-md">
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)}>
             <DialogHeader>
-              <DialogTitle>Edit User</DialogTitle>
+              <DialogTitle>Chỉnh sửa tài khoản</DialogTitle>
               <DialogDescription>
-                Update the user details below.
+                Cập nhật thông tin và phân quyền tài khoản người dùng.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
@@ -125,7 +138,7 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                     </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Email"
+                        placeholder="email@unopizza.vn"
                         type="email"
                         {...field}
                         required
@@ -141,9 +154,35 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                 name="full_name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Full Name</FormLabel>
+                    <FormLabel>Họ tên</FormLabel>
                     <FormControl>
-                      <Input placeholder="Full name" type="text" {...field} />
+                      <Input
+                        placeholder="Nguyễn Văn A"
+                        type="text"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="role"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Vai trò</FormLabel>
+                    <FormControl>
+                      <select
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                        value={field.value}
+                        onChange={field.onChange}
+                      >
+                        <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
+                        <option value="MERCHANT">Cửa hàng (MERCHANT)</option>
+                        <option value="ADMIN">Quản trị viên (ADMIN)</option>
+                      </select>
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -155,10 +194,10 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                 name="password"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Set Password</FormLabel>
+                    <FormLabel>Đặt lại mật khẩu (tùy chọn)</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Password"
+                        placeholder="Để trống nếu không đổi"
                         type="password"
                         {...field}
                       />
@@ -173,31 +212,15 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                 name="confirm_password"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Confirm Password</FormLabel>
+                    <FormLabel>Xác nhận mật khẩu mới</FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Password"
+                        placeholder="Nhập lại mật khẩu mới"
                         type="password"
                         {...field}
                       />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="is_superuser"
-                render={({ field }) => (
-                  <FormItem className="flex items-center gap-3 space-y-0">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <FormLabel className="font-normal">Is superuser?</FormLabel>
                   </FormItem>
                 )}
               />
@@ -213,7 +236,9 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                         onCheckedChange={field.onChange}
                       />
                     </FormControl>
-                    <FormLabel className="font-normal">Is active?</FormLabel>
+                    <FormLabel className="font-normal">
+                      Đang hoạt động
+                    </FormLabel>
                   </FormItem>
                 )}
               />
@@ -222,11 +247,11 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
             <DialogFooter>
               <DialogClose asChild>
                 <Button variant="outline" disabled={mutation.isPending}>
-                  Cancel
+                  Hủy
                 </Button>
               </DialogClose>
               <LoadingButton type="submit" loading={mutation.isPending}>
-                Save
+                Lưu thay đổi
               </LoadingButton>
             </DialogFooter>
           </form>

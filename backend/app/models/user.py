@@ -1,11 +1,23 @@
+import re
 import uuid
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from pydantic import EmailStr
-from sqlalchemy import Column, String, TypeDecorator
+from pydantic import EmailStr, field_validator
+from sqlalchemy import Column, Integer, String, TypeDecorator
 from sqlmodel import Field, SQLModel
+
+VN_PHONE_RE = re.compile(r"^(0|\+84)[35789]\d{8}$")
+
+
+def validate_vn_phone(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = re.sub(r"\s+", "", value.strip())
+    if not VN_PHONE_RE.match(cleaned):
+        raise ValueError("Invalid Vietnamese phone number (expected 10 digits, e.g. 0909123456)")
+    return cleaned
 
 
 def get_datetime_utc() -> datetime:
@@ -94,6 +106,10 @@ class User(UserBase, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     hashed_password: str
+    token_version: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0"),
+    )
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     deleted_at: datetime | None = Field(default=None)
 
@@ -126,7 +142,12 @@ class UserAddressBase(SQLModel):
 
 
 class UserAddressCreate(UserAddressBase):
-    pass
+    @field_validator("phone")
+    @classmethod
+    def _validate_phone(cls, v: str) -> str:
+        res = validate_vn_phone(v)
+        assert res is not None
+        return res
 
 
 class UserAddressUpdate(SQLModel):
@@ -137,6 +158,11 @@ class UserAddressUpdate(SQLModel):
     ward_code: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, min_length=1, max_length=100)
     is_default: bool | None = None
+
+    @field_validator("phone")
+    @classmethod
+    def _validate_phone(cls, v: str | None) -> str | None:
+        return validate_vn_phone(v)
 
 
 class UserAddress(UserAddressBase, table=True):
@@ -170,6 +196,8 @@ class Token(SQLModel):
 
 class TokenPayload(SQLModel):
     sub: str | None = None
+    tv: int | None = None
+    purpose: str | None = None
 
 
 class NewPassword(SQLModel):

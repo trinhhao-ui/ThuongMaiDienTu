@@ -17,6 +17,7 @@ class OrderStatus(StrEnum):
     PENDING = "PENDING"
     PREPARING = "PREPARING"
     PACKING = "PACKING"
+    DISPATCHING = "DISPATCHING"
     DELIVERING = "DELIVERING"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
@@ -35,6 +36,12 @@ class PaymentStatus(StrEnum):
     REFUND_REQUIRED = "REFUND_REQUIRED"
     PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED"
     REFUNDED = "REFUNDED"
+
+
+class RefundStatus(StrEnum):
+    PENDING = "PENDING"
+    COMPLETED = "COMPLETED"
+    REJECTED = "REJECTED"
 
 
 class Order(SQLModel, table=True):
@@ -101,7 +108,8 @@ class SubOrder(SQLModel, table=True):
     commission_rate_snapshot: float = Field(ge=0.0, le=1.0)
     customer_paid: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     platform_fee: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
-    merchant_payout: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    # Signed BigInteger: may go negative when store_shipping_subsidy exceeds net - platform_fee
+    merchant_payout: int = Field(sa_column=Column(BigInteger, nullable=False))
     cancel_reason: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=get_datetime_utc)
     updated_at: datetime = Field(default_factory=get_datetime_utc)
@@ -136,10 +144,15 @@ class RefundRecord(SQLModel, table=True):
     )
     amount: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     reason: str = Field(max_length=500)
-    status: str = Field(
-        default="PENDING",
+    status: RefundStatus = Field(
+        default=RefundStatus.PENDING,
         sa_column=Column(String(20), nullable=False, server_default="PENDING"),
     )
+    resolved_at: datetime | None = Field(default=None)
+    resolved_by_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", nullable=True, ondelete="SET NULL"
+    )
+    resolution_note: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
@@ -271,4 +284,29 @@ class OrdersPublic(SQLModel):
 
 class SubOrdersPublic(SQLModel):
     data: list[SubOrderPublic]
+    count: int
+
+
+class RefundRecordResolveRequest(SQLModel):
+    status: RefundStatus
+    resolution_note: str | None = Field(default=None, max_length=500)
+
+
+class RefundRecordPublic(SQLModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    sub_order_id: uuid.UUID | None = None
+    payment_txn_ref: str = ""
+    order_payment_status: PaymentStatus | None = None
+    amount: int
+    reason: str
+    status: RefundStatus
+    resolved_at: datetime | None = None
+    resolved_by_id: uuid.UUID | None = None
+    resolution_note: str | None = None
+    created_at: datetime
+
+
+class RefundRecordsPublic(SQLModel):
+    data: list[RefundRecordPublic]
     count: int

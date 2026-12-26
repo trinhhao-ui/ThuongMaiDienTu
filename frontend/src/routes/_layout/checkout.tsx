@@ -1,5 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AlertTriangle, Flame, Package, ShieldCheck } from "lucide-react"
+import { useState } from "react"
 
 import type { CartType } from "@/client"
 import { AddAddressDialog } from "@/components/Checkout/AddAddressDialog"
@@ -36,6 +37,7 @@ export const Route = createFileRoute("/_layout/checkout")({
 function CheckoutPage() {
   const { type } = Route.useSearch()
   const flow = useCheckoutFlow(type)
+  const [piiConsent, setPiiConsent] = useState(false)
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">
@@ -121,10 +123,10 @@ function CheckoutPage() {
                 onChangeVoucherCode={(code) =>
                   flow.updateStoreVoucher(storeId, code)
                 }
-                onPreviewVoucher={(shippingFee) =>
+                onPreviewVoucher={(shippingFee, codeOverride) =>
                   flow.previewStoreMutation.mutate({
                     storeId,
-                    code: flow.storeVouchers[storeId] ?? "",
+                    code: codeOverride ?? flow.storeVouchers[storeId] ?? "",
                     subtotal: grp.subtotal,
                     shippingFee,
                   })
@@ -137,17 +139,36 @@ function CheckoutPage() {
               <AlertTitle>
                 Bảo vệ dữ liệu cá nhân (Nghị định 13/2023/NĐ-CP)
               </AlertTitle>
-              <AlertDescription className="text-xs">
-                Khi xác nhận đặt hàng, bạn đồng ý để Unopizza chia sẻ thông tin
-                giao nhận (Họ tên người nhận, Số điện thoại, Địa chỉ giao hàng)
-                cho đối tác vận chuyển bên thứ 3 (
-                <strong>
-                  {flow.cartType === "INSTANT"
-                    ? "AhaMove (SGN-BIKE)"
-                    : "Giao Hàng Nhanh (GHN)"}
-                </strong>
-                ) chỉ nhằm mục đích giao nhận đơn hàng và không lưu trữ dữ liệu
-                PII trên log hệ thống.
+              <AlertDescription className="space-y-2.5 text-xs">
+                <p>
+                  Để giao nhận đơn hàng, Unopizza cần chia sẻ Họ tên người nhận,
+                  Số điện thoại và Địa chỉ giao hàng cho đối tác vận chuyển (
+                  <strong>
+                    {flow.cartType === "INSTANT"
+                      ? "AhaMove (SGN-BIKE)"
+                      : "Giao Hàng Nhanh (GHN)"}
+                  </strong>
+                  ). Dữ liệu PII không bị ghi vào log hệ thống và bạn có thể yêu
+                  cầu xóa/ẩn danh hóa bất cứ lúc nào trong phần Cài đặt tài
+                  khoản.
+                </p>
+                <label
+                  htmlFor="pii-consent-checkbox"
+                  className="flex cursor-pointer items-start gap-2.5 rounded-md border border-blue-200 bg-white/80 p-2.5 text-xs font-medium text-blue-950 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-100"
+                >
+                  <input
+                    id="pii-consent-checkbox"
+                    type="checkbox"
+                    checked={piiConsent}
+                    onChange={(e) => setPiiConsent(e.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 cursor-pointer accent-blue-600"
+                  />
+                  <span>
+                    Tôi đồng ý để Unopizza xử lý và chia sẻ thông tin giao nhận
+                    nêu trên cho đối tác vận chuyển nhằm thực hiện đơn hàng này
+                    (bắt buộc theo Điều 11, NĐ 13/2023/NĐ-CP).
+                  </span>
+                </label>
               </AlertDescription>
             </Alert>
           </div>
@@ -157,8 +178,8 @@ function CheckoutPage() {
               platformVouchers={flow.platformVouchersList}
               platformVoucherCode={flow.platformVoucher}
               onChangePlatformVoucher={flow.updatePlatformVoucher}
-              onPreviewPlatformVoucher={() =>
-                flow.previewPlatformMutation.mutate()
+              onPreviewPlatformVoucher={(codeOverride) =>
+                flow.previewPlatformMutation.mutate(codeOverride)
               }
               isPreviewPlatformPending={flow.previewPlatformMutation.isPending}
               paymentMethod={flow.paymentMethod}
@@ -171,7 +192,7 @@ function CheckoutPage() {
               storeShippingDiscount={flow.storeShippingDiscount}
               platformPreview={flow.platformPreview}
               hasUnavailableItem={flow.hasUnavailableItem}
-              canSubmit={!flow.addressValidationError}
+              canSubmit={!flow.addressValidationError && piiConsent}
               isCheckoutPending={flow.checkoutMutation.isPending}
               onConfirmCheckout={() => flow.checkoutMutation.mutate()}
             />

@@ -17,7 +17,11 @@ from app.models.shipping import (
     ShippingQuoteResponse,
 )
 from app.models.store import Store
-from app.services.shipping.constants import OUTER_DISTRICTS, normalize_district
+from app.services.shipping.constants import (
+    OUTER_DISTRICTS,
+    normalize_district,
+    validate_hcmc_service_area,
+)
 from app.services.shipping.ghn_adapter import GHNAdapter as GHNAdapter
 
 logger = logging.getLogger(__name__)
@@ -28,7 +32,12 @@ class CarrierAdapter(Protocol):
     service_code: str
 
     def quote(
-        self, store: Store, to_district: str, weight_grams: int
+        self,
+        store: Store,
+        to_district: str,
+        weight_grams: int,
+        *,
+        to_city: str = "TP.HCM",
     ) -> ShippingQuoteResponse: ...
 
     def create_shipment(
@@ -76,9 +85,17 @@ class AhaMoveAdapter:
         )
 
     def quote(
-        self, store: Store, to_district: str, weight_grams: int
+        self,
+        store: Store,
+        to_district: str,
+        weight_grams: int,
+        *,
+        to_city: str = "TP.HCM",
     ) -> ShippingQuoteResponse:
         _ = weight_grams
+        validate_hcmc_service_area(
+            to_district, to_city, service_label="AhaMove (Pizza Giao Ngay)"
+        )
         if settings.AHAMOVE_TOKEN:
             try:
                 url = f"{settings.AHAMOVE_API_URL.rstrip('/')}/v3/orders/estimates"
@@ -110,7 +127,7 @@ class AhaMoveAdapter:
                         shipping_fee=max(0, total_fee),
                         eta_minutes=eta,
                         is_mock=False,
-                        breakdown=f"AhaMove Staging v3 ({self.service_code}): {total_fee:,} ₫",
+                        breakdown=f"AhaMove Staging v3 ({self.service_code}): {total_fee:,} ₫".replace(",", "."),
                     )
             except Exception as exc:
                 logger.warning("AhaMove estimate call failed: %s", exc)
@@ -135,7 +152,8 @@ class AhaMoveAdapter:
     ) -> dict[str, Any]:
         snap = order.shipping_address_snapshot or {}
         to_district = str(snap.get("district", store.district))
-        quote = self.quote(store, to_district, weight_grams)
+        to_city = str(snap.get("city", "TP.HCM"))
+        quote = self.quote(store, to_district, weight_grams, to_city=to_city)
         cod_amount = (
             sub_order.customer_paid
             if order.payment_method == PaymentMethod.COD
@@ -272,6 +290,8 @@ def quote_shipping_fee(
     to_district: str,
     fulfillment_type: FulfillmentType,
     weight_grams: int = 500,
+    *,
+    to_city: str = "TP.HCM",
 ) -> ShippingQuoteResponse:
     adapter = get_adapter_for_fulfillment(fulfillment_type)
-    return adapter.quote(store, to_district, weight_grams)
+    return adapter.quote(store, to_district, weight_grams, to_city=to_city)

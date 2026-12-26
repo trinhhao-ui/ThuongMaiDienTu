@@ -10,10 +10,28 @@ export type UserTableData = UserPublic & {
   isCurrentUser: boolean
 }
 
+function getRoleBadge(user: UserTableData) {
+  const effectiveRole = user.is_superuser ? "ADMIN" : user.role
+  if (effectiveRole === "ADMIN") {
+    return <Badge variant="default">Quản trị viên</Badge>
+  }
+  if (effectiveRole === "MERCHANT") {
+    return (
+      <Badge
+        variant="outline"
+        className="border-orange-400 text-orange-700 dark:text-orange-300"
+      >
+        Cửa hàng
+      </Badge>
+    )
+  }
+  return <Badge variant="secondary">Khách hàng</Badge>
+}
+
 export const columns: ColumnDef<DataTableFeatures, UserTableData>[] = [
   {
     accessorKey: "full_name",
-    header: "Full Name",
+    header: "Họ tên",
     cell: ({ row }) => {
       const fullName = row.original.full_name
       return (
@@ -21,11 +39,11 @@ export const columns: ColumnDef<DataTableFeatures, UserTableData>[] = [
           <span
             className={cn("font-medium", !fullName && "text-muted-foreground")}
           >
-            {fullName || "N/A"}
+            {fullName || "Chưa cập nhật"}
           </span>
           {row.original.isCurrentUser && (
             <Badge variant="outline" className="text-xs">
-              You
+              Bạn
             </Badge>
           )}
         </div>
@@ -40,17 +58,13 @@ export const columns: ColumnDef<DataTableFeatures, UserTableData>[] = [
     ),
   },
   {
-    accessorKey: "is_superuser",
-    header: "Role",
-    cell: ({ row }) => (
-      <Badge variant={row.original.is_superuser ? "default" : "secondary"}>
-        {row.original.is_superuser ? "Superuser" : "User"}
-      </Badge>
-    ),
+    accessorKey: "role",
+    header: "Vai trò",
+    cell: ({ row }) => getRoleBadge(row.original),
   },
   {
     accessorKey: "is_active",
-    header: "Status",
+    header: "Trạng thái",
     cell: ({ row }) => (
       <div className="flex items-center gap-2">
         <span
@@ -60,14 +74,14 @@ export const columns: ColumnDef<DataTableFeatures, UserTableData>[] = [
           )}
         />
         <span className={row.original.is_active ? "" : "text-muted-foreground"}>
-          {row.original.is_active ? "Active" : "Inactive"}
+          {row.original.is_active ? "Hoạt động" : "Đã khóa"}
         </span>
       </div>
     ),
   },
   {
     id: "actions",
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <span className="sr-only">Thao tác</span>,
     cell: ({ row }) => (
       <div className="flex justify-end">
         <UserActionsMenu user={row.original} />

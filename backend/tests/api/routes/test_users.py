@@ -8,8 +8,12 @@ from app import crud
 from app.core.config import settings
 from app.core.security import verify_password
 from app.models import User, UserCreate
-from tests.utils.user import create_random_user
-from tests.utils.utils import random_email, random_lower_string
+from tests.utils.user import create_random_user, user_authentication_headers
+from tests.utils.utils import (
+    get_superuser_token_headers,
+    random_email,
+    random_lower_string,
+)
 
 
 def test_get_users_superuser_me(
@@ -245,14 +249,17 @@ def test_update_password_me(
     verified, _ = verify_password(new_password, user_db.hashed_password)
     assert verified
 
-    # Revert to the old password to keep consistency in test
+    # Old token must be revoked after password change; re-login with new password to revert
+    new_headers = user_authentication_headers(
+        client=client, email=settings.FIRST_SUPERUSER, password=new_password
+    )
     old_data = {
         "current_password": new_password,
         "new_password": settings.FIRST_SUPERUSER_PASSWORD,
     }
     r = client.patch(
         f"{settings.API_V1_STR}/users/me/password",
-        headers=superuser_token_headers,
+        headers=new_headers,
         json=old_data,
     )
     db.refresh(user_db)
@@ -262,6 +269,8 @@ def test_update_password_me(
         settings.FIRST_SUPERUSER_PASSWORD, user_db.hashed_password
     )
     assert verified
+    # Refresh module-scoped superuser token after token_version bump
+    superuser_token_headers.update(get_superuser_token_headers(client))
 
 
 def test_update_password_me_incorrect_password(

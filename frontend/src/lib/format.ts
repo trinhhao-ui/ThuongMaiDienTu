@@ -6,9 +6,16 @@ export const ORDER_STATUS_LABELS: Record<string, string> = {
   PENDING: "Chờ xác nhận",
   PREPARING: "Đang nướng bánh",
   PACKING: "Đang đóng gói",
+  DISPATCHING: "Đang điều phối 3PL",
   DELIVERING: "Đang giao hàng",
   COMPLETED: "Hoàn thành",
   CANCELLED: "Đã hủy",
+}
+
+export const REFUND_STATUS_LABELS: Record<string, string> = {
+  PENDING: "Chờ hoàn tiền",
+  COMPLETED: "Đã hoàn tiền",
+  REJECTED: "Từ chối hoàn",
 }
 
 export const PAYMENT_STATUS_LABELS: Record<string, string> = {

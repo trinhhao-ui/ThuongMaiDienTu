@@ -5,7 +5,7 @@ import { useState } from "react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
 
-import { type UserCreate, UsersService } from "@/client"
+import { type UserCreate, type UserRole, UsersService } from "@/client"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -33,20 +33,20 @@ import { handleError } from "@/utils"
 
 const formSchema = z
   .object({
-    email: z.email({ message: "Invalid email address" }),
+    email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
+    role: z.enum(["CUSTOMER", "MERCHANT", "ADMIN"]),
     password: z
       .string()
-      .min(1, { message: "Password is required" })
-      .min(8, { message: "Password must be at least 8 characters" }),
+      .min(1, { message: "Vui lòng nhập mật khẩu" })
+      .min(8, { message: "Mật khẩu phải có ít nhất 8 ký tự" }),
     confirm_password: z
       .string()
-      .min(1, { message: "Please confirm your password" }),
-    is_superuser: z.boolean(),
+      .min(1, { message: "Vui lòng xác nhận mật khẩu" }),
     is_active: z.boolean(),
   })
   .refine((data) => data.password === data.confirm_password, {
-    message: "The passwords don't match",
+    message: "Mật khẩu xác nhận không khớp",
     path: ["confirm_password"],
   })
 
@@ -64,17 +64,17 @@ const AddUser = () => {
     defaultValues: {
       email: "",
       full_name: "",
+      role: "CUSTOMER",
       password: "",
       confirm_password: "",
-      is_superuser: false,
-      is_active: false,
+      is_active: true,
     },
   })
 
   const mutation = useMutation({
     mutationFn: (data: UserCreate) => UsersService.createUser({ body: data }),
     onSuccess: () => {
-      showSuccessToast("User created successfully")
+      showSuccessToast("Đã tạo tài khoản thành công")
       form.reset()
       setIsOpen(false)
     },
@@ -85,7 +85,12 @@ const AddUser = () => {
   })
 
   const onSubmit = (data: FormData) => {
-    mutation.mutate(data)
+    const { confirm_password: _, ...rest } = data
+    mutation.mutate({
+      ...rest,
+      role: rest.role as UserRole,
+      is_superuser: rest.role === "ADMIN",
+    })
   }
 
   return (
@@ -93,14 +98,14 @@ const AddUser = () => {
       <DialogTrigger asChild>
         <Button className="my-4">
           <Plus className="mr-2" />
-          Add User
+          Thêm tài khoản
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add User</DialogTitle>
+          <DialogTitle>Thêm tài khoản mới</DialogTitle>
           <DialogDescription>
-            Fill in the form below to add a new user to the system.
+            Điền thông tin bên dưới để cấp tài khoản mới trong hệ thống.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -116,7 +121,7 @@ const AddUser = () => {
                     </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Email"
+                        placeholder="email@unopizza.vn"
                         type="email"
                         {...field}
                         required
@@ -132,9 +137,35 @@ const AddUser = () => {
                 name="full_name"
                 render={({ field }) => (
                   <FormItem>
-                    <FormLabel>Full Name</FormLabel>
+                    <FormLabel>Họ tên</FormLabel>
                     <FormControl>
-                      <Input placeholder="Full name" type="text" {...field} />
+                      <Input
+                        placeholder="Nguyễn Văn A"
+                        type="text"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="role"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Vai trò</FormLabel>
+                    <FormControl>
+                      <select
+                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                        value={field.value}
+                        onChange={field.onChange}
+                      >
+                        <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
+                        <option value="MERCHANT">Cửa hàng (MERCHANT)</option>
+                        <option value="ADMIN">Quản trị viên (ADMIN)</option>
+                      </select>
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -147,11 +178,11 @@ const AddUser = () => {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      Set Password <span className="text-destructive">*</span>
+                      Đặt mật khẩu <span className="text-destructive">*</span>
                     </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Password"
+                        placeholder="Ít nhất 8 ký tự"
                         type="password"
                         {...field}
                         required
@@ -168,34 +199,18 @@ const AddUser = () => {
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel>
-                      Confirm Password{" "}
+                      Xác nhận mật khẩu{" "}
                       <span className="text-destructive">*</span>
                     </FormLabel>
                     <FormControl>
                       <Input
-                        placeholder="Password"
+                        placeholder="Nhập lại mật khẩu"
                         type="password"
                         {...field}
                         required
                       />
                     </FormControl>
                     <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="is_superuser"
-                render={({ field }) => (
-                  <FormItem className="flex items-center gap-3 space-y-0">
-                    <FormControl>
-                      <Checkbox
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
-                      />
-                    </FormControl>
-                    <FormLabel className="font-normal">Is superuser?</FormLabel>
                   </FormItem>
                 )}
               />
@@ -211,7 +226,9 @@ const AddUser = () => {
                         onCheckedChange={field.onChange}
                       />
                     </FormControl>
-                    <FormLabel className="font-normal">Is active?</FormLabel>
+                    <FormLabel className="font-normal">
+                      Kích hoạt tài khoản ngay
+                    </FormLabel>
                   </FormItem>
                 )}
               />
@@ -220,11 +237,11 @@ const AddUser = () => {
             <DialogFooter>
               <DialogClose asChild>
                 <Button variant="outline" disabled={mutation.isPending}>
-                  Cancel
+                  Hủy
                 </Button>
               </DialogClose>
               <LoadingButton type="submit" loading={mutation.isPending}>
-                Save
+                Lưu
               </LoadingButton>
             </DialogFooter>
           </form>

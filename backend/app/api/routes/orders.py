@@ -4,7 +4,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlmodel import Session, col, func, select
 
-from app.api.deps import CurrentUser, MerchantStoreDep, SessionDep, require_roles
+from app.api.deps import (
+    ApprovedMerchantStoreDep,
+    CurrentUser,
+    MerchantStoreDep,
+    SessionDep,
+    require_roles,
+)
 from app.models.cart import CartItemAdd, CartType
 from app.models.catalog import FulfillmentType, Modifier, Product
 from app.models.order import (
@@ -401,7 +407,7 @@ def merchant_update_sub_order_status(
     sub_order_id: uuid.UUID,
     body: SubOrderStatusUpdate,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     current_user: CurrentUser,
 ) -> Any:
     sub_order = session.get(SubOrder, sub_order_id)

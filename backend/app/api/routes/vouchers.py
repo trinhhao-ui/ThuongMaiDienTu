@@ -5,7 +5,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import col, select
 
-from app.api.deps import MerchantStoreDep, SessionDep, require_roles
+from app.api.deps import (
+    ApprovedMerchantStoreDep,
+    MerchantStoreDep,
+    SessionDep,
+    require_roles,
+)
 from app.models.user import UserRole
 from app.models.voucher import (
     Voucher,
@@ -163,7 +168,7 @@ def merchant_list_store_vouchers(
 )
 def merchant_create_store_voucher(
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: VoucherCreate,
 ) -> Any:
     code = body.code.strip().upper()
@@ -184,7 +189,7 @@ def merchant_create_store_voucher(
 def merchant_update_store_voucher(
     voucher_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: VoucherUpdate,
 ) -> Any:
     voucher = session.get(Voucher, voucher_id)

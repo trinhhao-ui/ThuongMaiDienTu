@@ -144,7 +144,8 @@ function StoreMenuPage() {
   const handleAddStandard = (id: string) => {
     if (!isLoggedIn()) {
       toast.info("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng")
-      navigate({ to: "/login" })
+      const next = `${window.location.pathname}${window.location.search}`
+      navigate({ to: "/login", search: { redirect: next } })
       return
     }
     addStandardMutation.mutate(id)
@@ -211,7 +212,9 @@ function StoreMenuPage() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-2xl">{store.name}</CardTitle>
+                <h1 className="text-2xl leading-none font-bold tracking-tight">
+                  {store.name}
+                </h1>
                 <Badge
                   className={storeOpen ? "bg-emerald-600 text-white" : ""}
                   variant={storeOpen ? "default" : "secondary"}

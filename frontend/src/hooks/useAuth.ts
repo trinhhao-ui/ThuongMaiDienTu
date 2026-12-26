@@ -15,7 +15,14 @@ const isLoggedIn = () => {
   return localStorage.getItem("access_token") !== null
 }
 
-const useAuth = () => {
+const sanitizeRedirect = (target?: string): string => {
+  if (target?.startsWith("/") && !target.startsWith("//")) {
+    return target
+  }
+  return "/"
+}
+
+const useAuth = (redirectTo?: string) => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { showErrorToast } = useCustomToast()
@@ -49,7 +56,8 @@ const useAuth = () => {
     mutationFn: login,
     onSuccess: () => {
       queryClient.clear()
-      navigate({ to: "/" })
+      const dest = sanitizeRedirect(redirectTo)
+      navigate({ href: dest })
     },
     onError: handleError.bind(showErrorToast),
   })

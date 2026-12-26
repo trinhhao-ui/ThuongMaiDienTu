@@ -2,7 +2,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlmodel import col, func, select
+from sqlmodel import col, delete, func, select
 
 from app import crud
 from app.api.deps import (
@@ -17,9 +17,11 @@ from app.models import (
     Order,
     OrderStatus,
     Store,
+    StoreStatus,
     SubOrder,
     UpdatePassword,
     User,
+    UserAddress,
     UserCreate,
     UserPublic,
     UserRegister,
@@ -121,6 +123,7 @@ def update_password_me(
         )
     hashed_password = get_password_hash(body.new_password)
     current_user.hashed_password = hashed_password
+    current_user.token_version += 1
     session.add(current_user)
     session.commit()
     return Message(message="Password updated successfully")
@@ -135,11 +138,12 @@ def read_user_me(current_user: CurrentUser) -> Any:
 
 
 def _delete_or_anonymize_user(session: SessionDep, user: User) -> None:
-    """Block deletion with active orders; soft-delete/anonymize if financial history exists."""
+    """Block deletion with active customer/store orders; scrub PII & suspend stores on soft-delete."""
     active_statuses = [
         OrderStatus.PENDING.value,
         OrderStatus.PREPARING.value,
         OrderStatus.PACKING.value,
+        OrderStatus.DISPATCHING.value,
         OrderStatus.DELIVERING.value,
     ]
     active_order = session.exec(
@@ -156,19 +160,54 @@ def _delete_or_anonymize_user(session: SessionDep, user: User) -> None:
             detail="Cannot delete account while active orders are in progress",
         )
 
-    has_history = (
-        session.exec(select(Order.id).where(Order.customer_id == user.id)).first()
-        is not None
-        or session.exec(select(Store.id).where(Store.owner_id == user.id)).first()
-        is not None
+    owned_stores = list(
+        session.exec(select(Store).where(Store.owner_id == user.id)).all()
     )
+    owned_store_ids = [s.id for s in owned_stores]
+    if owned_store_ids:
+        active_store_order = session.exec(
+            select(SubOrder.id).where(
+                col(SubOrder.store_id).in_(owned_store_ids),
+                col(SubOrder.status).in_(active_statuses),
+            )
+        ).first()
+        if active_store_order is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Cannot delete merchant account while store has active orders in progress",
+            )
+
+    # Always erase saved personal address book (NĐ 13/2023/NĐ-CP Điều 16)
+    session.execute(delete(UserAddress).where(col(UserAddress.user_id) == user.id))
+
+    customer_orders = list(
+        session.exec(select(Order).where(Order.customer_id == user.id)).all()
+    )
+    has_history = bool(customer_orders) or bool(owned_stores)
     if has_history:
         user.is_active = False
         user.deleted_at = get_datetime_utc()
+        user.token_version += 1
         user.email = f"deleted-{user.id.hex[:12]}@anonymized.local"
         user.full_name = "Tài khoản đã xóa"
         user.phone = None
         session.add(user)
+
+        for order in customer_orders:
+            old_snap = order.shipping_address_snapshot or {}
+            order.shipping_address_snapshot = {
+                "recipient_name": "Đã ẩn danh",
+                "phone": "[REDACTED]",
+                "address_line": "[Đã ẩn danh theo NĐ 13/2023/NĐ-CP]",
+                "district": old_snap.get("district", ""),
+                "city": old_snap.get("city", ""),
+            }
+            session.add(order)
+
+        for store in owned_stores:
+            store.status = StoreStatus.SUSPENDED
+            store.is_accepting_orders = False
+            session.add(store)
     else:
         session.delete(user)
     session.commit()

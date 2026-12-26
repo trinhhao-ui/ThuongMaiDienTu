@@ -4,10 +4,27 @@ from enum import StrEnum
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
+from pydantic import field_validator
 from sqlalchemy import BigInteger, CheckConstraint, Column, String
 from sqlmodel import Field, SQLModel
 
 from app.models.user import get_datetime_utc
+
+
+def _validate_safe_image_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if not (
+        lower.startswith("/")
+        or lower.startswith("https://")
+        or lower.startswith("http://")
+    ):
+        raise ValueError("image_url must be a relative path or http(s) URL")
+    return cleaned
 
 
 class FulfillmentType(StrEnum):
@@ -44,6 +61,11 @@ class ProductCreate(SQLModel):
     is_half_eligible: bool = False
     is_active: bool = True
 
+    @field_validator("image_url")
+    @classmethod
+    def _check_image_url(cls, v: str | None) -> str | None:
+        return _validate_safe_image_url(v)
+
 
 class ProductUpdate(SQLModel):
     name: str | None = Field(default=None, min_length=1, max_length=180)
@@ -54,6 +76,11 @@ class ProductUpdate(SQLModel):
     weight_grams: int | None = Field(default=None, ge=1, le=50_000)
     is_half_eligible: bool | None = None
     is_active: bool | None = None
+
+    @field_validator("image_url")
+    @classmethod
+    def _check_image_url(cls, v: str | None) -> str | None:
+        return _validate_safe_image_url(v)
 
 
 class Product(ProductBase, table=True):

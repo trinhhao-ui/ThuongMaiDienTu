@@ -212,7 +212,8 @@ function HomeMarketplace() {
                           variant="secondary"
                           className="absolute top-2 right-2 bg-background/90 text-xs backdrop-blur"
                         >
-                          Phù hợp {Math.round(hit.similarity_score * 100)}%
+                          <Sparkles className="mr-1 size-3 text-orange-500" />
+                          Gợi ý AI
                         </Badge>
                       </div>
                       <CardHeader className="pb-2">

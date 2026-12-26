@@ -156,7 +156,8 @@ export function PizzaConfiguratorModal({
     if (!isLoggedIn()) {
       toast.info("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng")
       onClose()
-      navigate({ to: "/login" })
+      const next = `${window.location.pathname}${window.location.search}`
+      navigate({ to: "/login", search: { redirect: next } })
       return
     }
     fn()
@@ -273,7 +274,7 @@ export function PizzaConfiguratorModal({
                         Ghép Half-and-Half (2 nửa vị)
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Giá nền = max(nửa 1, nửa 2) + tổng giá tùy chọn
+                        Tính theo giá vị cao hơn giữa 2 nửa + tùy chọn thêm
                       </p>
                     </div>
                     <Checkbox
@@ -397,7 +398,7 @@ export function PizzaConfiguratorModal({
               )}
 
               {/* Quantity & Add to INSTANT Cart */}
-              <div className="flex items-center justify-between gap-4 border-t pt-4">
+              <div className="sticky bottom-0 z-10 -mx-6 flex items-center justify-between gap-4 border-t bg-background px-6 pt-3 pb-1">
                 <div className="flex items-center gap-2">
                   <Button
                     size="sm"

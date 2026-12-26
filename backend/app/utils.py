@@ -6,7 +6,7 @@ from typing import Any
 
 import emails
 import jwt
-from jinja2 import Template
+from jinja2 import Environment, select_autoescape
 from jwt.exceptions import InvalidTokenError
 
 from app.core import security
@@ -22,11 +22,14 @@ class EmailData:
     subject: str
 
 
+_JINJA_ENV = Environment(autoescape=select_autoescape(default=True))
+
+
 def render_email_template(*, template_name: str, context: dict[str, Any]) -> str:
     template_str = (
         Path(__file__).parent / "email-templates" / template_name
-    ).read_text()
-    template: Template = Template(template_str)
+    ).read_text(encoding="utf-8")
+    template = _JINJA_ENV.from_string(template_str)
     html_content = template.render(context)
     return html_content
 
@@ -85,8 +88,9 @@ def generate_reset_password_email(email_to: str, email: str, token: str) -> Emai
 
 
 def generate_new_account_email(
-    email_to: str, username: str, password: str
+    email_to: str, username: str, password: str = ""
 ) -> EmailData:
+    _ = password  # Never transmit plaintext passwords via email
     project_name = settings.PROJECT_NAME
     subject = f"{project_name} - New account for user {username}"
     html_content = render_email_template(
@@ -94,7 +98,6 @@ def generate_new_account_email(
         context={
             "project_name": settings.PROJECT_NAME,
             "username": username,
-            "password": password,
             "email": email_to,
             "link": settings.FRONTEND_HOST,
         },
@@ -102,24 +105,41 @@ def generate_new_account_email(
     return EmailData(html_content=html_content, subject=subject)
 
 
-def generate_password_reset_token(email: str) -> str:
+def generate_password_reset_token(email: str, *, token_version: int = 0) -> str:
     delta = timedelta(hours=settings.EMAIL_RESET_TOKEN_EXPIRE_HOURS)
     now = datetime.now(UTC)
     expires = now + delta
     exp = expires.timestamp()
     encoded_jwt = jwt.encode(
-        {"exp": exp, "nbf": now, "sub": email},
+        {
+            "exp": exp,
+            "nbf": now,
+            "sub": email,
+            "purpose": "password_reset",
+            "tv": token_version,
+        },
         settings.SECRET_KEY,
         algorithm=security.ALGORITHM,
     )
     return encoded_jwt
 
 
-def verify_password_reset_token(token: str) -> str | None:
+def verify_password_reset_token_payload(token: str) -> tuple[str, int] | None:
     try:
         decoded_token = jwt.decode(
             token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
         )
-        return str(decoded_token["sub"])
+        if decoded_token.get("purpose") != "password_reset":
+            return None
+        sub = decoded_token.get("sub")
+        tv = decoded_token.get("tv")
+        if not sub or not isinstance(tv, int):
+            return None
+        return str(sub), tv
     except InvalidTokenError:
         return None
+
+
+def verify_password_reset_token(token: str) -> str | None:
+    payload = verify_password_reset_token_payload(token)
+    return payload[0] if payload else None

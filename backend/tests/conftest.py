@@ -62,8 +62,11 @@ def _cleanup_all_tables(session: Session) -> None:
 def db() -> Generator[Session]:
     # Enable deterministic offline 3PL & mock payment simulators for automated tests
     # (production defaults in app.core.config remain fail-closed = False).
+    # Disable rate limiting across unrelated tests; rate-limit tests explicitly re-enable it.
     settings.ENABLE_MOCK_SHIPPING = True
     settings.ENABLE_MOCK_PAYMENT = True
+    settings.RATE_LIMIT_ENABLED = False
+    settings.ENABLE_BACKGROUND_EXPIRY_WORKER = False
     with Session(engine) as session:
         _cleanup_all_tables(session)
         init_db(session)

@@ -18,6 +18,7 @@ export interface ShippingAddressDraft {
   phone: string
   addressLine: string
   district: string
+  wardCode?: string
   city: string
 }
 

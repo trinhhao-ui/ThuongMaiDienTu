@@ -5,7 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
 
-from app.api.deps import MerchantStoreDep, SessionDep
+from app.api.deps import ApprovedMerchantStoreDep, MerchantStoreDep, SessionDep
 from app.models.catalog import (
     FulfillmentType,
     Modifier,
@@ -145,7 +145,7 @@ def merchant_list_products(
 )
 def merchant_create_product(
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: ProductCreate,
     background_tasks: BackgroundTasks,
 ) -> Any:
@@ -172,7 +172,7 @@ def merchant_create_product(
 def merchant_update_product(
     product_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: ProductUpdate,
     background_tasks: BackgroundTasks,
 ) -> Any:
@@ -223,7 +223,7 @@ def merchant_get_product_detail(
 def merchant_delete_product(
     product_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
 ) -> Message:
     product = session.get(Product, product_id)
     if not product or product.store_id != store.id:
@@ -256,7 +256,7 @@ def merchant_delete_product(
 def merchant_create_modifier_group(
     product_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: ModifierGroupCreate,
 ) -> Any:
     product = session.get(Product, product_id)
@@ -281,7 +281,7 @@ def merchant_create_modifier_group(
 def merchant_create_modifier(
     group_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: ModifierCreate,
 ) -> Any:
     group = session.get(ModifierGroup, group_id)
@@ -302,7 +302,7 @@ def merchant_create_modifier(
 def merchant_update_modifier(
     modifier_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
     body: ModifierUpdate,
 ) -> Any:
     modifier = session.get(Modifier, modifier_id)
@@ -326,7 +326,7 @@ def merchant_update_modifier(
 def merchant_delete_modifier_group(
     group_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
 ) -> Message:
     group = session.get(ModifierGroup, group_id)
     if not group:
@@ -343,7 +343,7 @@ def merchant_delete_modifier_group(
 def merchant_delete_modifier(
     modifier_id: uuid.UUID,
     session: SessionDep,
-    store: MerchantStoreDep,
+    store: ApprovedMerchantStoreDep,
 ) -> Message:
     modifier = session.get(Modifier, modifier_id)
     if not modifier:

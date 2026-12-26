@@ -11,7 +11,7 @@ from sqlmodel import Session, select
 from app.core import security
 from app.core.config import settings
 from app.core.db import engine
-from app.models import Store, TokenPayload, User, UserRole
+from app.models import Store, StoreStatus, TokenPayload, User, UserRole
 
 reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
@@ -38,11 +38,21 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Could not validate credentials",
         )
+    if token_data.purpose != "access":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Could not validate credentials",
+        )
     user = session.get(User, token_data.sub)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
+    if token_data.tv is None or token_data.tv != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Session expired. Please sign in again.",
+        )
     return user
 
 
@@ -95,3 +105,19 @@ def get_current_merchant_store(
 
 
 MerchantStoreDep = Annotated[Store, Depends(get_current_merchant_store)]
+
+
+def get_approved_merchant_store(store: MerchantStoreDep) -> Store:
+    """Block store mutations and fulfillment when the store is PENDING or SUSPENDED."""
+    if store.status != StoreStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                f"Store must be APPROVED to perform this action "
+                f"(current status: {store.status})"
+            ),
+        )
+    return store
+
+
+ApprovedMerchantStoreDep = Annotated[Store, Depends(get_approved_merchant_store)]

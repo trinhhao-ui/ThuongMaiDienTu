@@ -151,7 +151,7 @@ export function AdminAnalyticsTab({
           </Button>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <Table>
+          <Table className="[&_td]:px-2 [&_th]:px-2">
             <TableHeader>
               <TableRow>
                 <TableHead>Mã GD</TableHead>
@@ -160,16 +160,18 @@ export function AdminAnalyticsTab({
                 <TableHead>Đối tác 3PL</TableHead>
                 <TableHead>Mã vận đơn</TableHead>
                 <TableHead>Trạng thái 3PL</TableHead>
-                <TableHead>Phí ship</TableHead>
+                <TableHead className="text-right">Phí ship</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {recentSubOrders.map((so) => (
                 <TableRow key={so.id}>
-                  <TableCell className="font-mono text-xs">
+                  <TableCell className="max-w-[130px] truncate font-mono text-xs">
                     {so.payment_txn_ref}
                   </TableCell>
-                  <TableCell className="font-medium">{so.store_name}</TableCell>
+                  <TableCell className="max-w-[160px] truncate font-medium">
+                    {so.store_name}
+                  </TableCell>
                   <TableCell>
                     <Badge
                       variant={
@@ -196,7 +198,7 @@ export function AdminAnalyticsTab({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="font-mono text-xs">
+                  <TableCell className="font-mono text-xs whitespace-nowrap">
                     {so.shipment?.tracking_code ?? "—"}
                   </TableCell>
                   <TableCell className="text-xs">
@@ -205,7 +207,9 @@ export function AdminAnalyticsTab({
                         so.shipment.carrier_status)
                       : "—"}
                   </TableCell>
-                  <TableCell>{formatVnd(so.shipping_fee)}</TableCell>
+                  <TableCell className="text-right whitespace-nowrap">
+                    {formatVnd(so.shipping_fee)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

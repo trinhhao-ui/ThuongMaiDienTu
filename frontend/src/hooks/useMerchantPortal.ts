@@ -14,6 +14,7 @@ import {
   type ProductUpdate,
   ShippingService,
   StoresService,
+  type StoreUpdate,
   type VoucherCreate,
   VouchersService,
 } from "@/client"
@@ -101,6 +102,23 @@ export function useMerchantPortal() {
       toast.success("Đã gửi đăng ký gian hàng (chờ Admin duyệt)!")
     },
     onError: () => toast.error("Đăng ký gian hàng thất bại"),
+  })
+
+  const updateStoreProfileMutation = useMutation({
+    mutationFn: (body: StoreUpdate) =>
+      StoresService.updateMerchantStore({ body }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["merchant-store"] })
+      queryClient.invalidateQueries({ queryKey: ["stores"] })
+      toast.success("Đã cập nhật thông tin cửa hàng!")
+    },
+    onError: (err) => {
+      const detail =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : undefined
+      toast.error(detail || "Cập nhật thông tin cửa hàng thất bại")
+    },
   })
 
   const toggleKitchenMutation = useMutation({
@@ -308,6 +326,7 @@ export function useMerchantPortal() {
     vouchersQuery,
     shippingConfigQuery,
     registerStoreMutation,
+    updateStoreProfileMutation,
     toggleKitchenMutation,
     updateOrderStatusMutation,
     dispatch3plMutation,

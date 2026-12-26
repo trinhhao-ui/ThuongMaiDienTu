@@ -29,7 +29,7 @@ interface StoreSubOrderCardProps {
   availableStoreVouchers: VoucherPublic[]
   isPreviewPending: boolean
   onChangeVoucherCode: (code: string) => void
-  onPreviewVoucher: (shippingFee: number) => void
+  onPreviewVoucher: (shippingFee: number, codeOverride?: string) => void
 }
 
 export function StoreSubOrderCard({
@@ -95,7 +95,9 @@ export function StoreSubOrderCard({
                   </p>
                 )}
             </div>
-            <span className="font-semibold">{formatVnd(item.line_total)}</span>
+            <span className="shrink-0 whitespace-nowrap font-semibold">
+              {formatVnd(item.line_total)}
+            </span>
           </div>
         ))}
         <div className="space-y-1.5 pt-2">
@@ -116,10 +118,23 @@ export function StoreSubOrderCard({
             </Button>
           </div>
           {availableStoreVouchers.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              Mã của quán:{" "}
-              {availableStoreVouchers.map((v) => v.code).join(", ")}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
+              <span>Chọn nhanh mã quán:</span>
+              {availableStoreVouchers.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  disabled={isPreviewPending}
+                  onClick={() => {
+                    onChangeVoucherCode(v.code)
+                    onPreviewVoucher(storeShipFee, v.code)
+                  }}
+                  className="cursor-pointer rounded-full border border-orange-300 bg-orange-50 px-2.5 py-0.5 font-mono text-[11px] font-medium text-orange-700 transition hover:bg-orange-100 disabled:opacity-50 dark:border-orange-800 dark:bg-orange-950/50 dark:text-orange-300"
+                >
+                  {v.code}
+                </button>
+              ))}
+            </div>
           )}
         </div>
       </CardContent>

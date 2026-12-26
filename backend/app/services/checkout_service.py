@@ -233,6 +233,7 @@ def execute_checkout(
                 store_lines=items_by_store[sid],
                 fulfillment_type=req.fulfillment_type,
                 to_district=shipping_snapshot["district"],
+                to_city=shipping_snapshot.get("city", "TP.HCM"),
                 store_voucher_code=normalized_store_voucher_codes.get(sid),
                 voucher_by_code=voucher_by_code,
             )
@@ -295,6 +296,12 @@ def execute_checkout(
                 max(0, calc["net_after_store"] - p_alloc) + calc["shipping_fee"]
             )
             grand_total += calc["customer_paid"]
+
+        if req.payment_method == PaymentMethod.VNPAY and grand_total <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail="VNPay cannot process 0 VND orders. Please choose COD or adjust vouchers.",
+            )
 
         # 8. Mutate inventory & voucher usage atomically
         if req.fulfillment_type == FulfillmentType.STANDARD:

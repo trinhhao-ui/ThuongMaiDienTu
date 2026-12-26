@@ -2,10 +2,27 @@ import uuid
 from datetime import datetime, time
 from enum import StrEnum
 
+from pydantic import field_validator
 from sqlalchemy import Column, Index, String
 from sqlmodel import Field, SQLModel
 
 from app.models.user import get_datetime_utc
+
+
+def _validate_safe_cover_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if not (
+        lower.startswith("/")
+        or lower.startswith("https://")
+        or lower.startswith("http://")
+    ):
+        raise ValueError("cover_image_url must be a relative path or http(s) URL")
+    return cleaned
 
 
 class StoreStatus(StrEnum):
@@ -29,7 +46,10 @@ class StoreBase(SQLModel):
 
 
 class StoreCreate(StoreBase):
-    pass
+    @field_validator("cover_image_url")
+    @classmethod
+    def _check_cover_url(cls, v: str | None) -> str | None:
+        return _validate_safe_cover_url(v)
 
 
 class StoreUpdate(SQLModel):
@@ -44,6 +64,11 @@ class StoreUpdate(SQLModel):
     open_time: time | None = None
     close_time: time | None = None
     is_accepting_orders: bool | None = None
+
+    @field_validator("cover_image_url")
+    @classmethod
+    def _check_cover_url(cls, v: str | None) -> str | None:
+        return _validate_safe_cover_url(v)
 
 
 class StoreStatusUpdate(SQLModel):

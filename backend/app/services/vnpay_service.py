@@ -8,9 +8,12 @@ from zoneinfo import ZoneInfo
 from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.models.order import Order, OrderStatus, PaymentStatus, RefundRecord, SubOrder
+from app.models.order import Order, PaymentStatus
 from app.models.payment import PaymentLog
-from app.services.state_machine import cancel_order_for_payment_failure
+from app.services.state_machine import (
+    cancel_order_for_payment_failure,
+    reconcile_cancelled_sub_orders_on_payment,
+)
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -117,31 +120,12 @@ def process_ipn(session: Session, query_params: dict[str, str]) -> dict[str, str
     if existing_log:
         return {"RspCode": "02", "Message": "Order already confirmed"}
 
-    sub_statuses = list(
-        session.exec(
-            select(SubOrder.status).where(SubOrder.order_id == order.id)
-        ).all()
-    )
-    all_cancelled = bool(sub_statuses) and all(
-        str(st) == OrderStatus.CANCELLED.value for st in sub_statuses
-    )
-
     if response_code == "00" and transaction_status == "00":
-        if all_cancelled:
-            # Late VNPay payment received after order was already cancelled -> flag refund
-            order.payment_status = PaymentStatus.REFUND_REQUIRED
-            order.refund_required_amount = order.grand_total
-            session.add(
-                RefundRecord(
-                    order_id=order.id,
-                    sub_order_id=None,
-                    amount=order.grand_total,
-                    reason="Thanh toán VNPay đến trễ sau khi đơn hàng đã bị hủy",
-                    status="PENDING",
-                )
-            )
-        else:
-            order.payment_status = PaymentStatus.PAID
+        reconcile_cancelled_sub_orders_on_payment(
+            session,
+            order,
+            late_reason="Thanh toán VNPay đến sau khi đơn/đơn con đã bị hủy",
+        )
     else:
         order.payment_status = PaymentStatus.FAILED
         cancel_order_for_payment_failure(

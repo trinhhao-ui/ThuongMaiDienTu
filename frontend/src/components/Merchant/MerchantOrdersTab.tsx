@@ -30,6 +30,12 @@ import {
   PAYMENT_STATUS_LABELS,
 } from "@/lib/format"
 
+const PAID_ONLINE_STATUSES = new Set([
+  "PAID",
+  "PARTIALLY_REFUNDED",
+  "REFUND_REQUIRED",
+])
+
 const MERCHANT_CANCEL_REASONS = [
   "Hết nguyên liệu / món tạm ngưng",
   "Bếp đang quá tải không thể đáp ứng đúng giờ",
@@ -72,16 +78,22 @@ export function MerchantOrdersTab({
   return (
     <>
       <Card className="w-full min-w-0">
-        <CardContent className="w-full min-w-0 overflow-x-auto pt-6">
-          <Table>
+        <CardContent className="w-full min-w-0 overflow-x-auto pt-4">
+          <Table className="[&_td]:px-2 [&_th]:px-2">
             <TableHeader>
               <TableRow>
-                <TableHead>Đơn con</TableHead>
-                <TableHead>Luồng &amp; Thanh toán</TableHead>
+                <TableHead className="w-[110px]">Đơn con</TableHead>
+                <TableHead className="w-[120px]">Luồng &amp; TT</TableHead>
                 <TableHead>Món đặt</TableHead>
-                <TableHead>Thực nhận</TableHead>
-                <TableHead>Trạng thái &amp; 3PL</TableHead>
-                <TableHead className="text-right">Hành động</TableHead>
+                <TableHead className="w-[100px] whitespace-nowrap">
+                  Thực nhận
+                </TableHead>
+                <TableHead className="w-[170px]">
+                  Trạng thái &amp; 3PL
+                </TableHead>
+                <TableHead className="w-[175px] text-right">
+                  Hành động
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -92,7 +104,7 @@ export function MerchantOrdersTab({
                 const isUnpaidOnline =
                   so.payment_method &&
                   so.payment_method !== "COD" &&
-                  so.payment_status !== "PAID"
+                  !PAID_ONLINE_STATUSES.has(so.payment_status ?? "")
                 const addr = so.shipping_address_snapshot as
                   | Record<string, string>
                   | undefined
@@ -134,7 +146,7 @@ export function MerchantOrdersTab({
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="min-w-[200px] max-w-[260px] align-top whitespace-normal text-xs leading-relaxed">
+                    <TableCell className="max-w-[220px] align-top whitespace-normal text-xs leading-relaxed">
                       {(so.items ?? [])
                         .map((i) => {
                           const half = i.second_half_name_snapshot
@@ -151,7 +163,7 @@ export function MerchantOrdersTab({
                         .join(", ")}
                     </TableCell>
                     <TableCell
-                      className={`align-top font-semibold ${
+                      className={`align-top whitespace-nowrap font-semibold ${
                         so.status === "CANCELLED"
                           ? "text-muted-foreground line-through"
                           : "text-emerald-600"
@@ -159,7 +171,7 @@ export function MerchantOrdersTab({
                     >
                       {formatVnd(so.merchant_payout)}
                     </TableCell>
-                    <TableCell className="min-w-[170px] align-top whitespace-normal">
+                    <TableCell className="max-w-[180px] align-top whitespace-normal">
                       <div className="flex flex-col gap-1">
                         <Badge
                           className="w-fit"
@@ -203,7 +215,7 @@ export function MerchantOrdersTab({
                         )}
                       </div>
                     </TableCell>
-                    <TableCell className="min-w-[210px] align-top whitespace-normal text-right">
+                    <TableCell className="max-w-[185px] align-top whitespace-normal text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
                         {so.status === "PENDING" && (
                           <>
@@ -293,6 +305,19 @@ export function MerchantOrdersTab({
                                 Webhook: Giao thành công
                               </Button>
                             </>
+                          )}
+
+                        {so.status === "DELIVERING" &&
+                          ship?.carrier_status === "DELIVERY_FAILED" && (
+                            <Button
+                              size="sm"
+                              variant="destructive"
+                              className="text-xs"
+                              disabled={rowBusy}
+                              onClick={() => setCancelTargetId(so.id)}
+                            >
+                              Hủy hoàn đơn
+                            </Button>
                           )}
 
                         {so.status === "DELIVERING" &&

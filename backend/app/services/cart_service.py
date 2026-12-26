@@ -218,6 +218,15 @@ def add_item_to_cart(
         else CartType.STANDARD
     )
     cart = get_or_create_cart(session, user_id, cart_type)
+    # Lock Cart row FOR UPDATE to serialize concurrent add-to-cart writes & stock/single-store checks
+    locked_cart = session.exec(
+        select(Cart)
+        .where(Cart.id == cart.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if locked_cart is not None:
+        cart = locked_cart
 
     existing_items = session.exec(
         select(CartItem).where(CartItem.cart_id == cart.id)

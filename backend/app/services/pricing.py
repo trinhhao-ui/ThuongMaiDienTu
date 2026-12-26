@@ -20,6 +20,8 @@ def calculate_configured_item_price(
     base_price = int(primary.base_price)
 
     if second_half is not None:
+        if primary.id == second_half.id:
+            raise ValueError("Half-and-Half flavors must be two different products")
         if (
             primary.fulfillment_type != FulfillmentType.INSTANT
             or second_half.fulfillment_type != FulfillmentType.INSTANT

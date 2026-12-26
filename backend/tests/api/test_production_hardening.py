@@ -646,14 +646,14 @@ def test_production_config_guards_security_headers_and_rate_limit(
     assert r_pay_cfg.status_code == 200
     assert "enable_mock_payment" in r_pay_cfg.json()
 
-    # Rate limit triggers 429 on burst when enforced
+    # Rate limit triggers 429 on burst when enabled
     rate_limiter.reset()
-    statuses = [
-        client.post(
-            f"{settings.API_V1_STR}/password-recovery/nobody@example.com",
-            headers={"X-Enforce-Rate-Limit": "1"},
-        ).status_code
-        for _ in range(12)
-    ]
+    with patch.object(settings, "RATE_LIMIT_ENABLED", True):
+        statuses = [
+            client.post(
+                f"{settings.API_V1_STR}/password-recovery/nobody@example.com",
+            ).status_code
+            for _ in range(12)
+        ]
     assert 429 in statuses
     rate_limiter.reset()

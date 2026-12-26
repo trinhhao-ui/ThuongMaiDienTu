@@ -166,7 +166,9 @@ def test_admin_and_merchant_reconciliation_exact_zero_diff_and_reviews(
     assert r_a_dash.status_code == 200
     a_dash = r_a_dash.json()
     assert (
-        a_dash["total_platform_fee"] + a_dash["total_merchant_payout"]
+        a_dash["total_platform_fee"]
+        + a_dash["total_merchant_payout"]
+        + a_dash.get("total_store_shipping_subsidy", 0)
         == a_dash["gmv"]
     )
     assert a_dash["reconciliation_diff"] == 0

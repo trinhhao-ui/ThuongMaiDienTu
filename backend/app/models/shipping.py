@@ -94,6 +94,7 @@ class ShippingConfigPublic(SQLModel):
 class ShippingQuoteRequest(SQLModel):
     store_id: uuid.UUID
     to_district: str = Field(min_length=1, max_length=100)
+    to_city: str = Field(default="TP.HCM", min_length=1, max_length=100)
     fulfillment_type: FulfillmentType
     weight_grams: int = Field(default=500, ge=1, le=50_000)
 

@@ -10,6 +10,7 @@ from app.api.routes import (
     orders,
     payments,
     private,
+    refunds,
     reviews,
     shipping,
     stores,
@@ -30,6 +31,7 @@ api_router.include_router(carts.router)
 api_router.include_router(vouchers.router)
 api_router.include_router(orders.router)
 api_router.include_router(payments.router)
+api_router.include_router(refunds.router)
 api_router.include_router(reviews.router)
 api_router.include_router(shipping.router)
 api_router.include_router(analytics.router)

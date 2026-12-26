@@ -1,5 +1,5 @@
 import { MapPin } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -13,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
-export const VN_PHONE_REGEX = /^(0|\+84)\d{8,10}$/
+export const VN_PHONE_REGEX = /^(0|\+84)[35789]\d{8}$/
 
 interface AddAddressDialogProps {
   open: boolean
@@ -43,10 +43,22 @@ export function AddAddressDialog({
   const [isDefault, setIsDefault] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    if (!open) {
+      setRecipient("")
+      setPhone("")
+      setLine("")
+      setDistrict("Quận 3")
+      setCity("TP.HCM")
+      setIsDefault(false)
+      setError(null)
+    }
+  }, [open])
+
   const handleSave = () => {
     const cleanPhone = phone.replace(/\s+/g, "")
     if (!VN_PHONE_REGEX.test(cleanPhone)) {
-      setError("Số điện thoại không hợp lệ (vd: 0909123456)")
+      setError("Số điện thoại VN không hợp lệ (vd: 0909123456)")
       return
     }
     setError(null)
@@ -58,10 +70,6 @@ export function AddAddressDialog({
       city: city.trim() || "TP.HCM",
       is_default: isDefault,
     })
-    setRecipient("")
-    setPhone("")
-    setLine("")
-    setIsDefault(false)
   }
 
   return (

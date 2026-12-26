@@ -12,8 +12,10 @@ from app.models.order import (
     PaymentMethod,
     PaymentStatus,
     RefundRecord,
+    RefundStatus,
     SubOrder,
 )
+from app.models.shipping import CarrierStatus, Shipment
 from app.models.store import Store
 from app.models.user import User, UserRole, get_datetime_utc
 from app.models.voucher import Voucher, VoucherUsage
@@ -25,8 +27,13 @@ ALLOWED_TRANSITIONS: dict[tuple[FulfillmentType, OrderStatus], set[OrderStatus]]
         OrderStatus.CANCELLED,
     },
     (FulfillmentType.INSTANT, OrderStatus.PREPARING): {
+        OrderStatus.DISPATCHING,
         OrderStatus.DELIVERING,
         OrderStatus.CANCELLED,
+    },
+    (FulfillmentType.INSTANT, OrderStatus.DISPATCHING): {
+        OrderStatus.DELIVERING,
+        OrderStatus.PREPARING,
     },
     (FulfillmentType.INSTANT, OrderStatus.DELIVERING): {OrderStatus.COMPLETED},
     (FulfillmentType.INSTANT, OrderStatus.COMPLETED): set(),
@@ -37,8 +44,13 @@ ALLOWED_TRANSITIONS: dict[tuple[FulfillmentType, OrderStatus], set[OrderStatus]]
         OrderStatus.CANCELLED,
     },
     (FulfillmentType.STANDARD, OrderStatus.PACKING): {
+        OrderStatus.DISPATCHING,
         OrderStatus.DELIVERING,
         OrderStatus.CANCELLED,
+    },
+    (FulfillmentType.STANDARD, OrderStatus.DISPATCHING): {
+        OrderStatus.DELIVERING,
+        OrderStatus.PACKING,
     },
     (FulfillmentType.STANDARD, OrderStatus.DELIVERING): {OrderStatus.COMPLETED},
     (FulfillmentType.STANDARD, OrderStatus.COMPLETED): set(),
@@ -178,7 +190,7 @@ def record_refund_for_cancelled_sub_order(
             sub_order_id=sub_order.id,
             amount=refund_amt,
             reason=(reason or "Hoàn tiền do hủy đơn đã thanh toán")[:500],
-            status="PENDING",
+            status=RefundStatus.PENDING,
         )
     )
     order.refund_required_amount = min(
@@ -191,6 +203,95 @@ def record_refund_for_cancelled_sub_order(
         else PaymentStatus.PARTIALLY_REFUNDED
     )
     session.add(order)
+
+
+def reconcile_cancelled_sub_orders_on_payment(
+    session: Session,
+    order: Order,
+    *,
+    late_reason: str,
+) -> PaymentStatus:
+    """Reconcile any sub-orders cancelled while UNPAID once online payment confirms.
+
+    Caller must hold FOR UPDATE lock on parent Order.
+    """
+    subs = list(
+        session.exec(
+            select(SubOrder)
+            .where(SubOrder.order_id == order.id)
+            .order_by(col(SubOrder.id).asc())
+        ).all()
+    )
+    cancelled_subs = [
+        so for so in subs if str(so.status) == OrderStatus.CANCELLED.value
+    ]
+
+    if not cancelled_subs:
+        order.payment_status = PaymentStatus.PAID
+        session.add(order)
+        return PaymentStatus.PAID
+
+    if subs and len(cancelled_subs) == len(subs):
+        existing_full = session.exec(
+            select(RefundRecord).where(
+                RefundRecord.order_id == order.id,
+                col(RefundRecord.sub_order_id).is_(None),
+            )
+        ).first()
+        if not existing_full and order.grand_total > 0:
+            session.add(
+                RefundRecord(
+                    order_id=order.id,
+                    sub_order_id=None,
+                    amount=order.grand_total,
+                    reason=late_reason[:500],
+                    status=RefundStatus.PENDING,
+                )
+            )
+        order.refund_required_amount = order.grand_total
+        order.payment_status = PaymentStatus.REFUND_REQUIRED
+        session.add(order)
+        return PaymentStatus.REFUND_REQUIRED
+
+    added_refund = 0
+    for so in cancelled_subs:
+        refund_amt = max(0, int(so.customer_paid))
+        if refund_amt <= 0:
+            continue
+        existing_sub_refund = session.exec(
+            select(RefundRecord).where(
+                RefundRecord.order_id == order.id,
+                RefundRecord.sub_order_id == so.id,
+            )
+        ).first()
+        if existing_sub_refund:
+            continue
+        session.add(
+            RefundRecord(
+                order_id=order.id,
+                sub_order_id=so.id,
+                amount=refund_amt,
+                reason=(
+                    f"{late_reason} (gian hàng đã hủy: {so.cancel_reason or 'không rõ lý do'})"
+                )[:500],
+                status=RefundStatus.PENDING,
+            )
+        )
+        added_refund += refund_amt
+
+    if added_refund > 0:
+        order.refund_required_amount = min(
+            order.grand_total,
+            int(order.refund_required_amount) + added_refund,
+        )
+    final_status = (
+        PaymentStatus.REFUND_REQUIRED
+        if order.refund_required_amount >= order.grand_total and order.grand_total > 0
+        else PaymentStatus.PARTIALLY_REFUNDED
+    )
+    order.payment_status = final_status
+    session.add(order)
+    return final_status
 
 
 def cancel_order_for_payment_failure(
@@ -335,7 +436,23 @@ def transition_sub_order_status(
         allowed = ALLOWED_TRANSITIONS.get(
             (FulfillmentType(order.fulfillment_type), OrderStatus(sub_order.status)), set()
         )
-        if target not in allowed:
+        allow_failed_delivery_cancel = False
+        if (
+            OrderStatus(sub_order.status) == OrderStatus.DELIVERING
+            and target == OrderStatus.CANCELLED
+            and (is_admin or is_merchant_owner)
+        ):
+            shipment = session.exec(
+                select(Shipment).where(Shipment.sub_order_id == sub_order.id)
+            ).first()
+            if (
+                shipment is not None
+                and CarrierStatus(shipment.carrier_status)
+                == CarrierStatus.DELIVERY_FAILED
+            ):
+                allow_failed_delivery_cancel = True
+
+        if target not in allowed and not allow_failed_delivery_cancel:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(

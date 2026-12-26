@@ -37,7 +37,7 @@ const DeleteUser = ({ id, onSuccess }: DeleteUserProps) => {
   const mutation = useMutation({
     mutationFn: deleteUser,
     onSuccess: () => {
-      showSuccessToast("The user was deleted successfully")
+      showSuccessToast("Đã xóa/ẩn danh tài khoản thành công")
       setIsOpen(false)
       onSuccess()
     },
@@ -59,23 +59,24 @@ const DeleteUser = ({ id, onSuccess }: DeleteUserProps) => {
         onClick={() => setIsOpen(true)}
       >
         <Trash2 />
-        Delete User
+        Xóa tài khoản
       </DropdownMenuItem>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={handleSubmit(onSubmit)}>
           <DialogHeader>
-            <DialogTitle>Delete User</DialogTitle>
+            <DialogTitle>Xóa tài khoản người dùng</DialogTitle>
             <DialogDescription>
-              All items associated with this user will also be{" "}
-              <strong>permanently deleted.</strong> Are you sure? You will not
-              be able to undo this action.
+              Tài khoản chưa có giao dịch sẽ bị <strong>xóa vĩnh viễn</strong>,
+              tài khoản đã có đơn hàng hoặc cửa hàng sẽ bị{" "}
+              <strong>khóa và ẩn danh PII</strong> theo Nghị định 13/2023/NĐ-CP.
+              Thao tác này không thể hoàn tác.
             </DialogDescription>
           </DialogHeader>
 
           <DialogFooter className="mt-4">
             <DialogClose asChild>
               <Button variant="outline" disabled={mutation.isPending}>
-                Cancel
+                Hủy
               </Button>
             </DialogClose>
             <LoadingButton
@@ -83,7 +84,7 @@ const DeleteUser = ({ id, onSuccess }: DeleteUserProps) => {
               type="submit"
               loading={mutation.isPending}
             >
-              Delete
+              Xác nhận xóa
             </LoadingButton>
           </DialogFooter>
         </form>

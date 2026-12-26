@@ -65,6 +65,7 @@ class AdminDashboardPublic(SQLModel):
     gmv: int
     total_platform_fee: int
     total_platform_subsidy: int = 0
+    total_store_shipping_subsidy: int = 0
     net_platform_revenue: int = 0
     total_merchant_payout: int
     reconciliation_diff: int
@@ -289,26 +290,34 @@ def get_admin_dashboard(
         for row in top_rows
     ]
 
-    # SQL GROUP BY cancel reasons
-    cancelled_rows = session.exec(
-        select(SubOrder.cancel_reason).where(
-            SubOrder.status == OrderStatus.CANCELLED.value,
+    # SQL GROUP BY cancel reasons (zero Python-side full scan)
+    reason_expr = func.coalesce(
+        func.nullif(func.trim(col(SubOrder.cancel_reason)), ""),
+        "Không nêu lý do",
+    ).label("reason")
+    cancel_stmt = (
+        sa_select(
+            reason_expr,
+            func.count().label("cnt"),
+        )
+        .where(
+            col(SubOrder.status) == OrderStatus.CANCELLED.value,
             *where_clauses,
         )
-    ).all()
-    reason_counts: dict[str, int] = {}
-    for raw_reason in cancelled_rows:
-        label = (raw_reason or "").strip() or "Không nêu lý do"
-        reason_counts[label] = reason_counts.get(label, 0) + 1
-    cancel_reasons = sorted(
-        [CancelReasonStat(reason=r, count=c) for r, c in reason_counts.items()],
-        key=lambda item: (-item.count, item.reason),
+        .group_by(reason_expr)
+        .order_by(func.count().desc(), reason_expr.asc())
+        .limit(20)
     )
+    cancel_reasons = [
+        CancelReasonStat(reason=str(row.reason), count=int(row.cnt))
+        for row in session.execute(cancel_stmt).all()
+    ]
 
     return AdminDashboardPublic(
         gmv=gmv,
         total_platform_fee=total_platform_fee,
         total_platform_subsidy=total_platform_subsidy,
+        total_store_shipping_subsidy=total_store_ship_sub,
         net_platform_revenue=net_platform_revenue,
         total_merchant_payout=total_merchant_payout,
         reconciliation_diff=reconciliation_diff,

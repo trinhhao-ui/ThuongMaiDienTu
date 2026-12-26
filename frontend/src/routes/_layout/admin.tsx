@@ -9,6 +9,7 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  RotateCcw,
   ShieldCheck,
   Store as StoreIcon,
   TicketPercent,
@@ -20,6 +21,8 @@ import { toast } from "sonner"
 import {
   AnalyticsService,
   OrdersService,
+  type RefundStatus,
+  RefundsService,
   type StoreStatus,
   StoresService,
   type UserPublic,
@@ -29,6 +32,7 @@ import {
 } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
 import { AdminAnalyticsTab } from "@/components/Admin/AdminAnalyticsTab"
+import { AdminRefundsTab } from "@/components/Admin/AdminRefundsTab"
 import { AdminStoresTab } from "@/components/Admin/AdminStoresTab"
 import { AdminVouchersTab } from "@/components/Admin/AdminVouchersTab"
 import { columns, type UserTableData } from "@/components/Admin/columns"
@@ -118,6 +122,11 @@ function AdminDashboardPage() {
     queryFn: async () => (await OrdersService.adminListOrders()).data,
   })
 
+  const refundsQuery = useQuery({
+    queryKey: ["admin-refunds"],
+    queryFn: async () => (await RefundsService.adminListRefunds()).data,
+  })
+
   const updateStoreStatusMutation = useMutation({
     mutationFn: ({
       storeId,
@@ -170,10 +179,32 @@ function AdminDashboardPage() {
       queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
       queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] })
       toast.success(
-        `Đã tự động hủy ${(res.data as { expired_orders?: number }).expired_orders ?? 0} đơn online quá hạn thanh toán!`,
+        `Đã tự động hủy ${res.data.expired_count ?? 0} đơn online quá hạn thanh toán!`,
       )
     },
     onError: () => toast.error("Không thể chạy dọn đơn quá hạn"),
+  })
+
+  const resolveRefundMutation = useMutation({
+    mutationFn: ({
+      refundId,
+      status,
+      resolutionNote,
+    }: {
+      refundId: string
+      status: RefundStatus
+      resolutionNote: string
+    }) =>
+      RefundsService.adminResolveRefund({
+        path: { refund_id: refundId },
+        body: { status, resolution_note: resolutionNote || null },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-refunds"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
+      toast.success("Đã cập nhật trạng thái hoàn tiền!")
+    },
+    onError: () => toast.error("Không thể cập nhật yêu cầu hoàn tiền"),
   })
 
   const dash = adminDashQuery.data
@@ -311,6 +342,10 @@ function AdminDashboardPage() {
             <TicketPercent className="size-4" />
             Voucher Sàn ({vouchersQuery.data?.count ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="REFUNDS" className="gap-1.5">
+            <RotateCcw className="size-4" />
+            Hoàn tiền ({refundsQuery.data?.count ?? 0})
+          </TabsTrigger>
           <TabsTrigger value="USERS" className="gap-1.5">
             <Users className="size-4" />
             Tài khoản
@@ -347,6 +382,14 @@ function AdminDashboardPage() {
             onToggleActive={(id, isActive) =>
               togglePlatformVoucherMutation.mutate({ id, isActive })
             }
+          />
+        </TabsContent>
+
+        <TabsContent value="REFUNDS" className="mt-4">
+          <AdminRefundsTab
+            refunds={refundsQuery.data?.data ?? []}
+            isResolving={resolveRefundMutation.isPending}
+            onResolve={(payload) => resolveRefundMutation.mutate(payload)}
           />
         </TabsContent>
 

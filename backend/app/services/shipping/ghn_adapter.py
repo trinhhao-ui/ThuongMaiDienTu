@@ -20,6 +20,7 @@ from app.services.shipping.constants import (
     OUTER_DISTRICTS,
     normalize_district,
     resolve_ghn_district_id,
+    validate_hcmc_service_area,
 )
 
 logger = logging.getLogger(__name__)
@@ -49,10 +50,12 @@ class GHNAdapter:
         extra_blocks = max(0, (weight_grams - 1000 + 499) // 500)
         weight_surcharge = extra_blocks * 3_000
         total = base_fee + weight_surcharge
+        total_fmt = f"{total:,}".replace(",", ".")
+        surcharge_fmt = f"{weight_surcharge:,}".replace(",", ".")
         breakdown = (
-            f"GHN Chuẩn {zone_label} ({weight_grams}g): {total:,} ₫"
+            f"GHN Chuẩn {zone_label} ({weight_grams}g): {total_fmt} ₫"
             if weight_surcharge == 0
-            else f"GHN Chuẩn {zone_label} ({weight_grams}g, phụ phí cân nặng +{weight_surcharge:,} ₫): {total:,} ₫"
+            else f"GHN Chuẩn {zone_label} ({weight_grams}g, phụ phí cân nặng +{surcharge_fmt} ₫): {total_fmt} ₫"
         )
         return ShippingQuoteResponse(
             carrier=self.carrier,
@@ -64,9 +67,18 @@ class GHNAdapter:
         )
 
     def quote(
-        self, store: Store, to_district: str, weight_grams: int
+        self,
+        store: Store,
+        to_district: str,
+        weight_grams: int,
+        *,
+        to_city: str = "TP.HCM",
     ) -> ShippingQuoteResponse:
         safe_weight = max(100, weight_grams)
+        validate_hcmc_service_area(
+            to_district, to_city, service_label="GHN (Nguyên Liệu & DIY)"
+        )
+        resolve_ghn_district_id(to_district)
         if settings.GHN_TOKEN and settings.GHN_SHOP_ID:
             try:
                 url = f"{settings.GHN_API_URL.rstrip('/')}/v2/shipping-order/fee"
@@ -97,7 +109,7 @@ class GHNAdapter:
                         shipping_fee=max(0, total_fee),
                         eta_minutes=1440,
                         is_mock=False,
-                        breakdown=f"GHN Staging v2 (service_type_id=2, {safe_weight}g): {total_fee:,} ₫",
+                        breakdown=f"GHN Staging v2 (service_type_id=2, {safe_weight}g): {total_fee:,} ₫".replace(",", "."),
                     )
             except Exception as exc:
                 logger.warning("GHN fee call failed: %s", exc)
@@ -122,8 +134,9 @@ class GHNAdapter:
     ) -> dict[str, Any]:
         snap = order.shipping_address_snapshot or {}
         to_district = str(snap.get("district", store.district))
+        to_city = str(snap.get("city", "TP.HCM"))
         safe_weight = max(100, weight_grams)
-        quote = self.quote(store, to_district, safe_weight)
+        quote = self.quote(store, to_district, safe_weight, to_city=to_city)
         cod_amount = (
             sub_order.customer_paid
             if order.payment_method == PaymentMethod.COD
@@ -236,7 +249,7 @@ class GHNAdapter:
             "cancel": CarrierStatus.CANCELLED,
             "cancelled": CarrierStatus.CANCELLED,
             "canceled": CarrierStatus.CANCELLED,
-            "return": CarrierStatus.CANCELLED,
+            "return": CarrierStatus.DELIVERY_FAILED,
             "returned": CarrierStatus.CANCELLED,
         }
         if norm not in mapping:
