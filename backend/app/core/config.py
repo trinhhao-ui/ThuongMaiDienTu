@@ -1,0 +1,121 @@
+import warnings
+from typing import Literal, Self
+
+from pydantic import (
+    EmailStr,
+    HttpUrl,
+    PostgresDsn,
+    computed_field,
+    field_validator,
+    model_validator,
+)
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        # Use top level .env file (one level above ./backend/)
+        env_file="../.env",
+        env_ignore_empty=True,
+        extra="ignore",
+    )
+    API_V1_STR: str = "/api/v1"
+    SECRET_KEY: str
+    # 60 minutes * 24 hours * 8 days = 8 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 8
+    FRONTEND_HOST: str = "http://localhost:5173"
+    FASTAPI_ENV: Literal["development"] | None = None
+
+    PROJECT_NAME: str
+    SENTRY_DSN: HttpUrl | None = None
+    DATABASE_URL: PostgresDsn
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _use_psycopg_driver(cls, value: str | PostgresDsn) -> str:
+        database_url = str(value)
+        for scheme in ("postgres://", "postgresql://"):
+            if database_url.startswith(scheme):
+                return database_url.replace(scheme, "postgresql+psycopg://", 1)
+        return database_url
+
+    SMTP_TLS: bool = True
+    SMTP_SSL: bool = False
+    SMTP_PORT: int = 587
+    SMTP_HOST: str | None = None
+    SMTP_USER: str | None = None
+    SMTP_PASSWORD: str | None = None
+    EMAILS_FROM_EMAIL: EmailStr | None = None
+    EMAILS_FROM_NAME: str | None = None
+
+    @model_validator(mode="after")
+    def _set_default_emails_from(self) -> Self:
+        if not self.EMAILS_FROM_NAME:
+            self.EMAILS_FROM_NAME = self.PROJECT_NAME
+        return self
+
+    EMAIL_RESET_TOKEN_EXPIRE_HOURS: int = 48
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def emails_enabled(self) -> bool:
+        return bool(self.SMTP_HOST and self.EMAILS_FROM_EMAIL)
+
+    EMAIL_TEST_USER: EmailStr = "test@example.com"
+    FIRST_SUPERUSER: EmailStr
+    FIRST_SUPERUSER_PASSWORD: str
+
+    # Unopizza Marketplace Config
+    DEFAULT_COMMISSION_RATE: float = 0.15
+    ENABLE_MOCK_PAYMENT: bool = True
+
+    # VNPay Sandbox (v2.1.0)
+    VNPAY_TMN_CODE: str = "UNOPIZZA_SANDBOX"
+    VNPAY_HASH_SECRET: str = "UNOPIZZA_SANDBOX_SECRET_KEY_123456"
+    VNPAY_PAYMENT_URL: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
+    VNPAY_RETURN_URL: str = "http://localhost:5173/payment/vnpay-return"
+
+    # Gemini Embedding API
+    GEMINI_API_KEY: str | None = None
+    EMBEDDING_MODEL: str = "gemini-embedding-001"
+    EMBEDDING_DIM: int = 768
+
+    def _check_default_secret(
+        self,
+        var_name: str,
+        value: str | None,
+        *,
+        placeholders: tuple[str, ...] = ("changethis",),
+    ) -> None:
+        if value in placeholders:
+            message = (
+                f'The value of {var_name} is "{value}", '
+                "for security, please change it, at least for deployments."
+            )
+            if self.FASTAPI_ENV == "development":
+                warnings.warn(message, stacklevel=1)
+            else:
+                raise ValueError(message)
+
+    @model_validator(mode="after")
+    def _enforce_non_default_secrets(self) -> Self:
+        self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
+        for host in self.DATABASE_URL.hosts():
+            self._check_default_secret("DATABASE_URL password", host["password"])
+        self._check_default_secret(
+            "FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD
+        )
+        self._check_default_secret(
+            "VNPAY_HASH_SECRET",
+            self.VNPAY_HASH_SECRET,
+            placeholders=(
+                "changethis",
+                "UNOPIZZA_SANDBOX_SECRET_KEY_123456",
+                "your-sandbox-hash-secret",
+            ),
+        )
+
+        return self
+
+
+settings = Settings()  # type: ignore # ty: ignore[unused-ignore-comment]

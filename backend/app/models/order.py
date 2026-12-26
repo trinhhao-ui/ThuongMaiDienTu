@@ -1,0 +1,198 @@
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import BigInteger, Column, Index, String
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlmodel import Field, SQLModel
+
+from app.models.catalog import FulfillmentType
+from app.models.user import get_datetime_utc
+
+
+class OrderStatus(StrEnum):
+    PENDING = "PENDING"
+    PREPARING = "PREPARING"
+    PACKING = "PACKING"
+    DELIVERING = "DELIVERING"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+
+
+class PaymentMethod(StrEnum):
+    COD = "COD"
+    VNPAY = "VNPAY"
+    MOCK = "MOCK"
+
+
+class PaymentStatus(StrEnum):
+    UNPAID = "UNPAID"
+    PAID = "PAID"
+    FAILED = "FAILED"
+
+
+class Order(SQLModel, table=True):
+    __tablename__ = "orders"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    customer_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    fulfillment_type: FulfillmentType = Field(sa_column=Column(String(20), nullable=False))
+    payment_method: PaymentMethod = Field(sa_column=Column(String(20), nullable=False))
+    payment_status: PaymentStatus = Field(
+        default=PaymentStatus.UNPAID,
+        sa_column=Column(String(20), nullable=False, server_default="UNPAID"),
+    )
+    payment_txn_ref: str = Field(max_length=64, unique=True, index=True)
+    platform_voucher_id: uuid.UUID | None = Field(
+        default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
+    )
+    grand_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    shipping_address_snapshot: dict[str, Any] = Field(
+        default_factory=dict,
+        sa_column=Column(JSONB, nullable=False, server_default="{}"),
+    )
+    created_at: datetime = Field(default_factory=get_datetime_utc)
+
+
+class SubOrder(SQLModel, table=True):
+    __tablename__ = "sub_orders"
+    __table_args__ = (Index("ix_sub_orders_store_status", "store_id", "status"),)
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    order_id: uuid.UUID = Field(
+        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    store_id: uuid.UUID = Field(
+        foreign_key="stores.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    status: OrderStatus = Field(
+        default=OrderStatus.PENDING,
+        sa_column=Column(String(20), nullable=False, server_default="PENDING"),
+    )
+    store_voucher_id: uuid.UUID | None = Field(
+        default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
+    )
+    subtotal: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    store_discount: int = Field(default=0, ge=0, sa_column=Column(BigInteger, nullable=False))
+    platform_discount_allocated: int = Field(
+        default=0, ge=0, sa_column=Column(BigInteger, nullable=False)
+    )
+    shipping_fee: int = Field(default=0, ge=0, sa_column=Column(BigInteger, nullable=False))
+    commission_rate_snapshot: float = Field(ge=0.0, le=1.0)
+    customer_paid: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    platform_fee: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    merchant_payout: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    created_at: datetime = Field(default_factory=get_datetime_utc)
+    updated_at: datetime = Field(default_factory=get_datetime_utc)
+
+
+class OrderItem(SQLModel, table=True):
+    __tablename__ = "order_items"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    sub_order_id: uuid.UUID = Field(
+        foreign_key="sub_orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    product_id: uuid.UUID = Field(
+        foreign_key="products.id", nullable=False, ondelete="RESTRICT"
+    )
+    second_half_product_id: uuid.UUID | None = Field(
+        default=None, foreign_key="products.id", nullable=True, ondelete="SET NULL"
+    )
+    product_name_snapshot: str = Field(max_length=255)
+    second_half_name_snapshot: str | None = Field(default=None, max_length=255)
+    unit_price_snapshot: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    quantity: int = Field(ge=1)
+    line_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+
+
+class OrderItemModifier(SQLModel, table=True):
+    __tablename__ = "order_item_modifiers"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    order_item_id: uuid.UUID = Field(
+        foreign_key="order_items.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    modifier_id: uuid.UUID | None = Field(
+        default=None, foreign_key="modifiers.id", nullable=True, ondelete="SET NULL"
+    )
+    modifier_name_snapshot: str = Field(max_length=120)
+    price_delta_snapshot: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+
+
+# --- API Schemas ---
+class CheckoutRequest(SQLModel):
+    fulfillment_type: FulfillmentType
+    payment_method: PaymentMethod = PaymentMethod.COD
+    address_id: uuid.UUID | None = None
+    shipping_address: dict[str, Any] | None = None
+    store_voucher_codes: dict[str, str] = Field(default_factory=dict)
+    platform_voucher_code: str | None = None
+
+
+class SubOrderStatusUpdate(SQLModel):
+    status: OrderStatus
+
+
+class OrderItemModifierPublic(SQLModel):
+    id: uuid.UUID
+    modifier_name_snapshot: str
+    price_delta_snapshot: int
+
+
+class OrderItemPublic(SQLModel):
+    id: uuid.UUID
+    product_id: uuid.UUID
+    second_half_product_id: uuid.UUID | None = None
+    product_name_snapshot: str
+    second_half_name_snapshot: str | None = None
+    unit_price_snapshot: int
+    quantity: int
+    line_total: int
+    modifiers: list[OrderItemModifierPublic] = []
+
+
+class SubOrderPublic(SQLModel):
+    id: uuid.UUID
+    order_id: uuid.UUID
+    store_id: uuid.UUID
+    store_name: str = ""
+    fulfillment_type: FulfillmentType | None = None
+    status: OrderStatus
+    subtotal: int
+    store_discount: int
+    platform_discount_allocated: int
+    shipping_fee: int
+    commission_rate_snapshot: float
+    customer_paid: int
+    platform_fee: int
+    merchant_payout: int
+    created_at: datetime
+    updated_at: datetime
+    items: list[OrderItemPublic] = []
+
+
+class OrderPublic(SQLModel):
+    id: uuid.UUID
+    customer_id: uuid.UUID
+    fulfillment_type: FulfillmentType
+    payment_method: PaymentMethod
+    payment_status: PaymentStatus
+    payment_txn_ref: str
+    grand_total: int
+    shipping_address_snapshot: dict[str, Any]
+    created_at: datetime
+    sub_orders: list[SubOrderPublic] = []
+
+
+class OrdersPublic(SQLModel):
+    data: list[OrderPublic]
+    count: int
+
+
+class SubOrdersPublic(SQLModel):
+    data: list[SubOrderPublic]
+    count: int
