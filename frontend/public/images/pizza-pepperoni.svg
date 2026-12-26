@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260">
+  <defs>
+    <linearGradient id="pp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fef2f2"/>
+      <stop offset="100%" stop-color="#ffedd5"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="260" fill="url(#pp)"/>
+  <ellipse cx="200" cy="142" rx="116" ry="104" fill="#000000" fill-opacity="0.08"/>
+  <circle cx="200" cy="130" r="102" fill="#c2410c"/>
+  <circle cx="200" cy="130" r="88" fill="#f59e0b"/>
+  <circle cx="200" cy="130" r="82" fill="#fde047"/>
+  <!-- Pepperoni Slices -->
+  <g fill="#b91c1c" stroke="#7f1d1d" stroke-width="2">
+    <circle cx="168" cy="92" r="17"/>
+    <circle cx="224" cy="88" r="17"/>
+    <circle cx="252" cy="132" r="17"/>
+    <circle cx="226" cy="174" r="17"/>
+    <circle cx="170" cy="172" r="17"/>
+    <circle cx="146" cy="132" r="17"/>
+    <circle cx="200" cy="130" r="18"/>
+  </g>
+  <!-- Pepperoni Marbling -->
+  <g fill="#fca5a5" fill-opacity="0.75">
+    <circle cx="164" cy="88" r="2.5"/><circle cx="174" cy="96" r="2"/>
+    <circle cx="220" cy="84" r="2.5"/><circle cx="230" cy="92" r="2"/>
+    <circle cx="248" cy="128" r="2.5"/><circle cx="256" cy="138" r="2"/>
+    <circle cx="196" cy="126" r="2.5"/><circle cx="206" cy="135" r="2.5"/>
+    <circle cx="166" cy="168" r="2.5"/><circle cx="222" cy="170" r="2.5"/>
+  </g>
+  <!-- Oregano Flakes -->
+  <circle cx="195" cy="100" r="3" fill="#15803d"/>
+  <circle cx="228" cy="128" r="3" fill="#15803d"/>
+  <circle cx="172" cy="144" r="3" fill="#15803d"/>
+  <circle cx="204" cy="160" r="3" fill="#15803d"/>
+</svg>

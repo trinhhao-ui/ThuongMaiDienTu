@@ -71,6 +71,13 @@ services:
       VNPAY_PAYMENT_URL: ${VNPAY_PAYMENT_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}
       VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-http://localhost:5173/payment/vnpay-return}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ENABLE_MOCK_SHIPPING: ${ENABLE_MOCK_SHIPPING:-true}
+      SHIPPING_WEBHOOK_SECRET: ${SHIPPING_WEBHOOK_SECRET:-unopizza-3pl-webhook-secret}
+      AHAMOVE_API_URL: ${AHAMOVE_API_URL:-https://partner-apistg.ahamove.com}
+      AHAMOVE_TOKEN: ${AHAMOVE_TOKEN:-}
+      GHN_API_URL: ${GHN_API_URL:-https://dev-online-gateway.ghn.vn/shiip/public-api}
+      GHN_TOKEN: ${GHN_TOKEN:-}
+      GHN_SHOP_ID: ${GHN_SHOP_ID:-}
       # Keep idle connections open longer than Traefik's 90-second timeout.
       FASTAPI_TIMEOUT_KEEP_ALIVE: ${FASTAPI_TIMEOUT_KEEP_ALIVE:-100}
 

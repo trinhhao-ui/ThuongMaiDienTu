@@ -11,6 +11,7 @@ import {
   Pizza,
   Sparkles,
   Star,
+  Truck,
 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -133,11 +134,18 @@ function StoreMenuPage() {
       </div>
 
       {store && (
-        <Card>
+        <Card className="overflow-hidden pt-0">
+          <div className="relative h-44 w-full overflow-hidden bg-muted/40 sm:h-52">
+            <img
+              src={store.cover_image_url || "/images/store-napoli.svg"}
+              alt={store.name}
+              className="h-full w-full object-cover"
+            />
+          </div>
           <CardHeader>
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="text-2xl">{store.name}</CardTitle>
                   <Badge
                     className={
@@ -162,6 +170,10 @@ function StoreMenuPage() {
                     <Clock className="size-3.5" />
                     {store.open_time?.slice(0, 5)} –{" "}
                     {store.close_time?.slice(0, 5)}
+                  </span>
+                  <span className="flex items-center gap-1 text-orange-600">
+                    <Truck className="size-3.5" />
+                    Pizza tươi: AhaMove (20–35p) · DIY: GHN
                   </span>
                   {reviewsQuery.data && reviewsQuery.data.count > 0 && (
                     <span className="flex items-center gap-1 font-medium text-amber-600">
@@ -196,20 +208,33 @@ function StoreMenuPage() {
         <TabsContent value="INSTANT" className="mt-4">
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {instantProducts.map((p) => (
-              <Card key={p.id} className="flex flex-col justify-between">
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
+              <Card
+                key={p.id}
+                className="flex flex-col justify-between overflow-hidden pt-0"
+              >
+                <div className="relative h-40 w-full overflow-hidden bg-muted/40">
+                  <img
+                    src={p.image_url || "/images/pizza-margherita.svg"}
+                    alt={p.name}
+                    className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                  />
+                  <Badge
+                    variant="outline"
+                    className="absolute top-2.5 left-2.5 border-orange-400 bg-background/90 text-orange-600 backdrop-blur"
+                  >
+                    AhaMove · INSTANT
+                  </Badge>
+                  {p.is_half_eligible && (
                     <Badge
-                      variant="outline"
-                      className="border-orange-400 text-orange-600"
+                      variant="secondary"
+                      className="absolute top-2.5 right-2.5 bg-background/90 backdrop-blur"
                     >
-                      INSTANT
+                      Half-and-Half
                     </Badge>
-                    {p.is_half_eligible && (
-                      <Badge variant="secondary">Hỗ trợ Half-and-Half</Badge>
-                    )}
-                  </div>
-                  <CardTitle className="mt-2 text-lg">{p.name}</CardTitle>
+                  )}
+                </div>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-lg">{p.name}</CardTitle>
                   <CardDescription className="line-clamp-3">
                     {p.description}
                   </CardDescription>
@@ -224,7 +249,7 @@ function StoreMenuPage() {
                     onClick={() => setConfiguringProduct(p)}
                   >
                     <Pizza className="size-4" />
-                    Tùy biến & Đặt
+                    Tùy biến &amp; Đặt
                   </Button>
                 </CardContent>
               </Card>
@@ -248,13 +273,20 @@ function StoreMenuPage() {
                   {storeCrossSellQuery.data.data.map((item) => (
                     <div
                       key={item.id}
-                      className="flex flex-col justify-between gap-3 rounded-lg border bg-background p-3"
+                      className="flex flex-col justify-between gap-3 overflow-hidden rounded-lg border bg-background p-3"
                     >
-                      <div>
-                        <p className="font-semibold text-sm">{item.name}</p>
-                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                          {item.description}
-                        </p>
+                      <div className="flex gap-3">
+                        <img
+                          src={item.image_url || "/images/diy-kit.svg"}
+                          alt={item.name}
+                          className="size-16 shrink-0 rounded-md object-cover"
+                        />
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm">{item.name}</p>
+                          <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                            {item.description}
+                          </p>
+                        </div>
                       </div>
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-bold text-sm text-blue-600">
@@ -283,23 +315,37 @@ function StoreMenuPage() {
             {standardProducts.map((p) => {
               const outOfStock = (p.stock_quantity ?? 0) <= 0
               return (
-                <Card key={p.id} className="flex flex-col justify-between">
-                  <CardHeader>
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge
-                        variant="outline"
-                        className="border-blue-400 text-blue-600"
-                      >
-                        STANDARD · DIY
-                      </Badge>
-                      <Badge variant={outOfStock ? "destructive" : "secondary"}>
-                        {outOfStock ? "Hết hàng" : `Kho: ${p.stock_quantity}`}
-                      </Badge>
-                    </div>
-                    <CardTitle className="mt-2 text-lg">{p.name}</CardTitle>
+                <Card
+                  key={p.id}
+                  className="flex flex-col justify-between overflow-hidden pt-0"
+                >
+                  <div className="relative h-40 w-full overflow-hidden bg-muted/40">
+                    <img
+                      src={p.image_url || "/images/diy-kit.svg"}
+                      alt={p.name}
+                      className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                    />
+                    <Badge
+                      variant="outline"
+                      className="absolute top-2.5 left-2.5 border-blue-400 bg-background/90 text-blue-600 backdrop-blur"
+                    >
+                      GHN · DIY
+                    </Badge>
+                    <Badge
+                      variant={outOfStock ? "destructive" : "secondary"}
+                      className="absolute top-2.5 right-2.5 shadow-sm"
+                    >
+                      {outOfStock ? "Hết hàng" : `Kho: ${p.stock_quantity}`}
+                    </Badge>
+                  </div>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="text-lg">{p.name}</CardTitle>
                     <CardDescription className="line-clamp-3">
                       {p.description}
                     </CardDescription>
+                    <p className="text-xs text-muted-foreground">
+                      Khối lượng đóng gói: {p.weight_grams ?? 500}g
+                    </p>
                   </CardHeader>
                   <CardContent className="flex items-center justify-between border-t pt-4">
                     <span className="text-lg font-bold text-blue-600">

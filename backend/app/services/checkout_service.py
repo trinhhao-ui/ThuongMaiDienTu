@@ -28,6 +28,7 @@ from app.services.pricing import (
     calculate_configured_item_price,
     validate_modifier_selection,
 )
+from app.services.shipping_service import quote_shipping_fee
 from app.services.store_service import is_store_open_now
 from app.services.voucher_service import (
     allocate_platform_discount,
@@ -291,7 +292,17 @@ def execute_checkout(
             store = store_map[sid]
             store_lines = items_by_store[sid]
             subtotal = sum(unit_price * ci.quantity for ci, _, _, _, unit_price in store_lines)
-            shipping_fee = DEFAULT_SHIPPING_FEE_VND
+            store_weight = max(
+                100,
+                sum(max(1, primary.weight_grams) * ci.quantity for ci, primary, _, _, _ in store_lines),
+            )
+            quote = quote_shipping_fee(
+                store=store,
+                to_district=shipping_snapshot["district"],
+                fulfillment_type=req.fulfillment_type,
+                weight_grams=store_weight,
+            )
+            shipping_fee = quote.shipping_fee
 
             store_voucher: Voucher | None = None
             store_discount = 0

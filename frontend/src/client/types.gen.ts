@@ -44,6 +44,10 @@ export type AdminDashboardPublic = {
      * Top Stores
      */
     top_stores?: Array<TopStoreMetric>;
+    /**
+     * Cancel Reasons
+     */
+    cancel_reasons?: Array<CancelReasonStat>;
 };
 
 /**
@@ -75,6 +79,25 @@ export type Body_login_login_access_token = {
      */
     client_secret?: string | null;
 };
+
+/**
+ * CancelReasonStat
+ */
+export type CancelReasonStat = {
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * CarrierStatus
+ */
+export type CarrierStatus = 'CREATED' | 'ASSIGNING' | 'ACCEPTED' | 'PICKED_UP' | 'DELIVERING' | 'DELIVERED' | 'CANCELLED';
 
 /**
  * CartItemAdd
@@ -154,6 +177,10 @@ export type CartItemPublic = {
      * Line Total
      */
     line_total: number;
+    /**
+     * Weight Grams
+     */
+    weight_grams?: number;
     /**
      * Is Available
      */
@@ -734,6 +761,10 @@ export type ProductCreate = {
      */
     stock_quantity?: number | null;
     /**
+     * Weight Grams
+     */
+    weight_grams?: number;
+    /**
      * Is Half Eligible
      */
     is_half_eligible?: boolean;
@@ -776,6 +807,10 @@ export type ProductDetailPublic = {
      * Stock Quantity
      */
     stock_quantity?: number | null;
+    /**
+     * Weight Grams
+     */
+    weight_grams?: number;
     /**
      * Is Half Eligible
      */
@@ -828,6 +863,10 @@ export type ProductPublic = {
      */
     stock_quantity?: number | null;
     /**
+     * Weight Grams
+     */
+    weight_grams?: number;
+    /**
      * Is Half Eligible
      */
     is_half_eligible: boolean;
@@ -866,6 +905,10 @@ export type ProductUpdate = {
      */
     stock_quantity?: number | null;
     /**
+     * Weight Grams
+     */
+    weight_grams?: number | null;
+    /**
      * Is Half Eligible
      */
     is_half_eligible?: boolean | null;
@@ -887,6 +930,22 @@ export type ProductsPublic = {
      * Count
      */
     count: number;
+};
+
+/**
+ * ReorderResponse
+ */
+export type ReorderResponse = {
+    cart_type: CartType;
+    /**
+     * Added Count
+     */
+    added_count: number;
+    /**
+     * Skipped Items
+     */
+    skipped_items?: Array<string>;
+    cart: CartPublic;
 };
 
 /**
@@ -997,6 +1056,10 @@ export type SemanticProductHit = {
      */
     stock_quantity?: number | null;
     /**
+     * Weight Grams
+     */
+    weight_grams?: number;
+    /**
      * Is Half Eligible
      */
     is_half_eligible: boolean;
@@ -1041,6 +1104,127 @@ export type SemanticSearchResponse = {
 };
 
 /**
+ * ShipmentPublic
+ */
+export type ShipmentPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Sub Order Id
+     */
+    sub_order_id: string;
+    carrier: ShippingCarrier;
+    /**
+     * Service Code
+     */
+    service_code: string;
+    /**
+     * Tracking Code
+     */
+    tracking_code: string;
+    /**
+     * Carrier Order Id
+     */
+    carrier_order_id?: string | null;
+    carrier_status: CarrierStatus;
+    /**
+     * Shipping Fee
+     */
+    shipping_fee: number;
+    /**
+     * Eta Minutes
+     */
+    eta_minutes: number;
+    /**
+     * Driver Name
+     */
+    driver_name?: string | null;
+    /**
+     * Driver Phone
+     */
+    driver_phone?: string | null;
+    /**
+     * Tracking Url
+     */
+    tracking_url?: string | null;
+    /**
+     * Is Mock
+     */
+    is_mock: boolean;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+};
+
+/**
+ * ShippingCarrier
+ */
+export type ShippingCarrier = 'AHAMOVE' | 'GHN';
+
+/**
+ * ShippingConfigPublic
+ */
+export type ShippingConfigPublic = {
+    /**
+     * Enable Mock Shipping
+     */
+    enable_mock_shipping: boolean;
+};
+
+/**
+ * ShippingQuoteRequest
+ */
+export type ShippingQuoteRequest = {
+    /**
+     * Store Id
+     */
+    store_id: string;
+    /**
+     * To District
+     */
+    to_district: string;
+    fulfillment_type: FulfillmentType;
+    /**
+     * Weight Grams
+     */
+    weight_grams?: number;
+};
+
+/**
+ * ShippingQuoteResponse
+ */
+export type ShippingQuoteResponse = {
+    carrier: ShippingCarrier;
+    /**
+     * Service Code
+     */
+    service_code: string;
+    /**
+     * Shipping Fee
+     */
+    shipping_fee: number;
+    /**
+     * Eta Minutes
+     */
+    eta_minutes: number;
+    /**
+     * Is Mock
+     */
+    is_mock: boolean;
+    /**
+     * Breakdown
+     */
+    breakdown: string;
+};
+
+/**
  * StoreCreate
  */
 export type StoreCreate = {
@@ -1060,6 +1244,14 @@ export type StoreCreate = {
      * District
      */
     district: string;
+    /**
+     * District Code
+     */
+    district_code?: string | null;
+    /**
+     * Cover Image Url
+     */
+    cover_image_url?: string | null;
     /**
      * Open Time
      */
@@ -1094,6 +1286,14 @@ export type StorePublic = {
      * District
      */
     district: string;
+    /**
+     * District Code
+     */
+    district_code?: string | null;
+    /**
+     * Cover Image Url
+     */
+    cover_image_url?: string | null;
     /**
      * Open Time
      */
@@ -1166,6 +1366,14 @@ export type StoreUpdate = {
      */
     district?: string | null;
     /**
+     * District Code
+     */
+    district_code?: string | null;
+    /**
+     * Cover Image Url
+     */
+    cover_image_url?: string | null;
+    /**
      * Open Time
      */
     open_time?: string | null;
@@ -1191,6 +1399,16 @@ export type StoresPublic = {
      * Count
      */
     count: number;
+};
+
+/**
+ * SubOrderCancelRequest
+ */
+export type SubOrderCancelRequest = {
+    /**
+     * Cancel Reason
+     */
+    cancel_reason?: string | null;
 };
 
 /**
@@ -1248,6 +1466,10 @@ export type SubOrderPublic = {
      */
     merchant_payout: number;
     /**
+     * Cancel Reason
+     */
+    cancel_reason?: string | null;
+    /**
      * Created At
      */
     created_at: string;
@@ -1259,6 +1481,7 @@ export type SubOrderPublic = {
      * Items
      */
     items?: Array<OrderItemPublic>;
+    shipment?: ShipmentPublic | null;
 };
 
 /**
@@ -1266,6 +1489,10 @@ export type SubOrderPublic = {
  */
 export type SubOrderStatusUpdate = {
     status: OrderStatus;
+    /**
+     * Cancel Reason
+     */
+    cancel_reason?: string | null;
 };
 
 /**
@@ -1811,6 +2038,52 @@ export type VouchersPublic = {
      * Count
      */
     count: number;
+};
+
+/**
+ * WebhookAckResponse
+ */
+export type WebhookAckResponse = {
+    /**
+     * Status
+     */
+    status?: string;
+    /**
+     * Idempotent
+     */
+    idempotent?: boolean;
+    /**
+     * Tracking Code
+     */
+    tracking_code: string;
+    carrier_status: CarrierStatus;
+    /**
+     * Sub Order Status
+     */
+    sub_order_status: string;
+};
+
+/**
+ * WebhookSimulateRequest
+ */
+export type WebhookSimulateRequest = {
+    /**
+     * Sub Order Id
+     */
+    sub_order_id: string;
+    event_status: CarrierStatus;
+    /**
+     * Driver Name
+     */
+    driver_name?: string | null;
+    /**
+     * Driver Phone
+     */
+    driver_phone?: string | null;
+    /**
+     * Cancel Reason
+     */
+    cancel_reason?: string | null;
 };
 
 export type loginLoginAccessTokenData = {
@@ -3196,7 +3469,10 @@ export type ordersGetMyOrderResponses = {
 export type ordersGetMyOrderResponse = ordersGetMyOrderResponses[keyof ordersGetMyOrderResponses];
 
 export type ordersCustomerCancelSubOrderData = {
-    body?: never;
+    /**
+     * Body
+     */
+    body?: SubOrderCancelRequest | null;
     path: {
         /**
          * Sub Order Id
@@ -3224,6 +3500,36 @@ export type ordersCustomerCancelSubOrderResponses = {
 };
 
 export type ordersCustomerCancelSubOrderResponse = ordersCustomerCancelSubOrderResponses[keyof ordersCustomerCancelSubOrderResponses];
+
+export type ordersReorderSubOrderData = {
+    body?: never;
+    path: {
+        /**
+         * Sub Order Id
+         */
+        sub_order_id: string;
+    };
+    query?: never;
+    url: '/api/v1/orders/sub-orders/{sub_order_id}/reorder';
+};
+
+export type ordersReorderSubOrderErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type ordersReorderSubOrderError = ordersReorderSubOrderErrors[keyof ordersReorderSubOrderErrors];
+
+export type ordersReorderSubOrderResponses = {
+    /**
+     * Successful Response
+     */
+    200: ReorderResponse;
+};
+
+export type ordersReorderSubOrderResponse = ordersReorderSubOrderResponses[keyof ordersReorderSubOrderResponses];
 
 export type ordersMerchantListSubOrdersData = {
     body?: never;
@@ -3459,6 +3765,174 @@ export type reviewsListStoreReviewsResponses = {
 };
 
 export type reviewsListStoreReviewsResponse = reviewsListStoreReviewsResponses[keyof reviewsListStoreReviewsResponses];
+
+export type shippingGetShippingConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/shipping/config';
+};
+
+export type shippingGetShippingConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: ShippingConfigPublic;
+};
+
+export type shippingGetShippingConfigResponse = shippingGetShippingConfigResponses[keyof shippingGetShippingConfigResponses];
+
+export type shippingGetShippingQuoteData = {
+    body: ShippingQuoteRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/shipping/quote';
+};
+
+export type shippingGetShippingQuoteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type shippingGetShippingQuoteError = shippingGetShippingQuoteErrors[keyof shippingGetShippingQuoteErrors];
+
+export type shippingGetShippingQuoteResponses = {
+    /**
+     * Successful Response
+     */
+    200: ShippingQuoteResponse;
+};
+
+export type shippingGetShippingQuoteResponse = shippingGetShippingQuoteResponses[keyof shippingGetShippingQuoteResponses];
+
+export type shippingMerchantDispatchSubOrderData = {
+    body?: never;
+    path: {
+        /**
+         * Sub Order Id
+         */
+        sub_order_id: string;
+    };
+    query?: never;
+    url: '/api/v1/merchant/sub-orders/{sub_order_id}/dispatch';
+};
+
+export type shippingMerchantDispatchSubOrderErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type shippingMerchantDispatchSubOrderError = shippingMerchantDispatchSubOrderErrors[keyof shippingMerchantDispatchSubOrderErrors];
+
+export type shippingMerchantDispatchSubOrderResponses = {
+    /**
+     * Successful Response
+     */
+    200: SubOrderPublic;
+};
+
+export type shippingMerchantDispatchSubOrderResponse = shippingMerchantDispatchSubOrderResponses[keyof shippingMerchantDispatchSubOrderResponses];
+
+export type shippingAhamoveWebhookData = {
+    /**
+     * Payload
+     */
+    body: {
+        [key: string]: unknown;
+    };
+    headers?: {
+        /**
+         * X-Webhook-Secret
+         */
+        'X-Webhook-Secret'?: string | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/shipping/webhooks/ahamove';
+};
+
+export type shippingAhamoveWebhookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type shippingAhamoveWebhookError = shippingAhamoveWebhookErrors[keyof shippingAhamoveWebhookErrors];
+
+export type shippingAhamoveWebhookResponses = {
+    /**
+     * Successful Response
+     */
+    200: WebhookAckResponse;
+};
+
+export type shippingAhamoveWebhookResponse = shippingAhamoveWebhookResponses[keyof shippingAhamoveWebhookResponses];
+
+export type shippingGhnWebhookData = {
+    /**
+     * Payload
+     */
+    body: {
+        [key: string]: unknown;
+    };
+    headers?: {
+        /**
+         * X-Webhook-Secret
+         */
+        'X-Webhook-Secret'?: string | null;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/shipping/webhooks/ghn';
+};
+
+export type shippingGhnWebhookErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type shippingGhnWebhookError = shippingGhnWebhookErrors[keyof shippingGhnWebhookErrors];
+
+export type shippingGhnWebhookResponses = {
+    /**
+     * Successful Response
+     */
+    200: WebhookAckResponse;
+};
+
+export type shippingGhnWebhookResponse = shippingGhnWebhookResponses[keyof shippingGhnWebhookResponses];
+
+export type shippingSimulateMockShippingEventData = {
+    body: WebhookSimulateRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/shipping/mock/simulate-event';
+};
+
+export type shippingSimulateMockShippingEventErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type shippingSimulateMockShippingEventError = shippingSimulateMockShippingEventErrors[keyof shippingSimulateMockShippingEventErrors];
+
+export type shippingSimulateMockShippingEventResponses = {
+    /**
+     * Successful Response
+     */
+    200: SubOrderPublic;
+};
+
+export type shippingSimulateMockShippingEventResponse = shippingSimulateMockShippingEventResponses[keyof shippingSimulateMockShippingEventResponses];
 
 export type analyticsGetMerchantDashboardData = {
     body?: never;

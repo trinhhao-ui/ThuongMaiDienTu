@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, col, select
 
 from app.api.deps import CurrentUser, MerchantStoreDep, SessionDep, require_roles
+from app.models.cart import CartItemAdd, CartType
+from app.models.catalog import FulfillmentType, Modifier, Product
 from app.models.order import (
     CheckoutRequest,
     Order,
@@ -15,13 +17,21 @@ from app.models.order import (
     OrderPublic,
     OrdersPublic,
     OrderStatus,
+    ReorderResponse,
     SubOrder,
+    SubOrderCancelRequest,
     SubOrderPublic,
     SubOrdersPublic,
     SubOrderStatusUpdate,
 )
-from app.models.store import Store
+from app.models.shipping import Shipment, ShipmentPublic
+from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
+from app.services.cart_service import (
+    add_item_to_cart,
+    build_cart_public,
+    get_or_create_cart,
+)
 from app.services.checkout_service import execute_checkout
 from app.services.state_machine import transition_sub_order_status
 
@@ -64,6 +74,9 @@ def _build_sub_order_public(session: Session, sub_order: SubOrder) -> SubOrderPu
         )
         for i in items
     ]
+    shipment = session.exec(
+        select(Shipment).where(Shipment.sub_order_id == sub_order.id)
+    ).first()
     return SubOrderPublic(
         id=sub_order.id,
         order_id=sub_order.order_id,
@@ -79,9 +92,11 @@ def _build_sub_order_public(session: Session, sub_order: SubOrder) -> SubOrderPu
         customer_paid=sub_order.customer_paid,
         platform_fee=sub_order.platform_fee,
         merchant_payout=sub_order.merchant_payout,
+        cancel_reason=sub_order.cancel_reason,
         created_at=sub_order.created_at,
         updated_at=sub_order.updated_at,
         items=items_public,
+        shipment=ShipmentPublic.model_validate(shipment) if shipment else None,
     )
 
 
@@ -154,14 +169,117 @@ def customer_cancel_sub_order(
     sub_order_id: uuid.UUID,
     session: SessionDep,
     current_user: CurrentUser,
+    body: SubOrderCancelRequest | None = None,
 ) -> Any:
     sub_order = session.get(SubOrder, sub_order_id)
     if not sub_order:
         raise HTTPException(status_code=404, detail="Sub-order not found")
     updated = transition_sub_order_status(
-        session, sub_order, OrderStatus.CANCELLED, current_user
+        session,
+        sub_order,
+        OrderStatus.CANCELLED,
+        current_user,
+        cancel_reason=body.cancel_reason if body else None,
     )
     return _build_sub_order_public(session, updated)
+
+
+@router.post("/orders/sub-orders/{sub_order_id}/reorder", response_model=ReorderResponse)
+def reorder_sub_order(
+    sub_order_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    sub_order = session.get(SubOrder, sub_order_id)
+    if not sub_order:
+        raise HTTPException(status_code=404, detail="Sub-order not found")
+    order = session.get(Order, sub_order.order_id)
+    if not order or order.customer_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Sub-order not found")
+
+    store = session.get(Store, sub_order.store_id)
+    cart_type = (
+        CartType.INSTANT
+        if order.fulfillment_type == FulfillmentType.INSTANT
+        else CartType.STANDARD
+    )
+
+    items = session.exec(
+        select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
+    ).all()
+    if not store or store.status != StoreStatus.APPROVED:
+        cart = get_or_create_cart(session, current_user.id, cart_type)
+        return ReorderResponse(
+            cart_type=cart_type,
+            added_count=0,
+            skipped_items=[i.product_name_snapshot for i in items],
+            cart=build_cart_public(session, cart),
+        )
+
+    added_count = 0
+    skipped_items: list[str] = []
+
+    for item in items:
+        prod = session.get(Product, item.product_id)
+        if not prod or not prod.is_active:
+            skipped_items.append(f"{item.product_name_snapshot} (ngừng bán)")
+            continue
+        if (
+            prod.fulfillment_type == FulfillmentType.STANDARD
+            and (prod.stock_quantity is None or prod.stock_quantity < item.quantity)
+        ):
+            skipped_items.append(f"{item.product_name_snapshot} (hết hàng)")
+            continue
+        if item.second_half_product_id is not None:
+            second = session.get(Product, item.second_half_product_id)
+            if not second or not second.is_active:
+                skipped_items.append(
+                    f"{item.product_name_snapshot} / ½ {item.second_half_name_snapshot or ''} (ngừng bán)"
+                )
+                continue
+
+        saved_mods = session.exec(
+            select(OrderItemModifier).where(OrderItemModifier.order_item_id == item.id)
+        ).all()
+        valid_mod_ids: list[uuid.UUID] = []
+        mods_ok = True
+        for sm in saved_mods:
+            if sm.modifier_id is None:
+                mods_ok = False
+                break
+            mod = session.get(Modifier, sm.modifier_id)
+            if not mod or not mod.is_available:
+                mods_ok = False
+                break
+            valid_mod_ids.append(mod.id)
+
+        if not mods_ok:
+            skipped_items.append(f"{item.product_name_snapshot} (tùy chọn đã thay đổi)")
+            continue
+
+        try:
+            add_item_to_cart(
+                session,
+                current_user.id,
+                CartItemAdd(
+                    product_id=item.product_id,
+                    second_half_product_id=item.second_half_product_id,
+                    quantity=item.quantity,
+                    selected_modifier_ids=valid_mod_ids,
+                    replace_cart=(added_count == 0 and cart_type == CartType.INSTANT),
+                ),
+            )
+            added_count += 1
+        except HTTPException:
+            skipped_items.append(f"{item.product_name_snapshot} (không khả dụng)")
+
+    cart = get_or_create_cart(session, current_user.id, cart_type)
+    return ReorderResponse(
+        cart_type=cart_type,
+        added_count=added_count,
+        skipped_items=skipped_items,
+        cart=build_cart_public(session, cart),
+    )
 
 
 # --- Merchant Sub-Order Endpoints ---
@@ -191,7 +309,13 @@ def merchant_update_sub_order_status(
     sub_order = session.get(SubOrder, sub_order_id)
     if not sub_order or sub_order.store_id != store.id:
         raise HTTPException(status_code=404, detail="Sub-order not found")
-    updated = transition_sub_order_status(session, sub_order, body.status, current_user)
+    updated = transition_sub_order_status(
+        session,
+        sub_order,
+        body.status,
+        current_user,
+        cancel_reason=body.cancel_reason,
+    )
     return _build_sub_order_public(session, updated)
 
 

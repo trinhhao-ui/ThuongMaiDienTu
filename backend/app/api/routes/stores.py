@@ -29,6 +29,8 @@ def _to_store_public(store: Store) -> StorePublic:
         description=store.description,
         address=store.address,
         district=store.district,
+        district_code=store.district_code,
+        cover_image_url=store.cover_image_url,
         open_time=store.open_time,
         close_time=store.close_time,
         is_accepting_orders=store.is_accepting_orders,

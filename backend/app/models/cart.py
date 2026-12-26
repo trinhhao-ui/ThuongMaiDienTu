@@ -74,6 +74,7 @@ class CartItemPublic(SQLModel):
     selected_modifier_names: list[str] = []
     unit_price: int
     line_total: int
+    weight_grams: int = 500
     is_available: bool = True
 
 

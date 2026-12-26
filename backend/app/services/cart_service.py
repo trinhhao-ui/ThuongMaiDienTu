@@ -152,6 +152,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 selected_modifier_names=[m.name for m in selected_mods],
                 unit_price=unit_price,
                 line_total=line_total,
+                weight_grams=primary.weight_grams,
                 is_available=item_available,
             )
         )

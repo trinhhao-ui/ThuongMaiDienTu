@@ -37,11 +37,73 @@ ALLOWED_TRANSITIONS: dict[tuple[FulfillmentType, OrderStatus], set[OrderStatus]]
 }
 
 
+def restore_cancelled_sub_order_resources(
+    session: Session,
+    order: Order,
+    sub_order: SubOrder,
+) -> None:
+    """Restore STANDARD inventory and store/platform voucher usage on cancellation.
+
+    Caller must hold FOR UPDATE locks on parent Order and SubOrder.
+    """
+    if order.fulfillment_type == FulfillmentType.STANDARD:
+        items = session.exec(
+            select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
+        ).all()
+        qty_by_product: dict[uuid.UUID, int] = {}
+        for item in items:
+            qty_by_product[item.product_id] = (
+                qty_by_product.get(item.product_id, 0) + item.quantity
+            )
+        for pid in sorted(qty_by_product.keys()):
+            prod = session.exec(
+                select(Product)
+                .where(Product.id == pid)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).first()
+            if prod and prod.stock_quantity is not None:
+                prod.stock_quantity += qty_by_product[pid]
+                session.add(prod)
+
+    if sub_order.store_voucher_id is not None:
+        sv = session.exec(
+            select(Voucher)
+            .where(Voucher.id == sub_order.store_voucher_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+        if sv and sv.used_count > 0:
+            sv.used_count -= 1
+            session.add(sv)
+
+    # Refund platform voucher if all sub-orders in the parent order are now CANCELLED
+    if order.platform_voucher_id is not None:
+        sibling_statuses = session.exec(
+            select(SubOrder.status).where(
+                SubOrder.order_id == order.id,
+                col(SubOrder.id) != sub_order.id,
+            )
+        ).all()
+        if all(st == OrderStatus.CANCELLED for st in sibling_statuses):
+            pv = session.exec(
+                select(Voucher)
+                .where(Voucher.id == order.platform_voucher_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).first()
+            if pv and pv.used_count > 0:
+                pv.used_count -= 1
+                session.add(pv)
+
+
 def transition_sub_order_status(
     session: Session,
     sub_order: SubOrder,
     target: OrderStatus,
     actor: User,
+    *,
+    cancel_reason: str | None = None,
 ) -> SubOrder:
     try:
         # Lock parent Order first, then SubOrder with SELECT ... FOR UPDATE and
@@ -97,60 +159,14 @@ def transition_sub_order_status(
             )
 
         sub_order.status = target
+        if target == OrderStatus.CANCELLED and cancel_reason and cancel_reason.strip():
+            sub_order.cancel_reason = cancel_reason.strip()[:500]
         sub_order.updated_at = get_datetime_utc()
         session.add(sub_order)
 
         # Restore inventory and voucher usage on valid cancellation
         if target == OrderStatus.CANCELLED:
-            if order.fulfillment_type == FulfillmentType.STANDARD:
-                items = session.exec(
-                    select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
-                ).all()
-                qty_by_product: dict[uuid.UUID, int] = {}
-                for item in items:
-                    qty_by_product[item.product_id] = (
-                        qty_by_product.get(item.product_id, 0) + item.quantity
-                    )
-                for pid in sorted(qty_by_product.keys()):
-                    prod = session.exec(
-                        select(Product)
-                        .where(Product.id == pid)
-                        .with_for_update()
-                        .execution_options(populate_existing=True)
-                    ).first()
-                    if prod and prod.stock_quantity is not None:
-                        prod.stock_quantity += qty_by_product[pid]
-                        session.add(prod)
-
-            if sub_order.store_voucher_id is not None:
-                sv = session.exec(
-                    select(Voucher)
-                    .where(Voucher.id == sub_order.store_voucher_id)
-                    .with_for_update()
-                    .execution_options(populate_existing=True)
-                ).first()
-                if sv and sv.used_count > 0:
-                    sv.used_count -= 1
-                    session.add(sv)
-
-            # Refund platform voucher if all sub-orders in the parent order are now CANCELLED
-            if order.platform_voucher_id is not None:
-                sibling_statuses = session.exec(
-                    select(SubOrder.status).where(
-                        SubOrder.order_id == order.id,
-                        col(SubOrder.id) != sub_order.id,
-                    )
-                ).all()
-                if all(st == OrderStatus.CANCELLED for st in sibling_statuses):
-                    pv = session.exec(
-                        select(Voucher)
-                        .where(Voucher.id == order.platform_voucher_id)
-                        .with_for_update()
-                        .execution_options(populate_existing=True)
-                    ).first()
-                    if pv and pv.used_count > 0:
-                        pv.used_count -= 1
-                        session.add(pv)
+            restore_cancelled_sub_order_resources(session, order, sub_order)
 
         session.commit()
         session.refresh(sub_order)

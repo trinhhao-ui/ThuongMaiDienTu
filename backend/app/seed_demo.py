@@ -10,7 +10,7 @@ import logging
 import uuid
 from datetime import UTC, datetime, time, timedelta
 
-from sqlmodel import Session, select
+from sqlmodel import Session, col, select
 
 from app import crud
 from app.core.db import engine, init_db
@@ -25,6 +25,7 @@ from app.models.order import (
     SubOrder,
 )
 from app.models.review import Review
+from app.models.shipping import CarrierStatus, Shipment, ShippingCarrier
 from app.models.store import Store, StoreStatus
 from app.models.user import User, UserAddress, UserCreate, UserRole
 from app.models.voucher import DiscountType, Voucher, VoucherScope
@@ -71,12 +72,25 @@ def _get_or_create_store(
     description: str,
     address: str,
     district: str,
+    district_code: str,
+    cover_image_url: str,
     open_time: time,
     close_time: time,
     commission_rate: float,
 ) -> Store:
     existing = session.exec(select(Store).where(Store.owner_id == owner.id)).first()
     if existing:
+        changed = False
+        if not existing.cover_image_url:
+            existing.cover_image_url = cover_image_url
+            changed = True
+        if not existing.district_code:
+            existing.district_code = district_code
+            changed = True
+        if changed:
+            session.add(existing)
+            session.commit()
+            session.refresh(existing)
         return existing
     store = Store(
         owner_id=owner.id,
@@ -84,6 +98,8 @@ def _get_or_create_store(
         description=description,
         address=address,
         district=district,
+        district_code=district_code,
+        cover_image_url=cover_image_url,
         open_time=open_time,
         close_time=close_time,
         is_accepting_orders=True,
@@ -152,27 +168,41 @@ def _get_or_create_product(
     base_price: int,
     stock_quantity: int | None = None,
     is_half_eligible: bool = False,
+    image_url: str | None = None,
+    weight_grams: int = 500,
     reindex: bool = False,
 ) -> Product:
     existing = session.exec(
         select(Product).where(Product.store_id == store.id, Product.name == name)
     ).first()
     if existing:
+        changed = False
+        if image_url and not existing.image_url:
+            existing.image_url = image_url
+            changed = True
+        if existing.weight_grams != weight_grams:
+            existing.weight_grams = weight_grams
+            changed = True
         if reindex or existing.embedding is None:
             existing.embedding = embed_text(
                 build_product_embedding_text(existing, store.name), "RETRIEVAL_DOCUMENT"
             )
+            changed = True
+        if changed:
             session.add(existing)
             session.commit()
+            session.refresh(existing)
         return existing
 
     prod = Product(
         store_id=store.id,
         name=name,
         description=description,
+        image_url=image_url,
         fulfillment_type=fulfillment_type,
         base_price=base_price,
         stock_quantity=stock_quantity,
+        weight_grams=weight_grams,
         is_half_eligible=is_half_eligible,
         is_active=True,
     )
@@ -295,6 +325,8 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             description="Pizza nướng củi chuẩn Ý Napoli & nguyên liệu nhập khẩu trực tiếp",
             address="88 Pasteur, Bến Nghé",
             district="Quận 1",
+            district_code="Q1",
+            cover_image_url="/images/store-napoli.svg",
             open_time=time(0, 0),
             close_time=time(23, 59, 59),
             commission_rate=0.15,
@@ -306,6 +338,8 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             description="Pizza thủ công sáng tạo vị Việt - Ý & Bộ DIY tự nướng tại nhà",
             address="45 Võ Văn Tần",
             district="Quận 3",
+            district_code="Q3",
+            cover_image_url="/images/store-saigon.svg",
             open_time=time(0, 0),
             close_time=time(23, 59, 59),
             commission_rate=0.12,
@@ -317,41 +351,43 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             description="Pizza phô mai béo ngậy thân thiện trẻ nhỏ & xốt tươi thủ công",
             address="12 Thảo Điền",
             district="TP. Thủ Đức",
+            district_code="TD",
+            cover_image_url="/images/store-rome.svg",
             open_time=time(0, 0),
             close_time=time(23, 59, 59),
             commission_rate=0.14,
         )
 
-        # 3. 21 Products across INSTANT & STANDARD
+        # 3. 21 Products across INSTANT & STANDARD (with local media & parcel weights)
         catalog_specs = [
             # Store 1: Napoli Woodfire
-            (store_napoli, "Pizza Margherita Phô Mai Tươi", "Pizza cà chua San Marzano, phô mai mozzarella tươi và lá húng quế, không cay, thích hợp cho trẻ em", FulfillmentType.INSTANT, 165_000, None, True),
-            (store_napoli, "Pizza Pepperoni Cổ Điển", "Xúc xích Pepperoni Ý nướng giòn, phô mai mozzarella kéo sợi và xốt cà chua", FulfillmentType.INSTANT, 195_000, None, True),
-            (store_napoli, "Pizza Hải Sản Xốt Pesto", "Tôm sú, mực tươi, nghêu kết hợp xốt pesto húng quế thơm lừng", FulfillmentType.INSTANT, 235_000, None, True),
-            (store_napoli, "Pizza Diavola Ớt Cay Nồng", "Xúc xích cay salami, ớt jalapeno và dầu ớt Ý dành cho tín đồ ăn cay", FulfillmentType.INSTANT, 210_000, None, True),
-            (store_napoli, "Chai Xốt Cà Chua San Marzano 350ml", "Xốt cà chua Ý nguyên chất đóng chai thủy tinh, dùng làm pizza hoặc mì Ý tại nhà", FulfillmentType.STANDARD, 85_000, 40, False),
-            (store_napoli, "Set 3 Đế Bánh Pizza Ủ Lạnh 48h", "Đế bánh bột mì Tipo 00 ủ lạnh 48 giờ cấp đông, nướng 7 phút giòn tan", FulfillmentType.STANDARD, 115_000, 30, False),
-            (store_napoli, "Dầu Ô Liu Ớt Tỏi Napoli 250ml", "Dầu ô liu nguyên chất ngâm ớt khô và tỏi nướng thơm lừng", FulfillmentType.STANDARD, 95_000, 25, False),
+            (store_napoli, "Pizza Margherita Phô Mai Tươi", "Pizza cà chua San Marzano, phô mai mozzarella tươi và lá húng quế, không cay, thích hợp cho trẻ em", FulfillmentType.INSTANT, 165_000, None, True, "/images/pizza-margherita.svg", 600),
+            (store_napoli, "Pizza Pepperoni Cổ Điển", "Xúc xích Pepperoni Ý nướng giòn, phô mai mozzarella kéo sợi và xốt cà chua", FulfillmentType.INSTANT, 195_000, None, True, "/images/pizza-pepperoni.svg", 650),
+            (store_napoli, "Pizza Hải Sản Xốt Pesto", "Tôm sú, mực tươi, nghêu kết hợp xốt pesto húng quế thơm lừng", FulfillmentType.INSTANT, 235_000, None, True, "/images/pizza-seafood.svg", 680),
+            (store_napoli, "Pizza Diavola Ớt Cay Nồng", "Xúc xích cay salami, ớt jalapeno và dầu ớt Ý dành cho tín đồ ăn cay", FulfillmentType.INSTANT, 210_000, None, True, "/images/pizza-pepperoni.svg", 640),
+            (store_napoli, "Chai Xốt Cà Chua San Marzano 350ml", "Xốt cà chua Ý nguyên chất đóng chai thủy tinh, dùng làm pizza hoặc mì Ý tại nhà", FulfillmentType.STANDARD, 85_000, 40, False, "/images/sauce-jar.svg", 550),
+            (store_napoli, "Set 3 Đế Bánh Pizza Ủ Lạnh 48h", "Đế bánh bột mì Tipo 00 ủ lạnh 48 giờ cấp đông, nướng 7 phút giòn tan", FulfillmentType.STANDARD, 115_000, 30, False, "/images/dough-pack.svg", 1200),
+            (store_napoli, "Dầu Ô Liu Ớt Tỏi Napoli 250ml", "Dầu ô liu nguyên chất ngâm ớt khô và tỏi nướng thơm lừng", FulfillmentType.STANDARD, 95_000, 25, False, "/images/sauce-jar.svg", 450),
             # Store 2: Saigon Craft
-            (store_craft, "Pizza Bò Bằm Phô Mai Bắp Ngọt", "Thịt bò bằm xốt BBQ dịu nhẹ, bắp ngọt và phô mai không cay rất hợp trẻ con", FulfillmentType.INSTANT, 175_000, None, True),
-            (store_craft, "Pizza Gà Nướng Teriyaki", "Ức gà nướng mềm xốt teriyaki Nhật, nấm đông cô và hành boa-rô, vị ngọt dịu không cay", FulfillmentType.INSTANT, 185_000, None, True),
-            (store_craft, "Pizza Nấm Truffle Đen Thượng Hạng", "Kem nấm truffle đen thơm ngào ngạt, phô mai parmesan và nấm rừng", FulfillmentType.INSTANT, 265_000, None, True),
-            (store_craft, "Pizza Thịt Nguội & Dứa Hawaii", "Thịt nguội hun khói kết hợp dứa chín ngọt chua nhẹ, trẻ em yêu thích", FulfillmentType.INSTANT, 170_000, None, True),
-            (store_craft, "Hộp DIY Tự Làm Pizza Gia Đình (2 bánh)", "Gồm 2 đế bánh tươi, xốt cà chua, phô mai mozzarella bào và xúc xích cắt lát", FulfillmentType.STANDARD, 199_000, 20, False),
-            (store_craft, "Phô Mai Mozzarella Bào Sợi 500g", "Phô mai kéo sợi nhập khẩu New Zealand chuyên dụng nướng pizza", FulfillmentType.STANDARD, 135_000, 35, False),
-            (store_craft, "Bột Mì Ý Caputo Tipo 00 1kg", "Bột mì chuyên làm đế bánh pizza thủ công dẻo mịn", FulfillmentType.STANDARD, 79_000, 50, False),
+            (store_craft, "Pizza Bò Bằm Phô Mai Bắp Ngọt", "Thịt bò bằm xốt BBQ dịu nhẹ, bắp ngọt và phô mai không cay rất hợp trẻ con", FulfillmentType.INSTANT, 175_000, None, True, "/images/pizza-cheese.svg", 640),
+            (store_craft, "Pizza Gà Nướng Teriyaki", "Ức gà nướng mềm xốt teriyaki Nhật, nấm đông cô và hành boa-rô, vị ngọt dịu không cay", FulfillmentType.INSTANT, 185_000, None, True, "/images/pizza-margherita.svg", 630),
+            (store_craft, "Pizza Nấm Truffle Đen Thượng Hạng", "Kem nấm truffle đen thơm ngào ngạt, phô mai parmesan và nấm rừng", FulfillmentType.INSTANT, 265_000, None, True, "/images/pizza-cheese.svg", 620),
+            (store_craft, "Pizza Thịt Nguội & Dứa Hawaii", "Thịt nguội hun khói kết hợp dứa chín ngọt chua nhẹ, trẻ em yêu thích", FulfillmentType.INSTANT, 170_000, None, True, "/images/pizza-pepperoni.svg", 620),
+            (store_craft, "Hộp DIY Tự Làm Pizza Gia Đình (2 bánh)", "Gồm 2 đế bánh tươi, xốt cà chua, phô mai mozzarella bào và xúc xích cắt lát", FulfillmentType.STANDARD, 199_000, 20, False, "/images/diy-kit.svg", 1500),
+            (store_craft, "Phô Mai Mozzarella Bào Sợi 500g", "Phô mai kéo sợi nhập khẩu New Zealand chuyên dụng nướng pizza", FulfillmentType.STANDARD, 135_000, 35, False, "/images/diy-kit.svg", 550),
+            (store_craft, "Bột Mì Ý Caputo Tipo 00 1kg", "Bột mì chuyên làm đế bánh pizza thủ công dẻo mịn", FulfillmentType.STANDARD, 79_000, 50, False, "/images/dough-pack.svg", 1100),
             # Store 3: Rome Artisan
-            (store_rome, "Pizza 4 Loại Phô Mai Mật Ong", "Mozzarella, Cheddar, Parmesan, Gorgonzola rưới mật ong rừng, béo ngậy không cay cho bé", FulfillmentType.INSTANT, 189_000, None, True),
-            (store_rome, "Pizza Thịt Xông Khói Kem Trứng Carbonara", "Xốt kem béo mịn, thịt ba chỉ xông khói và phô mai parmesan, không cay", FulfillmentType.INSTANT, 199_000, None, True),
-            (store_rome, "Pizza Rau Củ Địa Trung Hải (Chay)", "Ớt chuông, bí ngòi, ô liu đen, nấm mỡ và xốt cà chua thảo mộc", FulfillmentType.INSTANT, 160_000, None, True),
-            (store_rome, "Pizza Bò Cay Tiêu Đen", "Thịt bò thăn áp chảo xốt tiêu đen cay ấm và hành tây caramel", FulfillmentType.INSTANT, 225_000, None, True),
-            (store_rome, "Hũ Xốt Pesto Húng Quế Tươi 200g", "Xốt pesto xay mới mỗi ngày từ lá húng quế, hạt thông và dầu ô liu", FulfillmentType.STANDARD, 110_000, 18, False),
-            (store_rome, "Lá Oregano & Thảo Mộc Ý Khô 50g", "Gia vị thảo mộc chuẩn Ý rắc lên pizza nóng thơm nức mũi", FulfillmentType.STANDARD, 45_000, 60, False),
-            (store_rome, "Combo Nguyên Liệu Pizza Phô Mai Cho Bé", "Set DIY mini gồm đế bánh mềm, xốt cà chua ngọt không cay và phô mai tươi", FulfillmentType.STANDARD, 149_000, 25, False),
+            (store_rome, "Pizza 4 Loại Phô Mai Mật Ong", "Mozzarella, Cheddar, Parmesan, Gorgonzola rưới mật ong rừng, béo ngậy không cay cho bé", FulfillmentType.INSTANT, 189_000, None, True, "/images/pizza-cheese.svg", 610),
+            (store_rome, "Pizza Thịt Xông Khói Kem Trứng Carbonara", "Xốt kem béo mịn, thịt ba chỉ xông khói và phô mai parmesan, không cay", FulfillmentType.INSTANT, 199_000, None, True, "/images/pizza-cheese.svg", 640),
+            (store_rome, "Pizza Rau Củ Địa Trung Hải (Chay)", "Ớt chuông, bí ngòi, ô liu đen, nấm mỡ và xốt cà chua thảo mộc", FulfillmentType.INSTANT, 160_000, None, True, "/images/pizza-margherita.svg", 580),
+            (store_rome, "Pizza Bò Cay Tiêu Đen", "Thịt bò thăn áp chảo xốt tiêu đen cay ấm và hành tây caramel", FulfillmentType.INSTANT, 225_000, None, True, "/images/pizza-seafood.svg", 660),
+            (store_rome, "Hũ Xốt Pesto Húng Quế Tươi 200g", "Xốt pesto xay mới mỗi ngày từ lá húng quế, hạt thông và dầu ô liu", FulfillmentType.STANDARD, 110_000, 18, False, "/images/sauce-jar.svg", 380),
+            (store_rome, "Lá Oregano & Thảo Mộc Ý Khô 50g", "Gia vị thảo mộc chuẩn Ý rắc lên pizza nóng thơm nức mũi", FulfillmentType.STANDARD, 45_000, 60, False, "/images/sauce-jar.svg", 120),
+            (store_rome, "Combo Nguyên Liệu Pizza Phô Mai Cho Bé", "Set DIY mini gồm đế bánh mềm, xốt cà chua ngọt không cay và phô mai tươi", FulfillmentType.STANDARD, 149_000, 25, False, "/images/diy-kit.svg", 1100),
         ]
 
         products_by_name: dict[str, Product] = {}
-        for s, pname, pdesc, ftype, price, stock, half_ok in catalog_specs:
+        for s, pname, pdesc, ftype, price, stock, half_ok, img_url, weight_g in catalog_specs:
             products_by_name[pname] = _get_or_create_product(
                 session,
                 store=s,
@@ -361,6 +397,8 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                 base_price=price,
                 stock_quantity=stock,
                 is_half_eligible=half_ok,
+                image_url=img_url,
+                weight_grams=weight_g,
                 reindex=reindex,
             )
 
@@ -494,6 +532,45 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             order_std.payment_status = PaymentStatus.PAID
             session.add(order_std)
             session.commit()
+
+        # 6. Ensure completed INSTANT sample sub-order has a sample 3PL AhaMove Shipment
+        completed_instant_so = session.exec(
+            select(SubOrder)
+            .join(Order, col(SubOrder.order_id) == col(Order.id))
+            .where(
+                Order.customer_id == customer.id,
+                Order.fulfillment_type == FulfillmentType.INSTANT,
+                SubOrder.status == OrderStatus.COMPLETED,
+            )
+        ).first()
+        if completed_instant_so is not None:
+            has_ship = session.exec(
+                select(Shipment).where(Shipment.sub_order_id == completed_instant_so.id)
+            ).first()
+            if not has_ship:
+                demo_code = "AHA-DEMO2026"
+                code_taken = session.exec(
+                    select(Shipment).where(Shipment.tracking_code == demo_code)
+                ).first()
+                if not code_taken:
+                    session.add(
+                        Shipment(
+                            sub_order_id=completed_instant_so.id,
+                            carrier=ShippingCarrier.AHAMOVE,
+                            service_code="SGN-BIKE",
+                            tracking_code=demo_code,
+                            carrier_order_id="AHMDEMO2026",
+                            carrier_status=CarrierStatus.DELIVERED,
+                            shipping_fee=completed_instant_so.shipping_fee or 18_000,
+                            eta_minutes=22,
+                            driver_name="Nguyễn Văn Tài (AhaMove)",
+                            driver_phone="0909 456 789",
+                            tracking_url=f"https://track.ahamove.com/{demo_code}",
+                            is_mock=True,
+                            raw_response={"simulator": "seed_demo", "status": "DELIVERED"},
+                        )
+                    )
+                    session.commit()
 
         logger.info("Unopizza demo data seeded successfully (reindex=%s).", reindex)
 

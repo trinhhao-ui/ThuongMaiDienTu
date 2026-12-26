@@ -11,6 +11,7 @@ Unopizza is a multi-vendor marketplace platform combining **real-time O2O fresh 
 | **Frontend SPA** | React 19 + TypeScript + Vite + TanStack Router/Query + Tailwind CSS + shadcn/ui | Compiled directly into `backend/app/frontend/` and served by FastAPI on the same origin |
 | **AI Search & Cross-Sell** | Gemini Embedding (`gemini-embedding-001`, 768-dim) | Automatic L2-normalized offline feature-hashing fallback when `GEMINI_API_KEY` is unset |
 | **Payments** | VNPay Sandbox v2.1.0 (HMAC-SHA512 + idempotent IPN) & Mock Payment Simulator | `ENABLE_MOCK_PAYMENT=true` enables instant offline demo checkout; `COD` also supported |
+| **3PL Logistics** | Dual-Carrier Adapter Pattern: **AhaMove Staging v3** (`INSTANT`) & **GHN Staging v2** (`STANDARD`) | Dynamic shipping quotes by district & parcel weight, `FOR UPDATE` dispatch, idempotent webhooks (`shipment_webhook_logs`), and offline Sandbox Simulator (`ENABLE_MOCK_SHIPPING=true`) |
 
 ### Core Hybrid O2O & E-Commerce Flows
 
@@ -105,6 +106,36 @@ cd frontend
 npm run lint
 npm run build
 ```
+
+---
+
+## 3PL Shipping Integrations (AhaMove v3 + GHN v2 + Sandbox Simulator)
+
+Unopizza routes deliveries through a **Dual-Carrier Adapter Pattern** (`backend/app/services/shipping_service.py`):
+
+- **`INSTANT` (Hot Fresh Pizza) → AhaMove Staging API v3**:
+  - Estimate: `POST {AHAMOVE_API_URL}/v3/orders/estimates` (`service_id="SGN-BIKE"`).
+  - Create Order: `POST {AHAMOVE_API_URL}/v3/orders`.
+  - Webhook: `POST /api/v1/shipping/webhooks/ahamove` (requires `X-Webhook-Secret: <SHIPPING_WEBHOOK_SECRET>`).
+- **`STANDARD` (DIY Kits & Ingredients) → GHN Staging API v2**:
+  - Fee Quote: `POST {GHN_API_URL}/v2/shipping-order/fee` (`service_type_id=2`).
+  - Create Order: `POST {GHN_API_URL}/v2/shipping-order/create`.
+  - Webhook: `POST /api/v1/shipping/webhooks/ghn` (requires `X-Webhook-Secret: <SHIPPING_WEBHOOK_SECRET>`).
+- **Offline Sandbox Simulator (`ENABLE_MOCK_SHIPPING=true`)**:
+  - When `AHAMOVE_TOKEN` or `GHN_TOKEN` + `GHN_SHOP_ID` are unset, adapters automatically run the built-in Sandbox Simulator: dynamic zone + weight shipping quotes (`POST /api/v1/shipping/quote`), synthetic tracking codes (`AHA-...` / `GHN-...`), driver metadata, and live driver event simulation (`POST /api/v1/shipping/mock/simulate-event`) directly from the Merchant Portal.
+  - All webhooks enforce `X-Webhook-Secret` HMAC comparison, `shipment_webhook_logs.idempotency_key` deduplication, and hierarchical row locking (`Order -> SubOrder -> Shipment`), syncing `DELIVERED/COMPLETED -> COMPLETED` (settling COD) and `CANCELLED -> CANCELLED` (restoring `STANDARD` inventory & vouchers).
+
+### 3PL Environment Variables
+
+| Variable | Default / Example | Purpose |
+|---|---|---|
+| `ENABLE_MOCK_SHIPPING` | `true` | Enables 3PL Sandbox Simulator fallback & Merchant UI webhook simulator buttons |
+| `SHIPPING_WEBHOOK_SECRET` | `replace-with-strong-webhook-secret` | Shared secret verified via `X-Webhook-Secret` header on carrier webhooks |
+| `AHAMOVE_API_URL` | `https://partner-apistg.ahamove.com` | AhaMove Staging v3 base URL |
+| `AHAMOVE_TOKEN` | *(optional)* | Bearer token for live AhaMove Staging API calls |
+| `GHN_API_URL` | `https://dev-online-gateway.ghn.vn/shiip/public-api` | GHN Staging v2 base URL |
+| `GHN_TOKEN` | *(optional)* | GHN API token for live Staging v2 calls |
+| `GHN_SHOP_ID` | *(optional)* | GHN Shop ID header (`ShopId`) |
 
 ---
 

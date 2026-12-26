@@ -22,3 +22,26 @@ export const STORE_STATUS_LABELS: Record<string, string> = {
   APPROVED: "Đang hoạt động",
   SUSPENDED: "Tạm khóa",
 }
+
+export const CARRIER_STATUS_LABELS: Record<string, string> = {
+  CREATED: "Đã tạo vận đơn",
+  ASSIGNING: "Đang tìm tài xế",
+  ACCEPTED: "Tài xế đã nhận đơn",
+  PICKED_UP: "Tài xế đã lấy hàng",
+  DELIVERING: "Đang trên đường giao",
+  DELIVERED: "Đã giao thành công",
+  CANCELLED: "Vận đơn đã hủy",
+}
+
+export const CARRIER_LABELS: Record<string, string> = {
+  AHAMOVE: "AhaMove Express",
+  GHN: "Giao Hàng Nhanh (GHN)",
+}
+
+export function formatEta(minutes: number): string {
+  if (minutes < 60) return `~${minutes} phút`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `~${hours} giờ`
+  const days = Math.max(1, Math.round(hours / 24))
+  return `~${days}–${days + 1} ngày`
+}

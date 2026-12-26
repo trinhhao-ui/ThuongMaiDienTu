@@ -41,6 +41,7 @@ def _to_product_public(product: Product) -> ProductPublic:
         fulfillment_type=product.fulfillment_type,
         base_price=product.base_price,
         stock_quantity=product.stock_quantity,
+        weight_grams=product.weight_grams,
         is_half_eligible=product.is_half_eligible,
         is_active=product.is_active,
         created_at=product.created_at,

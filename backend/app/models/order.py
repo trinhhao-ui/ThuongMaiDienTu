@@ -7,7 +7,9 @@ from sqlalchemy import BigInteger, Column, Index, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
+from app.models.cart import CartPublic, CartType
 from app.models.catalog import FulfillmentType
+from app.models.shipping import ShipmentPublic
 from app.models.user import get_datetime_utc
 
 
@@ -85,6 +87,7 @@ class SubOrder(SQLModel, table=True):
     customer_paid: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     platform_fee: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     merchant_payout: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    cancel_reason: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=get_datetime_utc)
     updated_at: datetime = Field(default_factory=get_datetime_utc)
 
@@ -135,6 +138,18 @@ class CheckoutRequest(SQLModel):
 
 class SubOrderStatusUpdate(SQLModel):
     status: OrderStatus
+    cancel_reason: str | None = Field(default=None, max_length=500)
+
+
+class SubOrderCancelRequest(SQLModel):
+    cancel_reason: str | None = Field(default=None, max_length=500)
+
+
+class ReorderResponse(SQLModel):
+    cart_type: CartType
+    added_count: int
+    skipped_items: list[str] = []
+    cart: CartPublic
 
 
 class OrderItemModifierPublic(SQLModel):
@@ -170,9 +185,11 @@ class SubOrderPublic(SQLModel):
     customer_paid: int
     platform_fee: int
     merchant_payout: int
+    cancel_reason: str | None = None
     created_at: datetime
     updated_at: datetime
     items: list[OrderItemPublic] = []
+    shipment: ShipmentPublic | None = None
 
 
 class OrderPublic(SQLModel):

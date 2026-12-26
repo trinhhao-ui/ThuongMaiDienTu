@@ -50,6 +50,11 @@ class TopStoreMetric(SQLModel):
     merchant_payout: int
 
 
+class CancelReasonStat(SQLModel):
+    reason: str
+    count: int
+
+
 class AdminDashboardPublic(SQLModel):
     gmv: int
     total_platform_fee: int
@@ -60,6 +65,7 @@ class AdminDashboardPublic(SQLModel):
     cancelled_sub_orders: int
     cancellation_rate: float
     top_stores: list[TopStoreMetric] = []
+    cancel_reasons: list[CancelReasonStat] = []
 
 
 def _apply_date_range(
@@ -190,6 +196,16 @@ def get_admin_dashboard(
         reverse=True,
     )[:10]
 
+    reason_counts: dict[str, int] = {}
+    for so in cancelled:
+        label = (so.cancel_reason or "").strip() or "Không nêu lý do"
+        reason_counts[label] = reason_counts.get(label, 0) + 1
+
+    cancel_reasons = sorted(
+        [CancelReasonStat(reason=r, count=c) for r, c in reason_counts.items()],
+        key=lambda item: (-item.count, item.reason),
+    )
+
     return AdminDashboardPublic(
         gmv=gmv,
         total_platform_fee=total_platform_fee,
@@ -200,4 +216,5 @@ def get_admin_dashboard(
         cancelled_sub_orders=len(cancelled),
         cancellation_rate=cancellation_rate,
         top_stores=top_stores,
+        cancel_reasons=cancel_reasons,
     )

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 320" width="800" height="320">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#7c2d12"/>
+      <stop offset="55%" stop-color="#c2410c"/>
+      <stop offset="100%" stop-color="#ea580c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="62%" r="42%">
+      <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#fb923c" stop-opacity="0.55"/>
+      <stop offset="100%" stop-color="#7c2d12" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="800" height="320" fill="url(#bg)"/>
+  <circle cx="620" cy="190" r="180" fill="url(#glow)"/>
+  <!-- Woodfire Oven Arch -->
+  <path d="M475 290 L475 170 A145 145 0 0 1 765 170 L765 290 Z" fill="#431407" stroke="#fed7aa" stroke-width="6"/>
+  <path d="M510 290 L510 182 A110 110 0 0 1 730 182 L730 290 Z" fill="#1c0a04"/>
+  <!-- Flames -->
+  <path d="M565 275 Q585 205 615 240 Q630 175 655 235 Q675 200 685 275 Z" fill="#f97316"/>
+  <path d="M588 275 Q605 225 624 250 Q638 205 652 248 Q664 228 668 275 Z" fill="#fde047"/>
+  <!-- Pizza peel with fresh pizza -->
+  <ellipse cx="620" cy="272" rx="76" ry="15" fill="#d97706"/>
+  <ellipse cx="620" cy="269" rx="64" ry="11" fill="#dc2626"/>
+  <circle cx="595" cy="268" r="7" fill="#fef9c3"/>
+  <circle cx="622" cy="265" r="8" fill="#fef9c3"/>
+  <circle cx="648" cy="270" r="7" fill="#fef9c3"/>
+  <ellipse cx="610" cy="271" rx="7" ry="3" fill="#15803d"/>
+  <ellipse cx="638" cy="266" rx="7" ry="3" fill="#15803d"/>
+  <!-- Italian Ribbon & Typography -->
+  <rect x="44" y="48" width="12" height="54" rx="4" fill="#16a34a"/>
+  <rect x="60" y="48" width="12" height="54" rx="4" fill="#ffffff"/>
+  <rect x="76" y="48" width="12" height="54" rx="4" fill="#dc2626"/>
+  <text x="104" y="72" fill="#ffedd5" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="700" letter-spacing="3">WOODFIRE NEAPOLITAN</text>
+  <text x="104" y="102" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="800">Napoli Woodfire</text>
+  <text x="44" y="160" fill="#fed7aa" font-family="system-ui, -apple-system, sans-serif" font-size="18">Lò nướng củi 480°C · Phô mai tươi &amp; Xốt San Marzano</text>
+  <rect x="44" y="205" width="196" height="38" rx="19" fill="#ffffff" fill-opacity="0.16"/>
+  <text x="64" y="230" fill="#ffffff" font-family="system-ui, -apple-system, sans-serif" font-size="15" font-weight="600">Quận 1 · AhaMove 22p</text>
+</svg>

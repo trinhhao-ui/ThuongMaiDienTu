@@ -28,6 +28,7 @@ class ProductBase(SQLModel):
         sa_column=Column(BigInteger, nullable=False),
     )
     stock_quantity: int | None = Field(default=None, ge=0)
+    weight_grams: int = Field(default=500, ge=1, le=50_000)
     is_half_eligible: bool = False
     is_active: bool = True
 
@@ -39,6 +40,7 @@ class ProductCreate(SQLModel):
     fulfillment_type: FulfillmentType = FulfillmentType.INSTANT
     base_price: int = Field(ge=0)
     stock_quantity: int | None = Field(default=None, ge=0)
+    weight_grams: int = Field(default=500, ge=1, le=50_000)
     is_half_eligible: bool = False
     is_active: bool = True
 
@@ -49,6 +51,7 @@ class ProductUpdate(SQLModel):
     image_url: str | None = Field(default=None, max_length=500)
     base_price: int | None = Field(default=None, ge=0)
     stock_quantity: int | None = Field(default=None, ge=0)
+    weight_grams: int | None = Field(default=None, ge=1, le=50_000)
     is_half_eligible: bool | None = None
     is_active: bool | None = None
 
@@ -147,6 +150,7 @@ class ProductPublic(SQLModel):
     fulfillment_type: FulfillmentType
     base_price: int
     stock_quantity: int | None = None
+    weight_grams: int = 500
     is_half_eligible: bool
     is_active: bool
     created_at: datetime

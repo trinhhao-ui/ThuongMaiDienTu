@@ -6,6 +6,7 @@ import {
   Search,
   Sparkles,
   Store as StoreIcon,
+  Truck,
 } from "lucide-react"
 import { useState } from "react"
 
@@ -173,28 +174,40 @@ function HomeMarketplace() {
                   {(semanticSearchQuery.data?.data ?? []).map((hit) => (
                     <Card
                       key={hit.id}
-                      className="flex flex-col justify-between"
+                      className="flex flex-col justify-between overflow-hidden pt-0"
                     >
+                      <div className="relative h-36 w-full overflow-hidden bg-muted/40">
+                        <img
+                          src={
+                            hit.image_url ||
+                            (hit.fulfillment_type === "INSTANT"
+                              ? "/images/pizza-margherita.svg"
+                              : "/images/diy-kit.svg")
+                          }
+                          alt={hit.name}
+                          className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                        />
+                        <Badge
+                          className="absolute top-2 left-2 shadow-sm"
+                          variant={
+                            hit.fulfillment_type === "INSTANT"
+                              ? "default"
+                              : "secondary"
+                          }
+                        >
+                          {hit.fulfillment_type === "INSTANT"
+                            ? "AhaMove · Giao Ngay"
+                            : "GHN · DIY / Nguyên Liệu"}
+                        </Badge>
+                        <Badge
+                          variant="secondary"
+                          className="absolute top-2 right-2 bg-background/90 text-xs backdrop-blur"
+                        >
+                          Match {Math.round(hit.similarity_score * 100)}%
+                        </Badge>
+                      </div>
                       <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge
-                            variant={
-                              hit.fulfillment_type === "INSTANT"
-                                ? "default"
-                                : "secondary"
-                            }
-                          >
-                            {hit.fulfillment_type === "INSTANT"
-                              ? "Giao Ngay"
-                              : "DIY / Nguyên Liệu"}
-                          </Badge>
-                          <span className="text-xs text-muted-foreground">
-                            Match {Math.round(hit.similarity_score * 100)}%
-                          </span>
-                        </div>
-                        <CardTitle className="mt-1 text-base">
-                          {hit.name}
-                        </CardTitle>
+                        <CardTitle className="text-base">{hit.name}</CardTitle>
                         <CardDescription className="line-clamp-2 text-xs">
                           {hit.description}
                         </CardDescription>
@@ -270,35 +283,62 @@ function HomeMarketplace() {
             {(storesQuery.data?.data ?? []).map((store) => (
               <Card
                 key={store.id}
-                className="flex flex-col justify-between transition hover:border-orange-400"
+                className="flex flex-col justify-between overflow-hidden pt-0 transition hover:border-orange-400 hover:shadow-md"
               >
-                <CardHeader>
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="flex size-9 items-center justify-center rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300">
-                        <StoreIcon className="size-5" />
-                      </span>
-                      <div>
-                        <CardTitle className="text-lg">{store.name}</CardTitle>
-                        <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                          <MapPin className="size-3" />
+                <div className="relative h-36 w-full overflow-hidden bg-muted/40">
+                  <img
+                    src={store.cover_image_url || "/images/store-napoli.svg"}
+                    alt={store.name}
+                    className="h-full w-full object-cover"
+                  />
+                  <Badge
+                    variant={store.is_open_now ? "default" : "secondary"}
+                    className={
+                      store.is_open_now
+                        ? "absolute top-2.5 right-2.5 bg-emerald-600 text-white shadow-sm"
+                        : "absolute top-2.5 right-2.5 shadow-sm"
+                    }
+                  >
+                    {store.is_open_now ? "Đang mở" : "Đóng cửa"}
+                  </Badge>
+                </div>
+                <CardHeader className="pb-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300">
+                      <StoreIcon className="size-5" />
+                    </span>
+                    <div className="min-w-0">
+                      <CardTitle className="truncate text-lg">
+                        {store.name}
+                      </CardTitle>
+                      <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                        <MapPin className="size-3 shrink-0" />
+                        <span className="truncate">
                           {store.address}, {store.district}
-                        </p>
-                      </div>
+                        </span>
+                      </p>
                     </div>
-                    <Badge
-                      variant={store.is_open_now ? "default" : "secondary"}
-                      className={
-                        store.is_open_now ? "bg-emerald-600 text-white" : ""
-                      }
-                    >
-                      {store.is_open_now ? "Đang mở" : "Đóng cửa"}
-                    </Badge>
                   </div>
                   <CardDescription className="mt-2 line-clamp-2">
                     {store.description ||
                       "Pizza tươi nướng lò & Nguyên liệu chính hãng"}
                   </CardDescription>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-orange-300 text-[11px] text-orange-700 dark:text-orange-300"
+                    >
+                      <Truck className="size-3" />
+                      AhaMove 20–35p
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="gap-1 border-blue-300 text-[11px] text-blue-700 dark:text-blue-300"
+                    >
+                      <Truck className="size-3" />
+                      GHN DIY
+                    </Badge>
+                  </div>
                 </CardHeader>
                 <CardContent className="flex items-center justify-between border-t pt-4">
                   <span className="flex items-center gap-1 text-xs text-muted-foreground">

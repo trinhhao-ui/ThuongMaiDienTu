@@ -2,24 +2,29 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import {
+  CheckCircle2,
   ChefHat,
   DollarSign,
   Package,
   Plus,
   Power,
+  Send,
   SlidersHorizontal,
   Store as StoreIcon,
+  Truck,
 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
 import {
   AnalyticsService,
+  type CarrierStatus,
   CatalogService,
   type FulfillmentType,
   type OrderStatus,
   OrdersService,
   type ProductPublic,
+  ShippingService,
   StoresService,
   UsersService,
   VouchersService,
@@ -53,6 +58,7 @@ import {
 } from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
+  CARRIER_STATUS_LABELS,
   formatVnd,
   ORDER_STATUS_LABELS,
   STORE_STATUS_LABELS,
@@ -141,6 +147,12 @@ function MerchantPortal() {
     enabled: hasStore,
   })
 
+  const shippingConfigQuery = useQuery({
+    queryKey: ["shipping-config"],
+    queryFn: async () => (await ShippingService.getShippingConfig()).data,
+    enabled: hasStore,
+  })
+
   const modDetailQuery = useQuery({
     queryKey: ["merchant-product-detail", modProduct?.id],
     queryFn: async () =>
@@ -205,6 +217,61 @@ function MerchantPortal() {
           ? (err.response?.data as { detail?: string })?.detail
           : undefined
       toast.error(detail || "Bước chuyển trạng thái không hợp lệ")
+    },
+  })
+
+  const dispatch3plMutation = useMutation({
+    mutationFn: (subOrderId: string) =>
+      ShippingService.merchantDispatchSubOrder({
+        path: { sub_order_id: subOrderId },
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["merchant-sub-orders"] })
+      queryClient.invalidateQueries({ queryKey: ["merchant-dashboard"] })
+      const ship = res.data.shipment
+      toast.success(
+        ship
+          ? `Đã gọi ${ship.carrier} · Mã vận đơn: ${ship.tracking_code}`
+          : "Đã bàn giao đơn cho đối tác vận chuyển 3PL!",
+      )
+    },
+    onError: (err) => {
+      const detail =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : undefined
+      toast.error(detail || "Không thể gọi đơn vị vận chuyển 3PL")
+    },
+  })
+
+  const simulateWebhookMutation = useMutation({
+    mutationFn: ({
+      subOrderId,
+      eventStatus,
+    }: {
+      subOrderId: string
+      eventStatus: CarrierStatus
+    }) =>
+      ShippingService.simulateMockShippingEvent({
+        body: {
+          sub_order_id: subOrderId,
+          event_status: eventStatus,
+        },
+      }),
+    onSuccess: (_, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["merchant-sub-orders"] })
+      queryClient.invalidateQueries({ queryKey: ["merchant-dashboard"] })
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] })
+      toast.success(
+        `Webhook 3PL: ${CARRIER_STATUS_LABELS[vars.eventStatus] ?? vars.eventStatus}`,
+      )
+    },
+    onError: (err) => {
+      const detail =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : undefined
+      toast.error(detail || "Mô phỏng webhook 3PL thất bại")
     },
   })
 
@@ -418,28 +485,14 @@ function MerchantPortal() {
 
   const store = storeQuery.data
   const dash = dashboardQuery.data
-
-  const getNextTransitions = (
-    status: OrderStatus,
-    fulfillment: FulfillmentType | null | undefined,
-  ): OrderStatus[] => {
-    if (status === "PENDING") {
-      return [fulfillment === "STANDARD" ? "PACKING" : "PREPARING", "CANCELLED"]
-    }
-    if (status === "PREPARING" || status === "PACKING") {
-      return ["DELIVERING", "CANCELLED"]
-    }
-    if (status === "DELIVERING") {
-      return ["COMPLETED"]
-    }
-    return []
-  }
+  const enableMockShipping =
+    shippingConfigQuery.data?.enable_mock_shipping ?? true
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex w-full min-w-0 flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight">{store.name}</h1>
             <Badge
               className={
@@ -460,7 +513,7 @@ function MerchantPortal() {
 
         <Button
           variant={store.is_accepting_orders ? "default" : "destructive"}
-          className="gap-2"
+          className="shrink-0 gap-2"
           disabled={toggleKitchenMutation.isPending}
           onClick={() =>
             toggleKitchenMutation.mutate(!store.is_accepting_orders)
@@ -475,37 +528,37 @@ function MerchantPortal() {
 
       {/* KPI Summary */}
       {dash && (
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <Card className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>
                 Doanh thu Net (sau voucher quán)
               </CardDescription>
-              <CardTitle className="text-2xl">
+              <CardTitle className="truncate text-2xl">
                 {formatVnd(dash.net_gmv)}
               </CardTitle>
             </CardHeader>
           </Card>
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>Khấu trừ hoa hồng sàn</CardDescription>
-              <CardTitle className="text-2xl text-amber-600">
+              <CardTitle className="truncate text-2xl text-amber-600">
                 -{formatVnd(dash.total_platform_fee)}
               </CardTitle>
             </CardHeader>
           </Card>
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>Thực nhận Merchant (Payout)</CardDescription>
-              <CardTitle className="text-2xl text-emerald-600">
+              <CardTitle className="truncate text-2xl text-emerald-600">
                 {formatVnd(dash.total_merchant_payout)}
               </CardTitle>
             </CardHeader>
           </Card>
-          <Card>
+          <Card className="min-w-0">
             <CardHeader className="pb-2">
               <CardDescription>Hoàn thành / Tỷ lệ hủy</CardDescription>
-              <CardTitle className="text-2xl">
+              <CardTitle className="truncate text-2xl">
                 {dash.completed_orders} đơn ·{" "}
                 {Math.round(dash.cancellation_rate * 100)}% hủy
               </CardTitle>
@@ -514,8 +567,8 @@ function MerchantPortal() {
         </div>
       )}
 
-      <Tabs defaultValue="ORDERS">
-        <TabsList>
+      <Tabs defaultValue="ORDERS" className="w-full min-w-0">
+        <TabsList className="flex h-auto w-full flex-wrap justify-start">
           <TabsTrigger value="ORDERS" className="gap-1.5">
             <ChefHat className="size-4" />
             Quản lý Đơn hàng ({subOrdersQuery.data?.count ?? 0})
@@ -530,10 +583,10 @@ function MerchantPortal() {
           </TabsTrigger>
         </TabsList>
 
-        {/* Orders State Machine Table */}
-        <TabsContent value="ORDERS" className="mt-4">
-          <Card>
-            <CardContent className="pt-6">
+        {/* Orders State Machine + 3PL Dispatch Table */}
+        <TabsContent value="ORDERS" className="mt-4 w-full min-w-0">
+          <Card className="w-full min-w-0">
+            <CardContent className="w-full min-w-0 overflow-x-auto pt-6">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -541,25 +594,32 @@ function MerchantPortal() {
                     <TableHead>Luồng</TableHead>
                     <TableHead>Món đặt</TableHead>
                     <TableHead>Thực nhận</TableHead>
-                    <TableHead>Trạng thái</TableHead>
+                    <TableHead>Trạng thái &amp; 3PL</TableHead>
                     <TableHead className="text-right">Hành động</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {(subOrdersQuery.data?.data ?? []).map((so) => {
-                    const nextStates = getNextTransitions(
-                      so.status,
-                      so.fulfillment_type,
-                    )
+                    const isInstant = so.fulfillment_type === "INSTANT"
+                    const ship = so.shipment
                     return (
                       <TableRow key={so.id}>
                         <TableCell className="font-mono text-xs">
                           {so.id.slice(0, 8)}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline">{so.fulfillment_type}</Badge>
+                          <Badge
+                            variant="outline"
+                            className={
+                              isInstant
+                                ? "border-orange-400 text-orange-600"
+                                : "border-blue-400 text-blue-600"
+                            }
+                          >
+                            {so.fulfillment_type}
+                          </Badge>
                         </TableCell>
-                        <TableCell className="text-xs">
+                        <TableCell className="min-w-[200px] max-w-[260px] whitespace-normal text-xs leading-relaxed">
                           {(so.items ?? [])
                             .map((i) => {
                               const half = i.second_half_name_snapshot
@@ -578,38 +638,169 @@ function MerchantPortal() {
                         <TableCell className="font-semibold text-emerald-600">
                           {formatVnd(so.merchant_payout)}
                         </TableCell>
-                        <TableCell>
-                          <Badge
-                            variant={
-                              so.status === "CANCELLED"
-                                ? "destructive"
-                                : "secondary"
-                            }
-                          >
-                            {ORDER_STATUS_LABELS[so.status] ?? so.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="space-x-2 text-right">
-                          {nextStates.map((target) => (
-                            <Button
-                              key={target}
-                              size="sm"
+                        <TableCell className="min-w-[170px] whitespace-normal">
+                          <div className="flex flex-col gap-1">
+                            <Badge
+                              className="w-fit"
                               variant={
-                                target === "CANCELLED"
+                                so.status === "CANCELLED"
                                   ? "destructive"
-                                  : "default"
-                              }
-                              disabled={updateOrderStatusMutation.isPending}
-                              onClick={() =>
-                                updateOrderStatusMutation.mutate({
-                                  id: so.id,
-                                  status: target,
-                                })
+                                  : so.status === "COMPLETED"
+                                    ? "default"
+                                    : "secondary"
                               }
                             >
-                              → {ORDER_STATUS_LABELS[target] ?? target}
-                            </Button>
-                          ))}
+                              {ORDER_STATUS_LABELS[so.status] ?? so.status}
+                            </Badge>
+                            {ship && (
+                              <div className="rounded border bg-muted/40 px-2 py-1 text-[11px] leading-tight">
+                                <div className="flex items-center gap-1 font-semibold">
+                                  <Truck className="size-3 text-orange-600" />
+                                  <span>{ship.carrier}</span>
+                                  <span className="font-mono text-muted-foreground">
+                                    {ship.tracking_code}
+                                  </span>
+                                </div>
+                                <div className="text-muted-foreground">
+                                  {CARRIER_STATUS_LABELS[ship.carrier_status] ??
+                                    ship.carrier_status}
+                                </div>
+                              </div>
+                            )}
+                            {so.cancel_reason && (
+                              <span className="text-[11px] text-destructive">
+                                Lý do: {so.cancel_reason}
+                              </span>
+                            )}
+                          </div>
+                        </TableCell>
+                        <TableCell className="min-w-[210px] whitespace-normal text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {so.status === "PENDING" && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  disabled={updateOrderStatusMutation.isPending}
+                                  onClick={() =>
+                                    updateOrderStatusMutation.mutate({
+                                      id: so.id,
+                                      status: isInstant
+                                        ? "PREPARING"
+                                        : "PACKING",
+                                    })
+                                  }
+                                >
+                                  →{" "}
+                                  {isInstant
+                                    ? "Đang nướng bánh"
+                                    : "Đang đóng gói"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  disabled={updateOrderStatusMutation.isPending}
+                                  onClick={() =>
+                                    updateOrderStatusMutation.mutate({
+                                      id: so.id,
+                                      status: "CANCELLED",
+                                    })
+                                  }
+                                >
+                                  Hủy
+                                </Button>
+                              </>
+                            )}
+
+                            {(so.status === "PREPARING" ||
+                              so.status === "PACKING") && (
+                              <>
+                                <Button
+                                  size="sm"
+                                  className={
+                                    isInstant
+                                      ? "gap-1 bg-orange-600 hover:bg-orange-700"
+                                      : "gap-1 bg-blue-600 hover:bg-blue-700"
+                                  }
+                                  disabled={dispatch3plMutation.isPending}
+                                  onClick={() =>
+                                    dispatch3plMutation.mutate(so.id)
+                                  }
+                                >
+                                  <Send className="size-3.5" />
+                                  {isInstant ? "Gọi AhaMove" : "Gọi GHN"}
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="destructive"
+                                  disabled={updateOrderStatusMutation.isPending}
+                                  onClick={() =>
+                                    updateOrderStatusMutation.mutate({
+                                      id: so.id,
+                                      status: "CANCELLED",
+                                    })
+                                  }
+                                >
+                                  Hủy
+                                </Button>
+                              </>
+                            )}
+
+                            {so.status === "DELIVERING" &&
+                              ship &&
+                              enableMockShipping && (
+                                <>
+                                  {ship.carrier_status !== "PICKED_UP" && (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="gap-1 text-xs"
+                                      disabled={
+                                        simulateWebhookMutation.isPending
+                                      }
+                                      onClick={() =>
+                                        simulateWebhookMutation.mutate({
+                                          subOrderId: so.id,
+                                          eventStatus: "PICKED_UP",
+                                        })
+                                      }
+                                    >
+                                      <Truck className="size-3.5" />
+                                      Webhook: Đã lấy hàng
+                                    </Button>
+                                  )}
+                                  <Button
+                                    size="sm"
+                                    className="gap-1 bg-emerald-600 text-xs hover:bg-emerald-700"
+                                    disabled={simulateWebhookMutation.isPending}
+                                    onClick={() =>
+                                      simulateWebhookMutation.mutate({
+                                        subOrderId: so.id,
+                                        eventStatus: "DELIVERED",
+                                      })
+                                    }
+                                  >
+                                    <CheckCircle2 className="size-3.5" />
+                                    Webhook: Giao thành công
+                                  </Button>
+                                </>
+                              )}
+
+                            {so.status === "DELIVERING" &&
+                              (!ship || !enableMockShipping) && (
+                                <Button
+                                  size="sm"
+                                  disabled={updateOrderStatusMutation.isPending}
+                                  onClick={() =>
+                                    updateOrderStatusMutation.mutate({
+                                      id: so.id,
+                                      status: "COMPLETED",
+                                    })
+                                  }
+                                >
+                                  → Hoàn thành
+                                </Button>
+                              )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     )
@@ -621,7 +812,7 @@ function MerchantPortal() {
         </TabsContent>
 
         {/* Menu & Stock & Store Voucher */}
-        <TabsContent value="MENU" className="mt-4 space-y-6">
+        <TabsContent value="MENU" className="mt-4 w-full min-w-0 space-y-6">
           <div className="grid gap-6 md:grid-cols-2">
             <Card>
               <CardHeader>
@@ -736,8 +927,8 @@ function MerchantPortal() {
             </Card>
           </div>
 
-          <Card>
-            <CardContent className="pt-6">
+          <Card className="w-full min-w-0">
+            <CardContent className="w-full min-w-0 overflow-x-auto pt-6">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -847,9 +1038,9 @@ function MerchantPortal() {
         </TabsContent>
 
         {/* Reconciliation Ledger */}
-        <TabsContent value="LEDGER" className="mt-4">
-          <Card>
-            <CardContent className="pt-6">
+        <TabsContent value="LEDGER" className="mt-4 w-full min-w-0">
+          <Card className="w-full min-w-0">
+            <CardContent className="w-full min-w-0 overflow-x-auto pt-6">
               <Table>
                 <TableHeader>
                   <TableRow>

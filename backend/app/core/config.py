@@ -69,6 +69,15 @@ class Settings(BaseSettings):
     DEFAULT_COMMISSION_RATE: float = 0.15
     ENABLE_MOCK_PAYMENT: bool = True
 
+    # 3PL Logistics Integrations (AhaMove v3 + GHN v2 + Sandbox Simulator)
+    ENABLE_MOCK_SHIPPING: bool = True
+    SHIPPING_WEBHOOK_SECRET: str = "unopizza-3pl-webhook-secret"
+    AHAMOVE_API_URL: str = "https://partner-apistg.ahamove.com"
+    AHAMOVE_TOKEN: str | None = None
+    GHN_API_URL: str = "https://dev-online-gateway.ghn.vn/shiip/public-api"
+    GHN_TOKEN: str | None = None
+    GHN_SHOP_ID: int | None = None
+
     # VNPay Sandbox (v2.1.0)
     VNPAY_TMN_CODE: str = "UNOPIZZA_SANDBOX"
     VNPAY_HASH_SECRET: str = "UNOPIZZA_SANDBOX_SECRET_KEY_123456"
