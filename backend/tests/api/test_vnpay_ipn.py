@@ -160,7 +160,57 @@ def test_vnpay_create_url_and_ipn_idempotency(
 def test_mock_payment_endpoint_respects_feature_flag(
     client: TestClient, db: Session
 ) -> None:
-    order, headers = _create_vnpay_order(client, db)
+    # Create a MOCK order to test valid mock settlement + flag gating
+    merchant = crud.create_user(
+        session=db,
+        user_create=UserCreate(
+            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+        ),
+    )
+    c_email, c_pass = random_email(), random_lower_string()
+    customer = crud.create_user(
+        session=db,
+        user_create=UserCreate(email=c_email, password=c_pass, role=UserRole.CUSTOMER),
+    )
+    store = Store(
+        owner_id=merchant.id,
+        name="Mock Flag Pizza",
+        address="10 Le Lai",
+        district="Quan 1",
+        open_time=time(0, 0),
+        close_time=time(23, 59, 59),
+        status=StoreStatus.APPROVED,
+    )
+    db.add(store)
+    db.commit()
+    db.refresh(store)
+    pizza = Product(
+        store_id=store.id,
+        name="Mock Margherita",
+        fulfillment_type=FulfillmentType.INSTANT,
+        base_price=150_000,
+    )
+    db.add(pizza)
+    db.commit()
+    db.refresh(pizza)
+    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    with patch("app.core.config.settings.ENABLE_MOCK_PAYMENT", True):
+        order = execute_checkout(
+            db,
+            customer,
+            CheckoutRequest(
+                fulfillment_type=FulfillmentType.INSTANT,
+                payment_method=PaymentMethod.MOCK,
+                shipping_address={
+                    "recipient_name": "Mock Buyer",
+                    "phone": "0905556666",
+                    "address_line": "15 Ly Tu Trong",
+                    "district": "Quan 1",
+                    "city": "TP.HCM",
+                },
+            ),
+        )
+    headers = user_authentication_headers(client=client, email=c_email, password=c_pass)
 
     # Disabled -> 404
     with patch("app.core.config.settings.ENABLE_MOCK_PAYMENT", False):

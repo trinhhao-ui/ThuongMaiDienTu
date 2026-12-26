@@ -1,7 +1,5 @@
 import logging
-import secrets
 import uuid
-from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -10,8 +8,9 @@ from sqlmodel import Session, col, delete, select
 from app.core.config import settings
 from app.core.logging_utils import redact_shipping_snapshot
 from app.models.cart import Cart, CartItem, CartType
-from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
+from app.models.catalog import FulfillmentType, Product
 from app.models.order import (
+    CheckoutIdempotency,
     CheckoutRequest,
     Order,
     OrderItem,
@@ -22,13 +21,15 @@ from app.models.order import (
     SubOrder,
 )
 from app.models.store import Store, StoreStatus
-from app.models.user import User, UserAddress
-from app.models.voucher import DiscountType, Voucher, VoucherScope
-from app.services.pricing import (
-    calculate_configured_item_price,
-    validate_modifier_selection,
+from app.models.user import User
+from app.models.voucher import DiscountType, Voucher, VoucherScope, VoucherUsage
+from app.services.checkout_helpers import (
+    build_configured_lines_by_store,
+    check_voucher_per_user_limit,
+    compute_sub_order_calculation,
+    generate_txn_ref,
+    resolve_shipping_snapshot,
 )
-from app.services.shipping_service import quote_shipping_fee
 from app.services.store_service import is_store_open_now
 from app.services.voucher_service import (
     allocate_platform_discount,
@@ -40,54 +41,17 @@ logger = logging.getLogger(__name__)
 DEFAULT_SHIPPING_FEE_VND = 25_000
 
 
-def _generate_txn_ref() -> str:
-    ts = datetime.now(UTC).strftime("%Y%m%d%H%M%S")
-    return f"UNO{ts}{secrets.token_hex(4).upper()}"
-
-
-def _resolve_shipping_snapshot(
-    session: Session, user: User, req: CheckoutRequest
-) -> dict[str, str]:
-    if req.address_id is not None:
-        addr = session.get(UserAddress, req.address_id)
-        if not addr or addr.user_id != user.id:
-            raise HTTPException(status_code=404, detail="Shipping address not found")
-        return {
-            "recipient_name": addr.recipient_name,
-            "phone": addr.phone,
-            "address_line": addr.address_line,
-            "district": addr.district,
-            "city": addr.city,
-        }
-    if req.shipping_address:
-        required = ("recipient_name", "phone", "address_line", "district")
-        missing = [k for k in required if not req.shipping_address.get(k)]
-        if missing:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Missing shipping address fields: {', '.join(missing)}",
-            )
-        return {
-            "recipient_name": str(req.shipping_address["recipient_name"]),
-            "phone": str(req.shipping_address["phone"]),
-            "address_line": str(req.shipping_address["address_line"]),
-            "district": str(req.shipping_address["district"]),
-            "city": str(req.shipping_address.get("city", "TP.HCM")),
-        }
-    raise HTTPException(
-        status_code=400,
-        detail="Either address_id or shipping_address must be provided",
-    )
-
-
 def execute_checkout(
     session: Session,
     user: User,
     req: CheckoutRequest,
+    *,
+    idempotency_key: str | None = None,
 ) -> Order:
     """Execute atomic ACID checkout for either INSTANT or STANDARD cart.
 
-    Locks STANDARD products and vouchers via SELECT ... FOR UPDATE in deterministic
+    Locks the user's Cart row first (preventing same-user TOCTOU double-checkout),
+    then locks STANDARD products and vouchers via SELECT ... FOR UPDATE in deterministic
     ascending UUID order to prevent overselling, voucher overuse, and deadlocks.
     """
     if req.payment_method == PaymentMethod.MOCK and not settings.ENABLE_MOCK_PAYMENT:
@@ -99,12 +63,32 @@ def execute_checkout(
         if req.fulfillment_type == FulfillmentType.INSTANT
         else CartType.STANDARD
     )
-    shipping_snapshot = _resolve_shipping_snapshot(session, user, req)
+    shipping_snapshot = resolve_shipping_snapshot(session, user, req)
+    clean_idem_key = idempotency_key.strip()[:128] if idempotency_key else None
 
     try:
+        # 0. Lock the user's Cart row first so concurrent requests from the same user
+        # serialize BEFORE reading CartItems (fixes TOCTOU double-checkout race).
         cart = session.exec(
-            select(Cart).where(Cart.user_id == user.id, Cart.cart_type == cart_type)
+            select(Cart)
+            .where(Cart.user_id == user.id, Cart.cart_type == cart_type)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
+
+        # Check Idempotency-Key under lock so retries return the original Order safely
+        if clean_idem_key:
+            existing_idem = session.exec(
+                select(CheckoutIdempotency).where(
+                    CheckoutIdempotency.user_id == user.id,
+                    CheckoutIdempotency.idempotency_key == clean_idem_key,
+                )
+            ).first()
+            if existing_idem:
+                existing_order = session.get(Order, existing_idem.order_id)
+                if existing_order:
+                    return existing_order
+
         if not cart:
             raise HTTPException(status_code=400, detail="Cart is empty")
 
@@ -144,13 +128,13 @@ def execute_checkout(
             )
         prod_map = {p.id: p for p in products_list}
 
-        # Verify all products exist and belong to this fulfillment type
         required_qty_by_product: dict[uuid.UUID, int] = {}
         for ci in cart_items:
             primary = prod_map.get(ci.product_id)
             if not primary or not primary.is_active:
                 raise HTTPException(
-                    status_code=400, detail="One or more products are no longer available"
+                    status_code=400,
+                    detail="One or more products are no longer available",
                 )
             if primary.fulfillment_type != req.fulfillment_type:
                 raise HTTPException(
@@ -162,7 +146,6 @@ def execute_checkout(
                     required_qty_by_product.get(primary.id, 0) + ci.quantity
                 )
 
-        # Check stock atomically under lock for STANDARD
         if req.fulfillment_type == FulfillmentType.STANDARD:
             for pid, needed in required_qty_by_product.items():
                 prod = prod_map[pid]
@@ -199,56 +182,11 @@ def execute_checkout(
                 )
 
         # 3. Validate modifiers & compute item snapshots grouped by store_id
-        items_by_store: dict[uuid.UUID, list[tuple[CartItem, Product, Product | None, list[Modifier], int]]] = {
-            sid: [] for sid in store_ids
-        }
-        for ci in cart_items:
-            primary = prod_map[ci.product_id]
-            second_half = (
-                prod_map.get(ci.second_half_product_id)
-                if ci.second_half_product_id
-                else None
-            )
-            if ci.second_half_product_id is not None and second_half is None:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Second half product is no longer available",
-                )
-            groups = list(
-                session.exec(
-                    select(ModifierGroup).where(ModifierGroup.product_id == primary.id)
-                ).all()
-            )
-            gids = [g.id for g in groups]
-            mods = (
-                list(
-                    session.exec(
-                        select(Modifier).where(col(Modifier.group_id).in_(gids))
-                    ).all()
-                )
-                if gids
-                else []
-            )
-            by_group: dict[uuid.UUID, list[Modifier]] = {g.id: [] for g in groups}
-            for m in mods:
-                by_group[m.group_id].append(m)
+        items_by_store = build_configured_lines_by_store(
+            session, cart_items, store_ids, prod_map
+        )
 
-            selected_uuids = [uuid.UUID(str(mid)) for mid in ci.selected_modifier_ids]
-            try:
-                selected_mods = validate_modifier_selection(
-                    groups, selected_uuids, by_group
-                )
-                unit_price = calculate_configured_item_price(
-                    primary, second_half, selected_mods
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=400, detail=str(exc))
-
-            items_by_store[primary.store_id].append(
-                (ci, primary, second_half, selected_mods, unit_price)
-            )
-
-        # 4. Lock all requested vouchers deterministically (ascending code/id)
+        # 4. Lock all requested vouchers deterministically
         requested_codes: set[str] = set()
         normalized_store_voucher_codes: dict[uuid.UUID, str] = {}
         for store_id_str, code in req.store_voucher_codes.items():
@@ -287,80 +225,19 @@ def execute_checkout(
             voucher_by_code = {v.code: v for v in locked_vouchers}
 
         # 5. Compute sub-order subtotals & store discounts
-        sub_calcs: list[dict[str, Any]] = []
-        for sid in store_ids:
-            store = store_map[sid]
-            store_lines = items_by_store[sid]
-            subtotal = sum(unit_price * ci.quantity for ci, _, _, _, unit_price in store_lines)
-            store_weight = max(
-                100,
-                sum(max(1, primary.weight_grams) * ci.quantity for ci, primary, _, _, _ in store_lines),
-            )
-            quote = quote_shipping_fee(
-                store=store,
-                to_district=shipping_snapshot["district"],
+        sub_calcs: list[dict[str, Any]] = [
+            compute_sub_order_calculation(
+                session,
+                user_id=user.id,
+                store=store_map[sid],
+                store_lines=items_by_store[sid],
                 fulfillment_type=req.fulfillment_type,
-                weight_grams=store_weight,
+                to_district=shipping_snapshot["district"],
+                store_voucher_code=normalized_store_voucher_codes.get(sid),
+                voucher_by_code=voucher_by_code,
             )
-            shipping_fee = quote.shipping_fee
-
-            store_voucher: Voucher | None = None
-            store_discount = 0
-            if sid in normalized_store_voucher_codes:
-                code = normalized_store_voucher_codes[sid]
-                store_voucher = voucher_by_code.get(code)
-                if not store_voucher:
-                    raise HTTPException(
-                        status_code=404, detail=f"Store voucher '{code}' not found"
-                    )
-                if (
-                    store_voucher.scope != VoucherScope.STORE
-                    or store_voucher.store_id != sid
-                ):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Voucher '{code}' does not apply to store '{store.name}'",
-                    )
-                if store_voucher.used_count >= store_voucher.usage_limit:
-                    raise HTTPException(
-                        status_code=status.HTTP_409_CONFLICT,
-                        detail=f"Voucher '{code}' has reached its usage limit",
-                    )
-                try:
-                    raw_disc = calculate_discount(
-                        store_voucher, subtotal=subtotal, shipping_fee=shipping_fee
-                    )
-                except ValueError as exc:
-                    raise HTTPException(status_code=400, detail=str(exc))
-
-                if store_voucher.discount_type == DiscountType.FREESHIP:
-                    shipping_fee = max(0, shipping_fee - raw_disc)
-                else:
-                    store_discount = raw_disc
-
-            net_after_store = max(0, subtotal - store_discount)
-            commission_rate = (
-                store.commission_rate
-                if store.commission_rate is not None
-                else settings.DEFAULT_COMMISSION_RATE
-            )
-            platform_fee = round(net_after_store * commission_rate)
-            merchant_payout = net_after_store - platform_fee
-
-            sub_calcs.append(
-                {
-                    "store": store,
-                    "lines": store_lines,
-                    "subtotal": subtotal,
-                    "store_voucher": store_voucher,
-                    "store_discount": store_discount,
-                    "net_after_store": net_after_store,
-                    "shipping_fee": shipping_fee,
-                    "commission_rate": commission_rate,
-                    "platform_fee": platform_fee,
-                    "merchant_payout": merchant_payout,
-                }
-            )
+            for sid in store_ids
+        ]
 
         # 6. Compute & allocate platform voucher
         platform_voucher: Voucher | None = None
@@ -385,6 +262,7 @@ def execute_checkout(
                     status_code=status.HTTP_409_CONFLICT,
                     detail=f"Voucher '{norm_platform_code}' has reached its usage limit",
                 )
+            check_voucher_per_user_limit(session, platform_voucher, user.id)
             try:
                 total_plat_discount = calculate_discount(
                     platform_voucher,
@@ -399,6 +277,7 @@ def execute_checkout(
                     [c["shipping_fee"] for c in sub_calcs], total_plat_discount
                 )
                 for idx, s_disc in enumerate(ship_allocs):
+                    sub_calcs[idx]["platform_shipping_subsidy"] = s_disc
                     sub_calcs[idx]["shipping_fee"] = max(
                         0, sub_calcs[idx]["shipping_fee"] - s_disc
                     )
@@ -435,19 +314,37 @@ def execute_checkout(
             platform_voucher.used_count += 1
             session.add(platform_voucher)
 
-        # 9. Persist Order, SubOrders, OrderItems, OrderItemModifiers
+        # 9. Persist Order, SubOrders, OrderItems, OrderItemModifiers, VoucherUsages & Idempotency
         order = Order(
             customer_id=user.id,
             fulfillment_type=req.fulfillment_type,
             payment_method=req.payment_method,
             payment_status=PaymentStatus.UNPAID,
-            payment_txn_ref=_generate_txn_ref(),
+            payment_txn_ref=generate_txn_ref(),
             platform_voucher_id=platform_voucher.id if platform_voucher else None,
             grand_total=grand_total,
             shipping_address_snapshot=shipping_snapshot,
         )
         session.add(order)
         session.flush()
+
+        if clean_idem_key:
+            session.add(
+                CheckoutIdempotency(
+                    user_id=user.id,
+                    idempotency_key=clean_idem_key,
+                    order_id=order.id,
+                )
+            )
+
+        if platform_voucher is not None:
+            session.add(
+                VoucherUsage(
+                    voucher_id=platform_voucher.id,
+                    user_id=user.id,
+                    order_id=order.id,
+                )
+            )
 
         for calc in sub_calcs:
             sub_order = SubOrder(
@@ -460,6 +357,9 @@ def execute_checkout(
                 subtotal=calc["subtotal"],
                 store_discount=calc["store_discount"],
                 platform_discount_allocated=calc["platform_discount_allocated"],
+                original_shipping_fee=calc["original_shipping_fee"],
+                store_shipping_subsidy=calc["store_shipping_subsidy"],
+                platform_shipping_subsidy=calc["platform_shipping_subsidy"],
                 shipping_fee=calc["shipping_fee"],
                 commission_rate_snapshot=calc["commission_rate"],
                 customer_paid=calc["customer_paid"],
@@ -468,6 +368,16 @@ def execute_checkout(
             )
             session.add(sub_order)
             session.flush()
+
+            if calc["store_voucher"] is not None:
+                session.add(
+                    VoucherUsage(
+                        voucher_id=calc["store_voucher"].id,
+                        user_id=user.id,
+                        order_id=order.id,
+                        sub_order_id=sub_order.id,
+                    )
+                )
 
             for ci, primary, second_half, selected_mods, unit_price in calc["lines"]:
                 oi = OrderItem(
@@ -484,13 +394,14 @@ def execute_checkout(
                 session.flush()
 
                 for mod in selected_mods:
-                    oim = OrderItemModifier(
-                        order_item_id=oi.id,
-                        modifier_id=mod.id,
-                        modifier_name_snapshot=mod.name,
-                        price_delta_snapshot=mod.price_delta,
+                    session.add(
+                        OrderItemModifier(
+                            order_item_id=oi.id,
+                            modifier_id=mod.id,
+                            modifier_name_snapshot=mod.name,
+                            price_delta_snapshot=mod.price_delta,
+                        )
                     )
-                    session.add(oim)
 
         # 10. Clear checked-out cart items
         session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))

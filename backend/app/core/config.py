@@ -67,10 +67,11 @@ class Settings(BaseSettings):
 
     # Unopizza Marketplace Config
     DEFAULT_COMMISSION_RATE: float = 0.15
-    ENABLE_MOCK_PAYMENT: bool = True
+    ENABLE_MOCK_PAYMENT: bool = False
+    RATE_LIMIT_ENABLED: bool = True
 
     # 3PL Logistics Integrations (AhaMove v3 + GHN v2 + Sandbox Simulator)
-    ENABLE_MOCK_SHIPPING: bool = True
+    ENABLE_MOCK_SHIPPING: bool = False
     SHIPPING_WEBHOOK_SECRET: str = "unopizza-3pl-webhook-secret"
     AHAMOVE_API_URL: str = "https://partner-apistg.ahamove.com"
     AHAMOVE_TOKEN: str | None = None
@@ -111,11 +112,23 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _enforce_non_default_secrets(self) -> Self:
-        self._check_default_secret("SECRET_KEY", self.SECRET_KEY)
-        for host in self.DATABASE_URL.hosts():
-            self._check_default_secret("DATABASE_URL password", host["password"])
         self._check_default_secret(
-            "FIRST_SUPERUSER_PASSWORD", self.FIRST_SUPERUSER_PASSWORD
+            "SECRET_KEY",
+            self.SECRET_KEY,
+            placeholders=("changethis", "replace-with-strong-random-secret"),
+            reject_empty=True,
+        )
+        for host in self.DATABASE_URL.hosts():
+            self._check_default_secret(
+                "DATABASE_URL password",
+                host["password"],
+                placeholders=("changethis", "replace-with-strong-db-password"),
+            )
+        self._check_default_secret(
+            "FIRST_SUPERUSER_PASSWORD",
+            self.FIRST_SUPERUSER_PASSWORD,
+            placeholders=("changethis", "replace-with-strong-password"),
+            reject_empty=True,
         )
         self._check_default_secret(
             "VNPAY_HASH_SECRET",
@@ -137,6 +150,15 @@ class Settings(BaseSettings):
             ),
             reject_empty=True,
         )
+        if self.FASTAPI_ENV != "development":
+            if self.ENABLE_MOCK_PAYMENT:
+                raise ValueError(
+                    "ENABLE_MOCK_PAYMENT must be False outside development environment."
+                )
+            if self.ENABLE_MOCK_SHIPPING:
+                raise ValueError(
+                    "ENABLE_MOCK_SHIPPING must be False outside development environment."
+                )
 
         return self
 

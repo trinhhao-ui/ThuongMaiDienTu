@@ -1,15 +1,16 @@
 import hashlib
 import hmac
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 from zoneinfo import ZoneInfo
 
 from sqlmodel import Session, select
 
 from app.core.config import settings
-from app.models.order import Order, PaymentStatus
+from app.models.order import Order, OrderStatus, PaymentStatus, RefundRecord, SubOrder
 from app.models.payment import PaymentLog
+from app.services.state_machine import cancel_order_for_payment_failure
 
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -42,8 +43,15 @@ def verify_signature(query_params: Mapping[str, str], hash_secret: str) -> bool:
     return hmac.compare_digest(received_hash.lower(), expected_hash.lower())
 
 
-def build_payment_url(order: Order, client_ip: str = "127.0.0.1") -> str:
-    create_date = datetime.now(VN_TZ).strftime("%Y%m%d%H%M%S")
+def build_payment_url(
+    order: Order,
+    client_ip: str = "127.0.0.1",
+    *,
+    expire_minutes: int = 15,
+) -> str:
+    now_vn = datetime.now(VN_TZ)
+    create_date = now_vn.strftime("%Y%m%d%H%M%S")
+    expire_date = (now_vn + timedelta(minutes=expire_minutes)).strftime("%Y%m%d%H%M%S")
     params: dict[str, str] = {
         "vnp_Version": "2.1.0",
         "vnp_Command": "pay",
@@ -57,6 +65,7 @@ def build_payment_url(order: Order, client_ip: str = "127.0.0.1") -> str:
         "vnp_ReturnUrl": settings.VNPAY_RETURN_URL,
         "vnp_IpAddr": client_ip or "127.0.0.1",
         "vnp_CreateDate": create_date,
+        "vnp_ExpireDate": expire_date,
     }
     query_string = _build_hash_data(params)
     secure_hash = sign_vnpay_params(params, settings.VNPAY_HASH_SECRET)
@@ -89,8 +98,13 @@ def process_ipn(session: Session, query_params: dict[str, str]) -> dict[str, str
     response_code = query_params.get("vnp_ResponseCode", "")
     transaction_status = query_params.get("vnp_TransactionStatus", response_code)
 
-    # Idempotency check: already confirmed PAID or exact log already processed
-    if str(order.payment_status) == PaymentStatus.PAID.value:
+    already_paid_states = {
+        PaymentStatus.PAID.value,
+        PaymentStatus.REFUND_REQUIRED.value,
+        PaymentStatus.PARTIALLY_REFUNDED.value,
+        PaymentStatus.REFUNDED.value,
+    }
+    if str(order.payment_status) in already_paid_states:
         return {"RspCode": "02", "Message": "Order already confirmed"}
 
     existing_log = session.exec(
@@ -103,10 +117,38 @@ def process_ipn(session: Session, query_params: dict[str, str]) -> dict[str, str
     if existing_log:
         return {"RspCode": "02", "Message": "Order already confirmed"}
 
+    sub_statuses = list(
+        session.exec(
+            select(SubOrder.status).where(SubOrder.order_id == order.id)
+        ).all()
+    )
+    all_cancelled = bool(sub_statuses) and all(
+        str(st) == OrderStatus.CANCELLED.value for st in sub_statuses
+    )
+
     if response_code == "00" and transaction_status == "00":
-        order.payment_status = PaymentStatus.PAID
+        if all_cancelled:
+            # Late VNPay payment received after order was already cancelled -> flag refund
+            order.payment_status = PaymentStatus.REFUND_REQUIRED
+            order.refund_required_amount = order.grand_total
+            session.add(
+                RefundRecord(
+                    order_id=order.id,
+                    sub_order_id=None,
+                    amount=order.grand_total,
+                    reason="Thanh toán VNPay đến trễ sau khi đơn hàng đã bị hủy",
+                    status="PENDING",
+                )
+            )
+        else:
+            order.payment_status = PaymentStatus.PAID
     else:
         order.payment_status = PaymentStatus.FAILED
+        cancel_order_for_payment_failure(
+            session,
+            order,
+            reason=f"Thanh toán VNPay thất bại hoặc bị hủy (mã {response_code or 'unknown'})",
+        )
 
     session.add(order)
     log_entry = PaymentLog(

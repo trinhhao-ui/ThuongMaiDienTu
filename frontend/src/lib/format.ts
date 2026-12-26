@@ -15,6 +15,9 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
   UNPAID: "Chưa thanh toán",
   PAID: "Đã thanh toán",
   FAILED: "Thanh toán thất bại",
+  REFUND_REQUIRED: "Chờ hoàn tiền",
+  PARTIALLY_REFUNDED: "Hoàn tiền một phần",
+  REFUNDED: "Đã hoàn tiền",
 }
 
 export const STORE_STATUS_LABELS: Record<string, string> = {
@@ -30,6 +33,7 @@ export const CARRIER_STATUS_LABELS: Record<string, string> = {
   PICKED_UP: "Tài xế đã lấy hàng",
   DELIVERING: "Đang trên đường giao",
   DELIVERED: "Đã giao thành công",
+  DELIVERY_FAILED: "Giao thất bại (chờ giao lại)",
   CANCELLED: "Vận đơn đã hủy",
 }
 

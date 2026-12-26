@@ -44,14 +44,14 @@ async function loginAs(page: Page, email: string, password: string) {
   await page.goto("/login")
   await page.getByTestId("email-input").fill(email)
   await page.getByTestId("password-input").fill(password)
-  await page.getByRole("button", { name: "Log In" }).click()
+  await page.getByRole("button", { name: "Đăng nhập" }).click()
   await page.waitForURL("/")
   await expect(page.getByText("Cửa hàng Pizza & Đối tác DIY")).toBeVisible()
 }
 
 async function logout(page: Page) {
   await page.getByTestId("user-menu").click()
-  await page.getByRole("menuitem", { name: "Log Out" }).click()
+  await page.getByRole("menuitem", { name: "Đăng xuất" }).click()
   await page.waitForURL("/login")
 }
 
@@ -111,7 +111,7 @@ test.describe("Unopizza Live E2E Verification", () => {
     await expect(
       page.getByText(/Kết quả ngữ nghĩa cho .*pizza không cay cho trẻ con/),
     ).toBeVisible()
-    await expect(page.getByText(/Match \d+%/).first()).toBeVisible()
+    await expect(page.getByText(/Phù hợp \d+%/).first()).toBeVisible()
 
     // 1b. Store Browse -> Napoli Woodfire Pizzeria
     const napoliCard = page
@@ -387,7 +387,7 @@ test.describe("Unopizza Live E2E Verification", () => {
     await expect(page.getByText("Rome Artisan Kitchen")).toBeVisible()
 
     // Check Vouchers & Users tabs render cleanly
-    await page.getByRole("tab", { name: "Voucher Sàn" }).click()
+    await page.getByRole("tab", { name: /Voucher Sàn/ }).click()
     await expect(page.getByText("UNOPIZZA30K")).toBeVisible()
     await page.getByRole("tab", { name: "Tài khoản" }).click()
     await expect(page.getByText("admin@unopizza.vn").first()).toBeVisible()

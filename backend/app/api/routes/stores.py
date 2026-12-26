@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import col, select
 
 from app.api.deps import MerchantStoreDep, SessionDep, require_roles
+from app.core.logging_utils import normalize_vietnamese_text
 from app.models.store import (
     Store,
     StoreCreate,
@@ -20,7 +21,9 @@ from app.services.store_service import is_store_open_now
 router = APIRouter(tags=["stores"])
 
 
-def _to_store_public(store: Store) -> StorePublic:
+def _to_store_public(
+    store: Store, *, include_commission_rate: bool = False
+) -> StorePublic:
     assert store.owner_id is not None
     return StorePublic(
         id=store.id,
@@ -30,12 +33,14 @@ def _to_store_public(store: Store) -> StorePublic:
         address=store.address,
         district=store.district,
         district_code=store.district_code,
+        ward_code=store.ward_code,
+        phone=store.phone,
         cover_image_url=store.cover_image_url,
         open_time=store.open_time,
         close_time=store.close_time,
         is_accepting_orders=store.is_accepting_orders,
         status=store.status,
-        commission_rate=store.commission_rate,
+        commission_rate=store.commission_rate if include_commission_rate else None,
         is_open_now=is_store_open_now(store),
         created_at=store.created_at,
     )
@@ -51,20 +56,31 @@ def list_public_stores(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> Any:
-    stmt = select(Store).where(Store.status == StoreStatus.APPROVED)
-    if district:
-        stmt = stmt.where(col(Store.district).ilike(f"%{district}%"))
-    if search:
-        stmt = stmt.where(col(Store.name).ilike(f"%{search}%"))
-    stmt = stmt.order_by(col(Store.created_at).desc())
-
+    stmt = (
+        select(Store)
+        .where(Store.status == StoreStatus.APPROVED)
+        .order_by(col(Store.created_at).desc())
+    )
     stores = session.exec(stmt).all()
-    public_stores = [_to_store_public(s) for s in stores]
-    if is_open_now is not None:
-        public_stores = [s for s in public_stores if s.is_open_now is is_open_now]
 
-    total = len(public_stores)
-    return StoresPublic(data=public_stores[skip : skip + limit], count=total)
+    norm_district = normalize_vietnamese_text(district) if district else ""
+    norm_search = normalize_vietnamese_text(search) if search else ""
+
+    filtered: list[StorePublic] = []
+    for s in stores:
+        if norm_district and norm_district not in normalize_vietnamese_text(s.district):
+            continue
+        if norm_search and norm_search not in normalize_vietnamese_text(
+            f"{s.name} {s.description or ''}"
+        ):
+            continue
+        pub = _to_store_public(s, include_commission_rate=False)
+        if is_open_now is not None and pub.is_open_now is not is_open_now:
+            continue
+        filtered.append(pub)
+
+    total = len(filtered)
+    return StoresPublic(data=filtered[skip : skip + limit], count=total)
 
 
 @router.get("/stores/{store_id}", response_model=StorePublic)
@@ -72,7 +88,7 @@ def get_public_store(store_id: uuid.UUID, session: SessionDep) -> Any:
     store = session.get(Store, store_id)
     if not store or store.status != StoreStatus.APPROVED:
         raise HTTPException(status_code=404, detail="Store not found")
-    return _to_store_public(store)
+    return _to_store_public(store, include_commission_rate=False)
 
 
 # --- Merchant Store Management ---
@@ -99,12 +115,12 @@ def register_merchant_store(
     session.add(store)
     session.commit()
     session.refresh(store)
-    return _to_store_public(store)
+    return _to_store_public(store, include_commission_rate=True)
 
 
 @router.get("/merchant/store", response_model=StorePublic)
 def get_merchant_store(store: MerchantStoreDep) -> Any:
-    return _to_store_public(store)
+    return _to_store_public(store, include_commission_rate=True)
 
 
 @router.patch("/merchant/store", response_model=StorePublic)
@@ -118,7 +134,7 @@ def update_merchant_store(
     session.add(store)
     session.commit()
     session.refresh(store)
-    return _to_store_public(store)
+    return _to_store_public(store, include_commission_rate=True)
 
 
 # --- Admin Store Moderation ---
@@ -138,7 +154,7 @@ def admin_list_stores(
         stmt = stmt.where(Store.status == status_filter)
     stmt = stmt.order_by(col(Store.created_at).desc())
     stores = session.exec(stmt).all()
-    public_stores = [_to_store_public(s) for s in stores]
+    public_stores = [_to_store_public(s, include_commission_rate=True) for s in stores]
     return StoresPublic(
         data=public_stores[skip : skip + limit],
         count=len(public_stores),
@@ -164,4 +180,4 @@ def admin_update_store_status(
     session.add(store)
     session.commit()
     session.refresh(store)
-    return _to_store_public(store)
+    return _to_store_public(store, include_commission_rate=True)

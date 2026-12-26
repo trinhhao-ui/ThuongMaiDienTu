@@ -8,22 +8,26 @@ import {
   SidebarFooter,
   SidebarHeader,
 } from "@/components/ui/sidebar"
-import useAuth from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { type Item, Main } from "./Main"
 import { User } from "./User"
 
-const baseItems: Item[] = [
-  { icon: Home, title: "Khám phá & AI Search", path: "/" },
-  { icon: CreditCard, title: "Thanh toán", path: "/checkout" },
-  { icon: ReceiptText, title: "Đơn hàng của tôi", path: "/orders" },
-]
-
 export function AppSidebar() {
   const { user: currentUser } = useAuth()
+  const loggedIn = isLoggedIn()
 
-  const items: Item[] = [...baseItems]
+  const items: Item[] = [
+    { icon: Home, title: "Khám phá & Tìm kiếm AI", path: "/" },
+  ]
+
+  if (loggedIn) {
+    items.push(
+      { icon: CreditCard, title: "Thanh toán", path: "/checkout" },
+      { icon: ReceiptText, title: "Đơn hàng của tôi", path: "/orders" },
+    )
+  }
+
   const role = currentUser?.role
-
   if (role === "MERCHANT" || role === "ADMIN" || currentUser?.is_superuser) {
     items.push({ icon: Store, title: "Kênh Người Bán", path: "/merchant" })
   }
@@ -33,7 +37,7 @@ export function AppSidebar() {
 
   return (
     <Sidebar collapsible="icon">
-      <SidebarHeader className="px-4 py-6 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:items-center">
+      <SidebarHeader className="px-4 py-6 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-0">
         <Logo variant="responsive" />
       </SidebarHeader>
       <SidebarContent>

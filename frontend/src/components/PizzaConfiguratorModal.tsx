@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import { PackagePlus, Pizza, Sparkles } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
@@ -10,6 +11,7 @@ import {
   CatalogService,
   type ProductPublic,
 } from "@/client"
+import { QueryErrorState } from "@/components/Common/QueryState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -21,6 +23,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
+import { Skeleton } from "@/components/ui/skeleton"
+import { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 
 interface PizzaConfiguratorModalProps {
@@ -35,6 +39,7 @@ export function PizzaConfiguratorModal({
   onClose,
 }: PizzaConfiguratorModalProps) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [isHalfMode, setIsHalfMode] = useState(false)
   const [secondHalfId, setSecondHalfId] = useState<string>("")
   const [selectedModifiers, setSelectedModifiers] = useState<
@@ -66,23 +71,30 @@ export function PizzaConfiguratorModal({
     enabled: Boolean(product?.id),
   })
 
-  // Initialize default required selections once detail loads
+  // Reset modal state whenever product changes or detail loads
   useEffect(() => {
-    if (!detailQuery.data) return
+    setIsHalfMode(false)
+    setSecondHalfId("")
+    setQuantity(1)
+    setStoreConflictMsg(null)
+    if (!detailQuery.data) {
+      setSelectedModifiers({})
+      return
+    }
     const defaults: Record<string, string[]> = {}
     for (const grp of detailQuery.data.modifier_groups ?? []) {
       if (grp.is_required && grp.modifiers && grp.modifiers.length > 0) {
-        const firstAvail = grp.modifiers.find((m) => m.is_available)
-        if (firstAvail) defaults[grp.id] = [firstAvail.id]
+        const minNeed = Math.max(1, grp.min_select ?? 1)
+        const availIds = grp.modifiers
+          .filter((m) => m.is_available)
+          .slice(0, minNeed)
+          .map((m) => m.id)
+        defaults[grp.id] = availIds
       } else {
         defaults[grp.id] = []
       }
     }
     setSelectedModifiers(defaults)
-    setIsHalfMode(false)
-    setSecondHalfId("")
-    setQuantity(1)
-    setStoreConflictMsg(null)
   }, [detailQuery.data])
 
   const eligibleSecondHalves = useMemo(
@@ -104,6 +116,17 @@ export function PizzaConfiguratorModal({
     () => Object.values(selectedModifiers).flat(),
     [selectedModifiers],
   )
+
+  const missingRequiredGroup = useMemo(() => {
+    for (const grp of detailQuery.data?.modifier_groups ?? []) {
+      const minNeed = grp.is_required ? Math.max(1, grp.min_select ?? 1) : 0
+      const pickedCount = (selectedModifiers[grp.id] ?? []).length
+      if (pickedCount < minNeed) {
+        return grp.name
+      }
+    }
+    return null
+  }, [detailQuery.data, selectedModifiers])
 
   const liveUnitPrice = useMemo(() => {
     if (!product) return 0
@@ -128,6 +151,16 @@ export function PizzaConfiguratorModal({
     detailQuery.data,
     selectedModifiers,
   ])
+
+  const requireLoginOrRun = (fn: () => void) => {
+    if (!isLoggedIn()) {
+      toast.info("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng")
+      onClose()
+      navigate({ to: "/login" })
+      return
+    }
+    fn()
+  }
 
   const addMutation = useMutation({
     mutationFn: (replaceCart: boolean) =>
@@ -154,7 +187,9 @@ export function PizzaConfiguratorModal({
             "Lỗi cấu hình bánh",
         )
         if (detail.includes("replace_cart")) {
-          setStoreConflictMsg(detail)
+          setStoreConflictMsg(
+            "Giỏ Pizza Giao Ngay hiện đang có món của một quán khác. Bạn có muốn xóa giỏ quán cũ để đặt bánh từ quán này không?",
+          )
           return
         }
         toast.error(detail)
@@ -205,6 +240,13 @@ export function PizzaConfiguratorModal({
     })
   }
 
+  const submitDisabled =
+    detailQuery.isLoading ||
+    detailQuery.isError ||
+    addMutation.isPending ||
+    (isHalfMode && !secondHalfId) ||
+    Boolean(missingRequiredGroup)
+
   return (
     <Dialog open={Boolean(product)} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
@@ -227,7 +269,7 @@ export function PizzaConfiguratorModal({
                 <div className="rounded-lg border border-orange-200 bg-orange-50/50 p-3 dark:border-orange-900/50 dark:bg-orange-950/20">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="font-semibold text-sm">
+                      <p className="text-sm font-semibold">
                         Ghép Half-and-Half (2 nửa vị)
                       </p>
                       <p className="text-xs text-muted-foreground">
@@ -262,67 +304,81 @@ export function PizzaConfiguratorModal({
                 </div>
               )}
 
-              {/* Modifier Groups */}
-              {(detailQuery.data?.modifier_groups ?? []).map((grp) => (
-                <div key={grp.id} className="space-y-2 rounded-lg border p-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-sm">{grp.name}</span>
-                    <Badge variant={grp.is_required ? "default" : "secondary"}>
-                      {grp.is_required
-                        ? `Bắt buộc (${grp.min_select}-${grp.max_select})`
-                        : `Tối đa ${grp.max_select}`}
-                    </Badge>
-                  </div>
-                  <div className="space-y-2">
-                    {(grp.modifiers ?? []).map((mod) => {
-                      const checked = (
-                        selectedModifiers[grp.id] ?? []
-                      ).includes(mod.id)
-                      return (
-                        <label
-                          key={mod.id}
-                          className="flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-sm hover:bg-muted/50"
-                        >
-                          <div className="flex items-center gap-2">
-                            <input
-                              type={
-                                grp.max_select === 1 && grp.is_required
-                                  ? "radio"
-                                  : "checkbox"
-                              }
-                              name={grp.id}
-                              disabled={!mod.is_available}
-                              checked={checked}
-                              onChange={() =>
-                                toggleModifier(
-                                  grp.id,
-                                  mod.id,
-                                  grp.max_select ?? 1,
-                                  Boolean(grp.is_required),
-                                )
-                              }
-                            />
-                            <span
-                              className={
-                                !mod.is_available
-                                  ? "line-through text-muted-foreground"
-                                  : ""
-                              }
-                            >
-                              {mod.name}
-                            </span>
-                          </div>
-                          <span className="text-xs font-medium text-muted-foreground">
-                            {mod.price_delta > 0
-                              ? `+${formatVnd(mod.price_delta)}`
-                              : "Miễn phí"}
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
+              {/* Modifier Groups with Loading & Error States */}
+              {detailQuery.isLoading ? (
+                <div className="space-y-3">
+                  <Skeleton className="h-20 w-full" />
+                  <Skeleton className="h-20 w-full" />
                 </div>
-              ))}
+              ) : detailQuery.isError ? (
+                <QueryErrorState
+                  title="Không tải được tùy chọn bánh"
+                  onRetry={() => detailQuery.refetch()}
+                />
+              ) : (
+                (detailQuery.data?.modifier_groups ?? []).map((grp) => (
+                  <div key={grp.id} className="space-y-2 rounded-lg border p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-semibold">{grp.name}</span>
+                      <Badge
+                        variant={grp.is_required ? "default" : "secondary"}
+                      >
+                        {grp.is_required
+                          ? `Bắt buộc (${grp.min_select}-${grp.max_select})`
+                          : `Tối đa ${grp.max_select}`}
+                      </Badge>
+                    </div>
+                    <div className="space-y-2">
+                      {(grp.modifiers ?? []).map((mod) => {
+                        const checked = (
+                          selectedModifiers[grp.id] ?? []
+                        ).includes(mod.id)
+                        return (
+                          <label
+                            key={mod.id}
+                            className="flex cursor-pointer items-center justify-between rounded-md border px-3 py-2 text-sm hover:bg-muted/50"
+                          >
+                            <div className="flex items-center gap-2">
+                              <input
+                                type={
+                                  grp.max_select === 1 && grp.is_required
+                                    ? "radio"
+                                    : "checkbox"
+                                }
+                                name={grp.id}
+                                disabled={!mod.is_available}
+                                checked={checked}
+                                onChange={() =>
+                                  toggleModifier(
+                                    grp.id,
+                                    mod.id,
+                                    grp.max_select ?? 1,
+                                    Boolean(grp.is_required),
+                                  )
+                                }
+                              />
+                              <span
+                                className={
+                                  !mod.is_available
+                                    ? "text-muted-foreground line-through"
+                                    : ""
+                                }
+                              >
+                                {mod.name}
+                              </span>
+                            </div>
+                            <span className="text-xs font-medium text-muted-foreground">
+                              {mod.price_delta > 0
+                                ? `+${formatVnd(mod.price_delta)}`
+                                : "Miễn phí"}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))
+              )}
 
               {/* Store conflict warning */}
               {storeConflictMsg && (
@@ -332,9 +388,10 @@ export function PizzaConfiguratorModal({
                     size="sm"
                     variant="destructive"
                     className="mt-2"
+                    disabled={addMutation.isPending}
                     onClick={() => addMutation.mutate(true)}
                   >
-                    Xóa giỏ quán cũ & thêm bánh này
+                    Xóa giỏ quán cũ &amp; thêm bánh này
                   </Button>
                 </div>
               )}
@@ -345,6 +402,7 @@ export function PizzaConfiguratorModal({
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label="Giảm số lượng"
                     onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                   >
                     -
@@ -355,6 +413,7 @@ export function PizzaConfiguratorModal({
                   <Button
                     size="sm"
                     variant="outline"
+                    aria-label="Tăng số lượng"
                     onClick={() => setQuantity((q) => q + 1)}
                   >
                     +
@@ -362,14 +421,18 @@ export function PizzaConfiguratorModal({
                 </div>
                 <Button
                   className="flex-1 bg-orange-600 hover:bg-orange-700"
-                  disabled={
-                    addMutation.isPending || (isHalfMode && !secondHalfId)
+                  disabled={submitDisabled}
+                  onClick={() =>
+                    requireLoginOrRun(() => addMutation.mutate(false))
                   }
-                  onClick={() => addMutation.mutate(false)}
                 >
-                  {isHalfMode && !secondHalfId
-                    ? "Vui lòng chọn vị nửa thứ 2"
-                    : `Thêm vào Giỏ Giao Ngay · ${formatVnd(liveUnitPrice * quantity)}`}
+                  {detailQuery.isLoading
+                    ? "Đang tải tùy chọn..."
+                    : isHalfMode && !secondHalfId
+                      ? "Vui lòng chọn vị nửa thứ 2"
+                      : missingRequiredGroup
+                        ? `Vui lòng chọn ${missingRequiredGroup}`
+                        : `Thêm vào Giỏ Giao Ngay · ${formatVnd(liveUnitPrice * quantity)}`}
                 </Button>
               </div>
 
@@ -378,7 +441,8 @@ export function PizzaConfiguratorModal({
                 <div className="rounded-lg border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900/50 dark:bg-blue-950/20">
                   <div className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-blue-700 dark:text-blue-300">
                     <Sparkles className="size-3.5" />
-                    Mua kèm Nguyên Liệu & Xốt từ quán này (vào Giỏ Nguyên Liệu)
+                    Mua kèm Nguyên Liệu &amp; Xốt từ quán này (vào Giỏ Nguyên
+                    Liệu)
                   </div>
                   <div className="space-y-2">
                     {crossSellQuery.data.data.map((item) => (
@@ -398,7 +462,11 @@ export function PizzaConfiguratorModal({
                           variant="secondary"
                           className="gap-1"
                           disabled={addCrossSellMutation.isPending}
-                          onClick={() => addCrossSellMutation.mutate(item.id)}
+                          onClick={() =>
+                            requireLoginOrRun(() =>
+                              addCrossSellMutation.mutate(item.id),
+                            )
+                          }
                         >
                           <PackagePlus className="size-3.5" />
                           Giỏ Nguyên Liệu

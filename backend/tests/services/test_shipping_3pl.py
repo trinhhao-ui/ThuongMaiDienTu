@@ -302,6 +302,13 @@ def test_standard_dispatch_ghn_and_webhook_cancel_restores_stock_plus_mock_sim(
             },
         ),
     )
+    # Settle MOCK payment before merchant can pack & dispatch
+    r_paid = client.post(
+        f"{settings.API_V1_STR}/payments/mock/complete",
+        headers=c_headers,
+        json={"order_id": str(order.id), "success": True},
+    )
+    assert r_paid.status_code == 200
     db.expire_all()
     kit_after_checkout = db.get(Product, kit.id)
     assert kit_after_checkout is not None and kit_after_checkout.stock_quantity == 3
@@ -375,7 +382,7 @@ def test_live_adapter_http_calls_when_tokens_configured(
 
     with (
         patch.object(settings, "AHAMOVE_TOKEN", "live-test-token"),
-        patch("app.services.shipping_service.httpx.Client") as mock_client_cls,
+        patch("app.services.shipping.adapters.httpx.Client") as mock_client_cls,
     ):
         mock_client_cls.return_value.__enter__.return_value.post.return_value = mock_resp
         r = client.post(
@@ -401,7 +408,7 @@ def test_live_adapter_http_calls_when_tokens_configured(
     with (
         patch.object(settings, "GHN_TOKEN", "ghn-live-token"),
         patch.object(settings, "GHN_SHOP_ID", 191234),
-        patch("app.services.shipping_service.httpx.Client") as mock_client_cls,
+        patch("app.services.shipping.adapters.httpx.Client") as mock_client_cls,
     ):
         mock_client_cls.return_value.__enter__.return_value.post.return_value = mock_ghn_resp
         r2 = client.post(

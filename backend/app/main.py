@@ -7,6 +7,10 @@ from starlette.middleware.cors import CORSMiddleware
 
 from app.api.main import api_router
 from app.core.config import settings
+from app.core.middleware import (
+    RequestIdAndSecurityHeadersMiddleware,
+    SlidingWindowRateLimitMiddleware,
+)
 
 FRONTEND_DIR = Path(__file__).parent / "frontend"
 
@@ -24,12 +28,14 @@ app = FastAPI(
     generate_unique_id_function=custom_generate_unique_id,
 )
 
+app.add_middleware(RequestIdAndSecurityHeadersMiddleware)
+app.add_middleware(SlidingWindowRateLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.FRONTEND_HOST],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Request-ID"],
 )
 
 app.include_router(api_router, prefix=settings.API_V1_STR)

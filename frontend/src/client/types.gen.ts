@@ -17,6 +17,14 @@ export type AdminDashboardPublic = {
      */
     total_platform_fee: number;
     /**
+     * Total Platform Subsidy
+     */
+    total_platform_subsidy?: number;
+    /**
+     * Net Platform Revenue
+     */
+    net_platform_revenue?: number;
+    /**
      * Total Merchant Payout
      */
     total_merchant_payout: number;
@@ -97,7 +105,7 @@ export type CancelReasonStat = {
 /**
  * CarrierStatus
  */
-export type CarrierStatus = 'CREATED' | 'ASSIGNING' | 'ACCEPTED' | 'PICKED_UP' | 'DELIVERING' | 'DELIVERED' | 'CANCELLED';
+export type CarrierStatus = 'CREATED' | 'ASSIGNING' | 'ACCEPTED' | 'PICKED_UP' | 'DELIVERING' | 'DELIVERY_FAILED' | 'DELIVERED' | 'CANCELLED';
 
 /**
  * CartItemAdd
@@ -323,6 +331,10 @@ export type MerchantDashboardPublic = {
      * Total Platform Fee
      */
     total_platform_fee: number;
+    /**
+     * Total Store Shipping Subsidy
+     */
+    total_store_shipping_subsidy?: number;
     /**
      * Total Merchant Payout
      */
@@ -607,6 +619,10 @@ export type OrderPublic = {
      */
     grand_total: number;
     /**
+     * Refund Required Amount
+     */
+    refund_required_amount?: number;
+    /**
      * Shipping Address Snapshot
      */
     shipping_address_snapshot: {
@@ -642,6 +658,16 @@ export type OrdersPublic = {
 };
 
 /**
+ * PaymentConfigPublic
+ */
+export type PaymentConfigPublic = {
+    /**
+     * Enable Mock Payment
+     */
+    enable_mock_payment: boolean;
+};
+
+/**
  * PaymentMethod
  */
 export type PaymentMethod = 'COD' | 'VNPAY' | 'MOCK';
@@ -649,7 +675,7 @@ export type PaymentMethod = 'COD' | 'VNPAY' | 'MOCK';
 /**
  * PaymentStatus
  */
-export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED';
+export type PaymentStatus = 'UNPAID' | 'PAID' | 'FAILED' | 'REFUND_REQUIRED' | 'PARTIALLY_REFUNDED' | 'REFUNDED';
 
 /**
  * PaymentStatusResponse
@@ -687,6 +713,10 @@ export type PayoutLedgerRow = {
      * Store Discount
      */
     store_discount: number;
+    /**
+     * Store Shipping Subsidy
+     */
+    store_shipping_subsidy?: number;
     /**
      * Net After Store Voucher
      */
@@ -1249,6 +1279,14 @@ export type StoreCreate = {
      */
     district_code?: string | null;
     /**
+     * Ward Code
+     */
+    ward_code?: string | null;
+    /**
+     * Phone
+     */
+    phone?: string | null;
+    /**
      * Cover Image Url
      */
     cover_image_url?: string | null;
@@ -1290,6 +1328,14 @@ export type StorePublic = {
      * District Code
      */
     district_code?: string | null;
+    /**
+     * Ward Code
+     */
+    ward_code?: string | null;
+    /**
+     * Phone
+     */
+    phone?: string | null;
     /**
      * Cover Image Url
      */
@@ -1370,6 +1416,14 @@ export type StoreUpdate = {
      */
     district_code?: string | null;
     /**
+     * Ward Code
+     */
+    ward_code?: string | null;
+    /**
+     * Phone
+     */
+    phone?: string | null;
+    /**
      * Cover Image Url
      */
     cover_image_url?: string | null;
@@ -1432,6 +1486,18 @@ export type SubOrderPublic = {
      */
     store_name?: string;
     fulfillment_type?: FulfillmentType | null;
+    payment_method?: PaymentMethod | null;
+    payment_status?: PaymentStatus | null;
+    /**
+     * Shipping Address Snapshot
+     */
+    shipping_address_snapshot?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Has Reviewed
+     */
+    has_reviewed?: boolean;
     status: OrderStatus;
     /**
      * Subtotal
@@ -1445,6 +1511,18 @@ export type SubOrderPublic = {
      * Platform Discount Allocated
      */
     platform_discount_allocated: number;
+    /**
+     * Original Shipping Fee
+     */
+    original_shipping_fee?: number;
+    /**
+     * Store Shipping Subsidy
+     */
+    store_shipping_subsidy?: number;
+    /**
+     * Platform Shipping Subsidy
+     */
+    platform_shipping_subsidy?: number;
     /**
      * Shipping Fee
      */
@@ -1588,6 +1666,10 @@ export type UserAddressCreate = {
      */
     district: string;
     /**
+     * Ward Code
+     */
+    ward_code?: string | null;
+    /**
      * City
      */
     city?: string;
@@ -1617,6 +1699,10 @@ export type UserAddressPublic = {
      * District
      */
     district: string;
+    /**
+     * Ward Code
+     */
+    ward_code?: string | null;
     /**
      * City
      */
@@ -1659,6 +1745,10 @@ export type UserAddressUpdate = {
      * District
      */
     district?: string | null;
+    /**
+     * Ward Code
+     */
+    ward_code?: string | null;
     /**
      * City
      */
@@ -1918,6 +2008,10 @@ export type VoucherCreate = {
      */
     usage_limit?: number;
     /**
+     * Max Uses Per User
+     */
+    max_uses_per_user?: number | null;
+    /**
      * Valid From
      */
     valid_from: string;
@@ -2008,6 +2102,10 @@ export type VoucherPublic = {
      */
     used_count: number;
     /**
+     * Max Uses Per User
+     */
+    max_uses_per_user?: number | null;
+    /**
      * Valid From
      */
     valid_from: string;
@@ -2025,6 +2123,28 @@ export type VoucherPublic = {
  * VoucherScope
  */
 export type VoucherScope = 'PLATFORM' | 'STORE';
+
+/**
+ * VoucherUpdate
+ */
+export type VoucherUpdate = {
+    /**
+     * Is Active
+     */
+    is_active?: boolean | null;
+    /**
+     * Usage Limit
+     */
+    usage_limit?: number | null;
+    /**
+     * Max Uses Per User
+     */
+    max_uses_per_user?: number | null;
+    /**
+     * Valid To
+     */
+    valid_to?: string | null;
+};
 
 /**
  * VouchersPublic
@@ -3105,6 +3225,36 @@ export type catalogMerchantCreateModifierResponses = {
 
 export type catalogMerchantCreateModifierResponse = catalogMerchantCreateModifierResponses[keyof catalogMerchantCreateModifierResponses];
 
+export type catalogMerchantDeleteModifierData = {
+    body?: never;
+    path: {
+        /**
+         * Modifier Id
+         */
+        modifier_id: string;
+    };
+    query?: never;
+    url: '/api/v1/merchant/modifiers/{modifier_id}';
+};
+
+export type catalogMerchantDeleteModifierErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogMerchantDeleteModifierError = catalogMerchantDeleteModifierErrors[keyof catalogMerchantDeleteModifierErrors];
+
+export type catalogMerchantDeleteModifierResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type catalogMerchantDeleteModifierResponse = catalogMerchantDeleteModifierResponses[keyof catalogMerchantDeleteModifierResponses];
+
 export type catalogMerchantUpdateModifierData = {
     body: ModifierUpdate;
     path: {
@@ -3134,6 +3284,36 @@ export type catalogMerchantUpdateModifierResponses = {
 };
 
 export type catalogMerchantUpdateModifierResponse = catalogMerchantUpdateModifierResponses[keyof catalogMerchantUpdateModifierResponses];
+
+export type catalogMerchantDeleteModifierGroupData = {
+    body?: never;
+    path: {
+        /**
+         * Group Id
+         */
+        group_id: string;
+    };
+    query?: never;
+    url: '/api/v1/merchant/modifier-groups/{group_id}';
+};
+
+export type catalogMerchantDeleteModifierGroupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogMerchantDeleteModifierGroupError = catalogMerchantDeleteModifierGroupErrors[keyof catalogMerchantDeleteModifierGroupErrors];
+
+export type catalogMerchantDeleteModifierGroupResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type catalogMerchantDeleteModifierGroupResponse = catalogMerchantDeleteModifierGroupResponses[keyof catalogMerchantDeleteModifierGroupResponses];
 
 export type cartsClearMyCartData = {
     body?: never;
@@ -3329,6 +3509,22 @@ export type vouchersPreviewVoucherResponses = {
 
 export type vouchersPreviewVoucherResponse = vouchersPreviewVoucherResponses[keyof vouchersPreviewVoucherResponses];
 
+export type vouchersAdminListPlatformVouchersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/vouchers';
+};
+
+export type vouchersAdminListPlatformVouchersResponses = {
+    /**
+     * Successful Response
+     */
+    200: VouchersPublic;
+};
+
+export type vouchersAdminListPlatformVouchersResponse = vouchersAdminListPlatformVouchersResponses[keyof vouchersAdminListPlatformVouchersResponses];
+
 export type vouchersAdminCreatePlatformVoucherData = {
     body: VoucherCreate;
     path?: never;
@@ -3353,6 +3549,52 @@ export type vouchersAdminCreatePlatformVoucherResponses = {
 };
 
 export type vouchersAdminCreatePlatformVoucherResponse = vouchersAdminCreatePlatformVoucherResponses[keyof vouchersAdminCreatePlatformVoucherResponses];
+
+export type vouchersAdminUpdatePlatformVoucherData = {
+    body: VoucherUpdate;
+    path: {
+        /**
+         * Voucher Id
+         */
+        voucher_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/vouchers/{voucher_id}';
+};
+
+export type vouchersAdminUpdatePlatformVoucherErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type vouchersAdminUpdatePlatformVoucherError = vouchersAdminUpdatePlatformVoucherErrors[keyof vouchersAdminUpdatePlatformVoucherErrors];
+
+export type vouchersAdminUpdatePlatformVoucherResponses = {
+    /**
+     * Successful Response
+     */
+    200: VoucherPublic;
+};
+
+export type vouchersAdminUpdatePlatformVoucherResponse = vouchersAdminUpdatePlatformVoucherResponses[keyof vouchersAdminUpdatePlatformVoucherResponses];
+
+export type vouchersMerchantListStoreVouchersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/merchant/vouchers';
+};
+
+export type vouchersMerchantListStoreVouchersResponses = {
+    /**
+     * Successful Response
+     */
+    200: VouchersPublic;
+};
+
+export type vouchersMerchantListStoreVouchersResponse = vouchersMerchantListStoreVouchersResponses[keyof vouchersMerchantListStoreVouchersResponses];
 
 export type vouchersMerchantCreateStoreVoucherData = {
     body: VoucherCreate;
@@ -3379,8 +3621,44 @@ export type vouchersMerchantCreateStoreVoucherResponses = {
 
 export type vouchersMerchantCreateStoreVoucherResponse = vouchersMerchantCreateStoreVoucherResponses[keyof vouchersMerchantCreateStoreVoucherResponses];
 
+export type vouchersMerchantUpdateStoreVoucherData = {
+    body: VoucherUpdate;
+    path: {
+        /**
+         * Voucher Id
+         */
+        voucher_id: string;
+    };
+    query?: never;
+    url: '/api/v1/merchant/vouchers/{voucher_id}';
+};
+
+export type vouchersMerchantUpdateStoreVoucherErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type vouchersMerchantUpdateStoreVoucherError = vouchersMerchantUpdateStoreVoucherErrors[keyof vouchersMerchantUpdateStoreVoucherErrors];
+
+export type vouchersMerchantUpdateStoreVoucherResponses = {
+    /**
+     * Successful Response
+     */
+    200: VoucherPublic;
+};
+
+export type vouchersMerchantUpdateStoreVoucherResponse = vouchersMerchantUpdateStoreVoucherResponses[keyof vouchersMerchantUpdateStoreVoucherResponses];
+
 export type ordersCheckoutCartData = {
     body: CheckoutRequest;
+    headers?: {
+        /**
+         * Idempotency-Key
+         */
+        'Idempotency-Key'?: string | null;
+    };
     path?: never;
     query?: never;
     url: '/api/v1/orders/checkout';
@@ -3539,6 +3817,14 @@ export type ordersMerchantListSubOrdersData = {
          * Status
          */
         status?: OrderStatus | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
     };
     url: '/api/v1/merchant/sub-orders';
 };
@@ -3624,6 +3910,56 @@ export type ordersAdminListOrdersResponses = {
 };
 
 export type ordersAdminListOrdersResponse = ordersAdminListOrdersResponses[keyof ordersAdminListOrdersResponses];
+
+export type ordersAdminExpireUnpaidOrdersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Ttl Minutes
+         */
+        ttl_minutes?: number;
+    };
+    url: '/api/v1/admin/orders/expire-unpaid';
+};
+
+export type ordersAdminExpireUnpaidOrdersErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type ordersAdminExpireUnpaidOrdersError = ordersAdminExpireUnpaidOrdersErrors[keyof ordersAdminExpireUnpaidOrdersErrors];
+
+export type ordersAdminExpireUnpaidOrdersResponses = {
+    /**
+     * Response Orders-Admin Expire Unpaid Orders
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: number;
+    };
+};
+
+export type ordersAdminExpireUnpaidOrdersResponse = ordersAdminExpireUnpaidOrdersResponses[keyof ordersAdminExpireUnpaidOrdersResponses];
+
+export type paymentsGetPaymentConfigData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/payments/config';
+};
+
+export type paymentsGetPaymentConfigResponses = {
+    /**
+     * Successful Response
+     */
+    200: PaymentConfigPublic;
+};
+
+export type paymentsGetPaymentConfigResponse = paymentsGetPaymentConfigResponses[keyof paymentsGetPaymentConfigResponses];
 
 export type paymentsCreateVnpayPaymentUrlData = {
     body: VNPayCreateUrlRequest;
@@ -3838,17 +4174,16 @@ export type shippingMerchantDispatchSubOrderResponses = {
 export type shippingMerchantDispatchSubOrderResponse = shippingMerchantDispatchSubOrderResponses[keyof shippingMerchantDispatchSubOrderResponses];
 
 export type shippingAhamoveWebhookData = {
-    /**
-     * Payload
-     */
-    body: {
-        [key: string]: unknown;
-    };
+    body?: never;
     headers?: {
         /**
          * X-Webhook-Secret
          */
         'X-Webhook-Secret'?: string | null;
+        /**
+         * X-Webhook-Signature
+         */
+        'X-Webhook-Signature'?: string | null;
     };
     path?: never;
     query?: never;
@@ -3874,17 +4209,16 @@ export type shippingAhamoveWebhookResponses = {
 export type shippingAhamoveWebhookResponse = shippingAhamoveWebhookResponses[keyof shippingAhamoveWebhookResponses];
 
 export type shippingGhnWebhookData = {
-    /**
-     * Payload
-     */
-    body: {
-        [key: string]: unknown;
-    };
+    body?: never;
     headers?: {
         /**
          * X-Webhook-Secret
          */
         'X-Webhook-Secret'?: string | null;
+        /**
+         * X-Webhook-Signature
+         */
+        'X-Webhook-Signature'?: string | null;
     };
     path?: never;
     query?: never;

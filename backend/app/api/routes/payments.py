@@ -5,15 +5,17 @@ from sqlmodel import select
 
 from app.api.deps import CurrentUser, SessionDep
 from app.core.config import settings
-from app.models.order import Order, OrderStatus, PaymentStatus, SubOrder
+from app.models.order import Order, OrderStatus, PaymentMethod, PaymentStatus, SubOrder
 from app.models.payment import (
     MockPaymentRequest,
+    PaymentConfigPublic,
     PaymentLog,
     PaymentStatusResponse,
     VNPayCreateUrlRequest,
     VNPayCreateUrlResponse,
 )
 from app.models.user import UserRole
+from app.services.state_machine import cancel_order_for_payment_failure
 from app.services.vnpay_service import (
     build_payment_url,
     process_ipn,
@@ -21,6 +23,11 @@ from app.services.vnpay_service import (
 )
 
 router = APIRouter(prefix="/payments", tags=["payments"])
+
+
+@router.get("/config", response_model=PaymentConfigPublic)
+def get_payment_config() -> PaymentConfigPublic:
+    return PaymentConfigPublic(enable_mock_payment=settings.ENABLE_MOCK_PAYMENT)
 
 
 def _ensure_order_payable(session: SessionDep, order: Order) -> None:
@@ -44,6 +51,10 @@ def create_vnpay_payment_url(
     is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
     if not order or (order.customer_id != current_user.id and not is_admin):
         raise HTTPException(status_code=404, detail="Order not found")
+    if order.payment_method != PaymentMethod.VNPAY:
+        raise HTTPException(
+            status_code=400, detail="Order does not use VNPay payment method"
+        )
     if str(order.payment_status) == PaymentStatus.PAID.value:
         raise HTTPException(status_code=400, detail="Order is already paid")
     _ensure_order_payable(session, order)
@@ -70,7 +81,6 @@ def vnpay_return_callback(request: Request, session: SessionDep) -> Any:
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
 
-    # For local dev without public ngrok IPN, also process confirmation safely
     if str(order.payment_status) == PaymentStatus.UNPAID.value:
         ipn_res = process_ipn(session, query_params)
         if ipn_res.get("RspCode") == "04":
@@ -80,8 +90,10 @@ def vnpay_return_callback(request: Request, session: SessionDep) -> Any:
     final_status = PaymentStatus(order.payment_status)
     if final_status == PaymentStatus.PAID:
         msg = "Payment verified"
+    elif final_status == PaymentStatus.REFUND_REQUIRED:
+        msg = "Order was cancelled before payment arrived; refund queued"
     elif final_status == PaymentStatus.FAILED:
-        msg = "Payment failed or cancelled"
+        msg = "Payment failed or cancelled; reserved stock and vouchers restored"
     else:
         msg = "Payment pending confirmation"
 
@@ -112,6 +124,12 @@ def mock_complete_payment(
     if not order or (order.customer_id != current_user.id and not is_admin):
         raise HTTPException(status_code=404, detail="Order not found")
 
+    if order.payment_method != PaymentMethod.MOCK:
+        raise HTTPException(
+            status_code=400,
+            detail="Mock payment endpoint can only settle MOCK payment orders",
+        )
+
     if str(order.payment_status) == PaymentStatus.PAID.value:
         return PaymentStatusResponse(
             order_id=order.id,
@@ -122,7 +140,13 @@ def mock_complete_payment(
     _ensure_order_payable(session, order)
 
     response_code = "00" if body.success else "99"
-    order.payment_status = PaymentStatus.PAID if body.success else PaymentStatus.FAILED
+    if body.success:
+        order.payment_status = PaymentStatus.PAID
+    else:
+        order.payment_status = PaymentStatus.FAILED
+        cancel_order_for_payment_failure(
+            session, order, reason="Mock payment failed"
+        )
     session.add(order)
 
     existing_log = session.exec(

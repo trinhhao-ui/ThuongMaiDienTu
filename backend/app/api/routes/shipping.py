@@ -1,7 +1,8 @@
+import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Body, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from sqlmodel import select
 
 from app.api.deps import CurrentUser, MerchantStoreDep, SessionDep
@@ -68,31 +69,53 @@ def merchant_dispatch_sub_order(
     return _build_sub_order_public(session, updated_sub)
 
 
+async def _parse_webhook_json(request: Request) -> tuple[bytes, dict[str, Any]]:
+    raw_body = await request.body()
+    try:
+        parsed = json.loads(raw_body.decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("Payload must be a JSON object")
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid JSON webhook payload",
+        )
+    return raw_body, parsed
+
+
 @router.post("/shipping/webhooks/ahamove", response_model=WebhookAckResponse)
-def ahamove_webhook(
+async def ahamove_webhook(
+    request: Request,
     session: SessionDep,
-    payload: dict[str, Any] = Body(...),
     x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+    x_webhook_signature: str | None = Header(default=None, alias="X-Webhook-Signature"),
 ) -> WebhookAckResponse:
+    raw_body, payload = await _parse_webhook_json(request)
     return process_carrier_webhook(
         session=session,
         carrier=ShippingCarrier.AHAMOVE,
         payload=payload,
         secret_header=x_webhook_secret,
+        signature_header=x_webhook_signature,
+        raw_body=raw_body,
     )
 
 
 @router.post("/shipping/webhooks/ghn", response_model=WebhookAckResponse)
-def ghn_webhook(
+async def ghn_webhook(
+    request: Request,
     session: SessionDep,
-    payload: dict[str, Any] = Body(...),
     x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+    x_webhook_signature: str | None = Header(default=None, alias="X-Webhook-Signature"),
 ) -> WebhookAckResponse:
+    raw_body, payload = await _parse_webhook_json(request)
     return process_carrier_webhook(
         session=session,
         carrier=ShippingCarrier.GHN,
         payload=payload,
         secret_header=x_webhook_secret,
+        signature_header=x_webhook_signature,
+        raw_body=raw_body,
     )
 
 

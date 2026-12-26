@@ -37,6 +37,7 @@ class VoucherBase(SQLModel):
     )
     usage_limit: int = Field(default=100, ge=1)
     used_count: int = Field(default=0, ge=0)
+    max_uses_per_user: int | None = Field(default=None, ge=1)
     valid_from: datetime
     valid_to: datetime
     is_active: bool = True
@@ -53,6 +54,26 @@ class Voucher(VoucherBase, table=True):
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
+class VoucherUsage(SQLModel, table=True):
+    __tablename__ = "voucher_usages"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    voucher_id: uuid.UUID = Field(
+        foreign_key="vouchers.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    user_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    order_id: uuid.UUID = Field(
+        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    sub_order_id: uuid.UUID | None = Field(
+        default=None, foreign_key="sub_orders.id", nullable=True, index=True, ondelete="SET NULL"
+    )
+    is_restored: bool = Field(default=False)
+    created_at: datetime = Field(default_factory=get_datetime_utc)
+
+
 class VoucherCreate(SQLModel):
     code: str = Field(min_length=2, max_length=50)
     discount_type: DiscountType
@@ -60,6 +81,7 @@ class VoucherCreate(SQLModel):
     min_order_amount: int = Field(default=0, ge=0)
     max_discount: int | None = Field(default=None, ge=0)
     usage_limit: int = Field(default=100, ge=1)
+    max_uses_per_user: int | None = Field(default=None, ge=1)
     valid_from: datetime
     valid_to: datetime
     is_active: bool = True
@@ -73,6 +95,13 @@ class VoucherCreate(SQLModel):
         return self
 
 
+class VoucherUpdate(SQLModel):
+    is_active: bool | None = None
+    usage_limit: int | None = Field(default=None, ge=1)
+    max_uses_per_user: int | None = Field(default=None, ge=1)
+    valid_to: datetime | None = None
+
+
 class VoucherPublic(SQLModel):
     id: uuid.UUID
     code: str
@@ -84,6 +113,7 @@ class VoucherPublic(SQLModel):
     max_discount: int | None = None
     usage_limit: int
     used_count: int
+    max_uses_per_user: int | None = None
     valid_from: datetime
     valid_to: datetime
     is_active: bool

@@ -1,10 +1,27 @@
 # Unopizza — Sàn Thương mại Điện tử Pizza Mô hình Lai (Hybrid O2O & E-Commerce)
 
-**Unopizza** là đồ án môn **Thương mại Điện tử** (ngành CNTT), xây dựng nền tảng Multi-vendor Marketplace vận hành song song hai luồng kinh doanh trên cùng một hệ thống:
-1. **Pizza tươi giao nóng tức thời (`INSTANT` — O2O):** Tùy biến *Pizza Configurator* (Size, Đế, Viền, Topping, ghép **Half-and-Half**), giới hạn 1 cửa hàng / 1 đơn, gọi giao hàng hỏa tốc qua **AhaMove v3**.
-2. **Nguyên liệu & Bộ tự làm tại nhà (`STANDARD` — E-Commerce):** Đế bánh cấp đông, phô mai, xốt San Marzano, *DIY Pizza Kit*; quản lý tồn kho nguyên tử (`ACID`), cho phép mua gộp nhiều gian hàng trong 1 phiên thanh toán và tự tách đơn con (`sub_orders`), giao hàng qua **GHN v2**.
+**Unopizza** là nền tảng Multi-vendor Marketplace vận hành song song hai chuỗi cung ứng trên cùng một hệ thống:
+1. **Pizza tươi giao nóng tức thời (`INSTANT` — O2O):** Tùy biến *Pizza Configurator* (Size, Đế, Viền, Topping, ghép **Half-and-Half**), giới hạn 1 cửa hàng / 1 đơn để bảo toàn nhiệt độ bánh, giao hỏa tốc 20–35 phút qua **AhaMove v3**.
+2. **Nguyên liệu & Bộ tự làm tại nhà (`STANDARD` — E-Commerce):** Đế bánh cấp đông, phô mai, xốt San Marzano, *DIY Pizza Kit*; quản lý tồn kho nguyên tử (`ACID`), cho phép mua gộp nhiều gian hàng trong 1 phiên thanh toán và tự tách đơn con (`sub_orders`), giao liên quận qua **GHN v2**.
 
-Xem chi tiết thiết kế kiến trúc, ERD và luồng nghiệp vụ tại [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md).
+Tài liệu kỹ thuật chi tiết:
+- Kiến trúc, ERD & State Machine: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)
+- Quyết định Kiến trúc, Non-goals & 10× Scale: [docs/ADR.md](./docs/ADR.md)
+- Sổ tay Vận hành & Xử lý Sự cố (Runbook): [docs/RUNBOOK.md](./docs/RUNBOOK.md)
+
+---
+
+## Bài toán & Tác động Đo lường (Problem & Measured Metrics)
+
+Các sàn F&B truyền thống thường tách rời kênh giao đồ ăn nóng và kênh bán nguyên liệu đóng gói, dẫn đến đứt gãy trải nghiệm mua kèm (cross-sell) hoặc sai lệch đối soát công nợ khi tách đơn đa gian hàng. Unopizza giải quyết trực tiếp bằng kiến trúc Dual Cart + Sub-order Splitting + ACID Ledger:
+
+| Hạng mục kiểm chứng | Kết quả đo thực tế |
+|---|---|
+| **Độ chính xác đối soát tài chính** | `reconciliation_diff = 0 VND` (tính hoa hồng `Decimal ROUND_HALF_UP`, hạch toán riêng `store_shipping_subsidy` và `platform_shipping_subsidy`, sổ cái hoàn tiền `RefundRecord`). |
+| **An toàn đồng thời (Concurrency)** | 0 lỗi âm kho / vượt lượt voucher / double-checkout / double-cancel nhờ `SELECT ... FOR UPDATE` trên `Cart → Product (ORDER BY id) → Voucher` và `Idempotency-Key`. |
+| **Tách biệt khóa DB & 3PL I/O** | 2-Phase 3PL Dispatch không giữ row lock PostgreSQL trong lúc gọi HTTP AhaMove/GHN; webhook hỗ trợ xác thực `HMAC-SHA256` (`X-Webhook-Signature`). |
+| **Chất lượng mã nguồn & Kiểm thử** | **122/122 `pytest` passed**, **`ruff` 0 lỗi**, **`mypy --strict` 0 lỗi (60 files)**, **Biome lint 0 lỗi**, **0 Business/UI God Files > 500 LOC**. |
+| **Hiệu năng đóng gói SPA (Vite)** | Bundle chính `570 kB` (`178 kB gzip`), loại bỏ hoàn toàn Devtools khỏi production build, hỗ trợ Guest Browsing không bị tường đăng nhập chặn. |
 
 ---
 
@@ -12,21 +29,21 @@ Xem chi tiết thiết kế kiến trúc, ERD và luồng nghiệp vụ tại [d
 
 | Nhóm | Chi tiết triển khai |
 |---|---|
-| **3 Vai trò (RBAC)** | **Customer** (khám phá, cấu hình bánh, 2 giỏ hàng, sổ địa chỉ, đặt lại đơn 1 chạm, theo dõi timeline 4 bước, đánh giá), **Merchant** (đăng ký gian hàng, bật/tắt bếp, CRUD menu/modifiers/tồn kho, gọi 3PL, đối soát), **Admin** (duyệt quán, cấu hình hoa hồng riêng từng quán, voucher sàn, dashboard GMV & thống kê lý do hủy). |
-| **Dual Cart & Cross-sell** | Tách biệt *Giỏ Giao Ngay (`INSTANT`)* và *Giỏ Nguyên Liệu (`STANDARD`)*. Gợi ý chéo xốt/DIY Kit cùng quán luôn đẩy vào Giỏ Nguyên Liệu riêng. |
-| **ACID Checkout & State Machine** | Khóa dòng `SELECT ... FOR UPDATE` chống race condition âm kho, vượt lượt voucher và double-cancel; lưu snapshot giá & tách bạch 3 trường đối soát (`customer_paid`, `platform_fee`, `merchant_payout`). |
-| **Thanh toán trực tuyến** | Tích hợp **VNPay Sandbox v2.1.0** (`HMAC-SHA512` + IPN idempotent) + **COD** + **Mock Payment Simulator** (`ENABLE_MOCK_PAYMENT=true`) để demo offline an toàn. |
-| **Giao hàng bên thứ 3 (3PL)** | Mô hình Adapter Lai: **AhaMove v3** (`INSTANT`) + **GHN v2** (`STANDARD`), tính phí ship động theo quận & trọng lượng, tạo mã vận đơn, nhận Webhook đồng bộ trạng thái (`PICKED_UP → DELIVERED`) có chống trùng lặp & ẩn PII. |
-| **AI Semantic Search** | Tìm kiếm món ăn bằng ngôn ngữ tự nhiên tiếng Việt trên **PostgreSQL + `pgvector`** kết hợp **Gemini Embedding (`gemini-embedding-001`, 768 chiều)** và bộ lọc cứng (`max_price`, `fulfillment_type`, `district`, `is_open_now`). |
+| **3 Vai trò (RBAC) + Guest Mode** | **Khách vãng lai** (duyệt trang chủ, tìm kiếm AI, xem thực đơn quán & đánh giá không cần đăng nhập), **Customer** (cấu hình Half-and-Half, 2 giỏ hàng, sổ địa chỉ, thanh toán lại VNPay, đặt lại đơn 1 chạm, timeline 4 bước, đánh giá 5 sao), **Merchant** (đăng ký gian hàng, bật/tắt bếp, CRUD menu/modifiers/voucher/tồn kho, gọi 3PL, đối soát theo khoảng ngày), **Admin** (duyệt quán, cấu hình hoa hồng, voucher sàn, dashboard GMV & Net Platform Revenue, dọn đơn online quá hạn TTL). |
+| **Dual Cart & Cross-sell** | Tách biệt *Giỏ Giao Ngay (`INSTANT`)* và *Giỏ Nguyên Liệu (`STANDARD`)*. Gợi ý chéo xốt/DIY Kit cùng quán tự đẩy vào Giỏ Nguyên Liệu riêng. |
+| **ACID Checkout & State Machine** | Khóa `Cart`, `Product`, `Voucher` nguyên tử, hỗ trợ `Idempotency-Key`, giới hạn `max_uses_per_user`, chặn bếp xử lý đơn online chưa thanh toán (`UNPAID`), tự động hoàn kho/voucher khi thanh toán thất bại hoặc quá hạn TTL. |
+| **Thanh toán trực tuyến** | **VNPay Sandbox v2.1.0** (`HMAC-SHA512`, `vnp_ExpireDate` 15 phút, IPN idempotent, xử lý IPN muộn sang `REFUND_REQUIRED`) + **COD** + **Mock Payment** (mặc định `False` ở production). |
+| **Giao hàng bên thứ 3 (3PL)** | **AhaMove v3** (`INSTANT`) & **GHN v2** (`STANDARD`), tính phí ship động theo quận & trọng lượng, 2-phase dispatch, webhook idempotent (`HMAC-SHA256`), ánh xạ `delivery_fail → DELIVERY_FAILED` không hoàn kho sớm, tự động ẩn PII. |
+| **AI Semantic Search** | Tìm kiếm món ăn tiếng Việt trên **PostgreSQL + `pgvector`** với **Gemini Embedding (`gemini-embedding-001`, 768d)**, cách ly không gian vector theo `embedding_provider`, fallback từ khóa không dấu và bộ lọc cứng (`max_price`, `fulfillment_type`, `district`, `is_open_now`). |
 
 ---
 
 ## Công nghệ sử dụng (Tech Stack)
 
-- **Backend:** Python 3.14, FastAPI, SQLModel, Alembic, `uv`, `pgvector`, `google-genai`, `httpx`
+- **Backend:** Python 3.14, FastAPI, SQLModel, Alembic (9 migrations), `uv`, `pgvector`, `google-genai`, `httpx`
 - **Database:** PostgreSQL 16 + extension `pgvector`
 - **Frontend:** React 19, TypeScript, Vite, TanStack Router & Query, Tailwind CSS, `shadcn/ui`, Biome
-- **Testing:** `pytest` (114 test tự động), `ruff`, `mypy --strict`, Playwright Chromium E2E
+- **Testing & CI:** `pytest` (122 tests), `ruff`, `mypy --strict`, Biome, Playwright Chromium E2E, GitHub Actions (`main`, `develop`)
 
 ---
 
@@ -36,7 +53,7 @@ Xem chi tiết thiết kế kiến trúc, ERD và luồng nghiệp vụ tại [d
 ```powershell
 Copy-Item .env.example .env
 ```
-*(Chỉnh `SECRET_KEY`, `POSTGRES_PASSWORD`, `FIRST_SUPERUSER_PASSWORD` trong `.env`. Không bao giờ commit `.env` lên GitHub.)*
+*(Thay thế toàn bộ giá trị `replace-with-strong-*` trong `.env`. Không bao giờ commit `.env` lên GitHub. Ngoài môi trường `FASTAPI_ENV=development`, ứng dụng tự động từ chối khởi động nếu dùng secret mặc định hoặc bật Mock Payment/Shipping.)*
 
 ### 2. Khởi chạy PostgreSQL (`pgvector/pgvector:pg16`)
 ```powershell
@@ -72,7 +89,7 @@ Mật khẩu chung cho toàn bộ tài khoản mẫu: **`Password123!`**
 
 | Vai trò | Email | Mô tả |
 |---|---|---|
-| **Admin** | `admin@unopizza.vn` | Quản trị sàn, duyệt quán, đối soát GMV, quản lý voucher sàn |
+| **Admin** | `admin@unopizza.vn` | Quản trị sàn, duyệt quán, đối soát GMV & Net Revenue, quản lý voucher sàn |
 | **Merchant 1** | `napoli@unopizza.vn` | Napoli Woodfire Pizzeria (Quận 1 — Hoa hồng 15%) |
 | **Merchant 2** | `saigoncraft@unopizza.vn` | Saigon Craft Pizza & DIY (Quận 3 — Hoa hồng 12%) |
 | **Merchant 3** | `romeartisan@unopizza.vn` | Rome Artisan Kitchen (TP. Thủ Đức — Hoa hồng 14%) |
@@ -113,4 +130,4 @@ Chi tiết xem tại [CONTRIBUTING.md](./CONTRIBUTING.md):
 
 > **Môi trường học thuật & Thanh toán Sandbox — Không phát sinh giao dịch thật.**
 > - Toàn bộ thanh toán sử dụng VNPay Sandbox / Mock Payment Simulator; giao hàng 3PL sử dụng AhaMove/GHN Staging hoặc 3PL Simulator.
-> - Dữ liệu tài khoản, SĐT và địa chỉ là dữ liệu giả lập; log ứng dụng và log webhook 3PL đều tự động ẩn PII theo tinh thần **Nghị định 13/2023/NĐ-CP** về Bảo vệ dữ liệu cá nhân.
+> - Dữ liệu tài khoản, SĐT và địa chỉ là dữ liệu giả lập; log ứng dụng, API đánh giá công khai và log webhook 3PL đều tự động ẩn PII, hỗ trợ ẩn danh hóa khi xóa tài khoản theo tinh thần **Nghị định 13/2023/NĐ-CP** về Bảo vệ dữ liệu cá nhân.

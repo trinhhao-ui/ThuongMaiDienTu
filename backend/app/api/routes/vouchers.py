@@ -1,3 +1,5 @@
+import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -13,6 +15,7 @@ from app.models.voucher import (
     VoucherPublic,
     VoucherScope,
     VouchersPublic,
+    VoucherUpdate,
 )
 from app.services.voucher_service import calculate_discount
 
@@ -24,7 +27,14 @@ def list_active_vouchers(
     session: SessionDep,
     scope: VoucherScope | None = None,
 ) -> Any:
-    stmt = select(Voucher).where(Voucher.is_active == True)  # noqa: E712
+    """Return currently active, non-expired, non-exhausted vouchers."""
+    now = datetime.now(UTC)
+    stmt = select(Voucher).where(
+        Voucher.is_active == True,  # noqa: E712
+        col(Voucher.valid_from) <= now,
+        col(Voucher.valid_to) >= now,
+        col(Voucher.used_count) < col(Voucher.usage_limit),
+    )
     if scope is not None:
         stmt = stmt.where(Voucher.scope == scope)
     stmt = stmt.order_by(col(Voucher.created_at).desc())
@@ -68,6 +78,21 @@ def preview_voucher(
     )
 
 
+@router.get(
+    "/admin/vouchers",
+    response_model=VouchersPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_list_platform_vouchers(session: SessionDep) -> Any:
+    vouchers = session.exec(
+        select(Voucher)
+        .where(Voucher.scope == VoucherScope.PLATFORM)
+        .order_by(col(Voucher.created_at).desc())
+    ).all()
+    data = [VoucherPublic.model_validate(v) for v in vouchers]
+    return VouchersPublic(data=data, count=len(data))
+
+
 @router.post(
     "/admin/vouchers",
     response_model=VoucherPublic,
@@ -92,6 +117,45 @@ def admin_create_platform_voucher(
     return voucher
 
 
+@router.patch(
+    "/admin/vouchers/{voucher_id}",
+    response_model=VoucherPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_update_platform_voucher(
+    voucher_id: uuid.UUID,
+    session: SessionDep,
+    body: VoucherUpdate,
+) -> Any:
+    voucher = session.get(Voucher, voucher_id)
+    if not voucher or voucher.scope != VoucherScope.PLATFORM:
+        raise HTTPException(status_code=404, detail="Platform voucher not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if "usage_limit" in update_data and update_data["usage_limit"] < voucher.used_count:
+        raise HTTPException(
+            status_code=400, detail="usage_limit cannot be less than used_count"
+        )
+    voucher.sqlmodel_update(update_data)
+    session.add(voucher)
+    session.commit()
+    session.refresh(voucher)
+    return voucher
+
+
+@router.get("/merchant/vouchers", response_model=VouchersPublic)
+def merchant_list_store_vouchers(
+    session: SessionDep,
+    store: MerchantStoreDep,
+) -> Any:
+    vouchers = session.exec(
+        select(Voucher)
+        .where(Voucher.scope == VoucherScope.STORE, Voucher.store_id == store.id)
+        .order_by(col(Voucher.created_at).desc())
+    ).all()
+    data = [VoucherPublic.model_validate(v) for v in vouchers]
+    return VouchersPublic(data=data, count=len(data))
+
+
 @router.post(
     "/merchant/vouchers",
     response_model=VoucherPublic,
@@ -110,6 +174,32 @@ def merchant_create_store_voucher(
         body,
         update={"code": code, "scope": VoucherScope.STORE, "store_id": store.id},
     )
+    session.add(voucher)
+    session.commit()
+    session.refresh(voucher)
+    return voucher
+
+
+@router.patch("/merchant/vouchers/{voucher_id}", response_model=VoucherPublic)
+def merchant_update_store_voucher(
+    voucher_id: uuid.UUID,
+    session: SessionDep,
+    store: MerchantStoreDep,
+    body: VoucherUpdate,
+) -> Any:
+    voucher = session.get(Voucher, voucher_id)
+    if (
+        not voucher
+        or voucher.scope != VoucherScope.STORE
+        or voucher.store_id != store.id
+    ):
+        raise HTTPException(status_code=404, detail="Store voucher not found")
+    update_data = body.model_dump(exclude_unset=True)
+    if "usage_limit" in update_data and update_data["usage_limit"] < voucher.used_count:
+        raise HTTPException(
+            status_code=400, detail="usage_limit cannot be less than used_count"
+        )
+    voucher.sqlmodel_update(update_data)
     session.add(voucher)
     session.commit()
     session.refresh(voucher)

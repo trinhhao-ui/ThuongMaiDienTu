@@ -2,7 +2,7 @@
 
 import { type Client, type Options as Options2, type TDataShape, urlSearchParamsBodySerializer } from './client';
 import { client } from './client.gen';
-import type { addressesCreateMyAddressData, addressesCreateMyAddressErrors, addressesCreateMyAddressResponses, addressesDeleteMyAddressData, addressesDeleteMyAddressErrors, addressesDeleteMyAddressResponses, addressesListMyAddressesData, addressesListMyAddressesResponses, addressesUpdateMyAddressData, addressesUpdateMyAddressErrors, addressesUpdateMyAddressResponses, aiSearchProductCrossSellData, aiSearchProductCrossSellErrors, aiSearchProductCrossSellResponses, aiSearchSemanticSearchData, aiSearchSemanticSearchErrors, aiSearchSemanticSearchResponses, analyticsGetAdminDashboardData, analyticsGetAdminDashboardErrors, analyticsGetAdminDashboardResponses, analyticsGetMerchantDashboardData, analyticsGetMerchantDashboardErrors, analyticsGetMerchantDashboardResponses, cartsAddCartItemData, cartsAddCartItemErrors, cartsAddCartItemResponses, cartsClearMyCartData, cartsClearMyCartErrors, cartsClearMyCartResponses, cartsGetMyCartData, cartsGetMyCartErrors, cartsGetMyCartResponses, cartsRemoveCartItemData, cartsRemoveCartItemErrors, cartsRemoveCartItemResponses, cartsUpdateCartItemData, cartsUpdateCartItemErrors, cartsUpdateCartItemResponses, catalogGetProductDetailData, catalogGetProductDetailErrors, catalogGetProductDetailResponses, catalogListStoreProductsData, catalogListStoreProductsErrors, catalogListStoreProductsResponses, catalogMerchantCreateModifierData, catalogMerchantCreateModifierErrors, catalogMerchantCreateModifierGroupData, catalogMerchantCreateModifierGroupErrors, catalogMerchantCreateModifierGroupResponses, catalogMerchantCreateModifierResponses, catalogMerchantCreateProductData, catalogMerchantCreateProductErrors, catalogMerchantCreateProductResponses, catalogMerchantDeleteProductData, catalogMerchantDeleteProductErrors, catalogMerchantDeleteProductResponses, catalogMerchantGetProductDetailData, catalogMerchantGetProductDetailErrors, catalogMerchantGetProductDetailResponses, catalogMerchantListProductsData, catalogMerchantListProductsErrors, catalogMerchantListProductsResponses, catalogMerchantUpdateModifierData, catalogMerchantUpdateModifierErrors, catalogMerchantUpdateModifierResponses, catalogMerchantUpdateProductData, catalogMerchantUpdateProductErrors, catalogMerchantUpdateProductResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, ordersAdminListOrdersData, ordersAdminListOrdersErrors, ordersAdminListOrdersResponses, ordersCheckoutCartData, ordersCheckoutCartErrors, ordersCheckoutCartResponses, ordersCustomerCancelSubOrderData, ordersCustomerCancelSubOrderErrors, ordersCustomerCancelSubOrderResponses, ordersGetMyOrderData, ordersGetMyOrderErrors, ordersGetMyOrderResponses, ordersListMyOrdersData, ordersListMyOrdersErrors, ordersListMyOrdersResponses, ordersMerchantListSubOrdersData, ordersMerchantListSubOrdersErrors, ordersMerchantListSubOrdersResponses, ordersMerchantUpdateSubOrderStatusData, ordersMerchantUpdateSubOrderStatusErrors, ordersMerchantUpdateSubOrderStatusResponses, ordersReorderSubOrderData, ordersReorderSubOrderErrors, ordersReorderSubOrderResponses, paymentsCreateVnpayPaymentUrlData, paymentsCreateVnpayPaymentUrlErrors, paymentsCreateVnpayPaymentUrlResponses, paymentsMockCompletePaymentData, paymentsMockCompletePaymentErrors, paymentsMockCompletePaymentResponses, paymentsVnpayIpnWebhookData, paymentsVnpayIpnWebhookResponses, paymentsVnpayReturnCallbackData, paymentsVnpayReturnCallbackResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, reviewsCreateReviewData, reviewsCreateReviewErrors, reviewsCreateReviewResponses, reviewsListStoreReviewsData, reviewsListStoreReviewsErrors, reviewsListStoreReviewsResponses, shippingAhamoveWebhookData, shippingAhamoveWebhookErrors, shippingAhamoveWebhookResponses, shippingGetShippingConfigData, shippingGetShippingConfigResponses, shippingGetShippingQuoteData, shippingGetShippingQuoteErrors, shippingGetShippingQuoteResponses, shippingGhnWebhookData, shippingGhnWebhookErrors, shippingGhnWebhookResponses, shippingMerchantDispatchSubOrderData, shippingMerchantDispatchSubOrderErrors, shippingMerchantDispatchSubOrderResponses, shippingSimulateMockShippingEventData, shippingSimulateMockShippingEventErrors, shippingSimulateMockShippingEventResponses, storesAdminListStoresData, storesAdminListStoresErrors, storesAdminListStoresResponses, storesAdminUpdateStoreStatusData, storesAdminUpdateStoreStatusErrors, storesAdminUpdateStoreStatusResponses, storesGetMerchantStoreData, storesGetMerchantStoreResponses, storesGetPublicStoreData, storesGetPublicStoreErrors, storesGetPublicStoreResponses, storesListPublicStoresData, storesListPublicStoresErrors, storesListPublicStoresResponses, storesRegisterMerchantStoreData, storesRegisterMerchantStoreErrors, storesRegisterMerchantStoreResponses, storesUpdateMerchantStoreData, storesUpdateMerchantStoreErrors, storesUpdateMerchantStoreResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses, vouchersAdminCreatePlatformVoucherData, vouchersAdminCreatePlatformVoucherErrors, vouchersAdminCreatePlatformVoucherResponses, vouchersListActiveVouchersData, vouchersListActiveVouchersErrors, vouchersListActiveVouchersResponses, vouchersMerchantCreateStoreVoucherData, vouchersMerchantCreateStoreVoucherErrors, vouchersMerchantCreateStoreVoucherResponses, vouchersPreviewVoucherData, vouchersPreviewVoucherErrors, vouchersPreviewVoucherResponses } from './types.gen';
+import type { addressesCreateMyAddressData, addressesCreateMyAddressErrors, addressesCreateMyAddressResponses, addressesDeleteMyAddressData, addressesDeleteMyAddressErrors, addressesDeleteMyAddressResponses, addressesListMyAddressesData, addressesListMyAddressesResponses, addressesUpdateMyAddressData, addressesUpdateMyAddressErrors, addressesUpdateMyAddressResponses, aiSearchProductCrossSellData, aiSearchProductCrossSellErrors, aiSearchProductCrossSellResponses, aiSearchSemanticSearchData, aiSearchSemanticSearchErrors, aiSearchSemanticSearchResponses, analyticsGetAdminDashboardData, analyticsGetAdminDashboardErrors, analyticsGetAdminDashboardResponses, analyticsGetMerchantDashboardData, analyticsGetMerchantDashboardErrors, analyticsGetMerchantDashboardResponses, cartsAddCartItemData, cartsAddCartItemErrors, cartsAddCartItemResponses, cartsClearMyCartData, cartsClearMyCartErrors, cartsClearMyCartResponses, cartsGetMyCartData, cartsGetMyCartErrors, cartsGetMyCartResponses, cartsRemoveCartItemData, cartsRemoveCartItemErrors, cartsRemoveCartItemResponses, cartsUpdateCartItemData, cartsUpdateCartItemErrors, cartsUpdateCartItemResponses, catalogGetProductDetailData, catalogGetProductDetailErrors, catalogGetProductDetailResponses, catalogListStoreProductsData, catalogListStoreProductsErrors, catalogListStoreProductsResponses, catalogMerchantCreateModifierData, catalogMerchantCreateModifierErrors, catalogMerchantCreateModifierGroupData, catalogMerchantCreateModifierGroupErrors, catalogMerchantCreateModifierGroupResponses, catalogMerchantCreateModifierResponses, catalogMerchantCreateProductData, catalogMerchantCreateProductErrors, catalogMerchantCreateProductResponses, catalogMerchantDeleteModifierData, catalogMerchantDeleteModifierErrors, catalogMerchantDeleteModifierGroupData, catalogMerchantDeleteModifierGroupErrors, catalogMerchantDeleteModifierGroupResponses, catalogMerchantDeleteModifierResponses, catalogMerchantDeleteProductData, catalogMerchantDeleteProductErrors, catalogMerchantDeleteProductResponses, catalogMerchantGetProductDetailData, catalogMerchantGetProductDetailErrors, catalogMerchantGetProductDetailResponses, catalogMerchantListProductsData, catalogMerchantListProductsErrors, catalogMerchantListProductsResponses, catalogMerchantUpdateModifierData, catalogMerchantUpdateModifierErrors, catalogMerchantUpdateModifierResponses, catalogMerchantUpdateProductData, catalogMerchantUpdateProductErrors, catalogMerchantUpdateProductResponses, loginLoginAccessTokenData, loginLoginAccessTokenErrors, loginLoginAccessTokenResponses, loginRecoverPasswordData, loginRecoverPasswordErrors, loginRecoverPasswordHtmlContentData, loginRecoverPasswordHtmlContentErrors, loginRecoverPasswordHtmlContentResponses, loginRecoverPasswordResponses, loginResetPasswordData, loginResetPasswordErrors, loginResetPasswordResponses, loginTestTokenData, loginTestTokenResponses, ordersAdminExpireUnpaidOrdersData, ordersAdminExpireUnpaidOrdersErrors, ordersAdminExpireUnpaidOrdersResponses, ordersAdminListOrdersData, ordersAdminListOrdersErrors, ordersAdminListOrdersResponses, ordersCheckoutCartData, ordersCheckoutCartErrors, ordersCheckoutCartResponses, ordersCustomerCancelSubOrderData, ordersCustomerCancelSubOrderErrors, ordersCustomerCancelSubOrderResponses, ordersGetMyOrderData, ordersGetMyOrderErrors, ordersGetMyOrderResponses, ordersListMyOrdersData, ordersListMyOrdersErrors, ordersListMyOrdersResponses, ordersMerchantListSubOrdersData, ordersMerchantListSubOrdersErrors, ordersMerchantListSubOrdersResponses, ordersMerchantUpdateSubOrderStatusData, ordersMerchantUpdateSubOrderStatusErrors, ordersMerchantUpdateSubOrderStatusResponses, ordersReorderSubOrderData, ordersReorderSubOrderErrors, ordersReorderSubOrderResponses, paymentsCreateVnpayPaymentUrlData, paymentsCreateVnpayPaymentUrlErrors, paymentsCreateVnpayPaymentUrlResponses, paymentsGetPaymentConfigData, paymentsGetPaymentConfigResponses, paymentsMockCompletePaymentData, paymentsMockCompletePaymentErrors, paymentsMockCompletePaymentResponses, paymentsVnpayIpnWebhookData, paymentsVnpayIpnWebhookResponses, paymentsVnpayReturnCallbackData, paymentsVnpayReturnCallbackResponses, privateCreateUserData, privateCreateUserErrors, privateCreateUserResponses, reviewsCreateReviewData, reviewsCreateReviewErrors, reviewsCreateReviewResponses, reviewsListStoreReviewsData, reviewsListStoreReviewsErrors, reviewsListStoreReviewsResponses, shippingAhamoveWebhookData, shippingAhamoveWebhookErrors, shippingAhamoveWebhookResponses, shippingGetShippingConfigData, shippingGetShippingConfigResponses, shippingGetShippingQuoteData, shippingGetShippingQuoteErrors, shippingGetShippingQuoteResponses, shippingGhnWebhookData, shippingGhnWebhookErrors, shippingGhnWebhookResponses, shippingMerchantDispatchSubOrderData, shippingMerchantDispatchSubOrderErrors, shippingMerchantDispatchSubOrderResponses, shippingSimulateMockShippingEventData, shippingSimulateMockShippingEventErrors, shippingSimulateMockShippingEventResponses, storesAdminListStoresData, storesAdminListStoresErrors, storesAdminListStoresResponses, storesAdminUpdateStoreStatusData, storesAdminUpdateStoreStatusErrors, storesAdminUpdateStoreStatusResponses, storesGetMerchantStoreData, storesGetMerchantStoreResponses, storesGetPublicStoreData, storesGetPublicStoreErrors, storesGetPublicStoreResponses, storesListPublicStoresData, storesListPublicStoresErrors, storesListPublicStoresResponses, storesRegisterMerchantStoreData, storesRegisterMerchantStoreErrors, storesRegisterMerchantStoreResponses, storesUpdateMerchantStoreData, storesUpdateMerchantStoreErrors, storesUpdateMerchantStoreResponses, usersCreateUserData, usersCreateUserErrors, usersCreateUserResponses, usersDeleteUserData, usersDeleteUserErrors, usersDeleteUserMeData, usersDeleteUserMeResponses, usersDeleteUserResponses, usersReadUserByIdData, usersReadUserByIdErrors, usersReadUserByIdResponses, usersReadUserMeData, usersReadUserMeResponses, usersReadUsersData, usersReadUsersErrors, usersReadUsersResponses, usersRegisterUserData, usersRegisterUserErrors, usersRegisterUserResponses, usersUpdatePasswordMeData, usersUpdatePasswordMeErrors, usersUpdatePasswordMeResponses, usersUpdateUserData, usersUpdateUserErrors, usersUpdateUserMeData, usersUpdateUserMeErrors, usersUpdateUserMeResponses, usersUpdateUserResponses, utilsHealthCheckData, utilsHealthCheckResponses, utilsTestEmailData, utilsTestEmailErrors, utilsTestEmailResponses, vouchersAdminCreatePlatformVoucherData, vouchersAdminCreatePlatformVoucherErrors, vouchersAdminCreatePlatformVoucherResponses, vouchersAdminListPlatformVouchersData, vouchersAdminListPlatformVouchersResponses, vouchersAdminUpdatePlatformVoucherData, vouchersAdminUpdatePlatformVoucherErrors, vouchersAdminUpdatePlatformVoucherResponses, vouchersListActiveVouchersData, vouchersListActiveVouchersErrors, vouchersListActiveVouchersResponses, vouchersMerchantCreateStoreVoucherData, vouchersMerchantCreateStoreVoucherErrors, vouchersMerchantCreateStoreVoucherResponses, vouchersMerchantListStoreVouchersData, vouchersMerchantListStoreVouchersResponses, vouchersMerchantUpdateStoreVoucherData, vouchersMerchantUpdateStoreVoucherErrors, vouchersMerchantUpdateStoreVoucherResponses, vouchersPreviewVoucherData, vouchersPreviewVoucherErrors, vouchersPreviewVoucherResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -132,7 +132,7 @@ export class UsersService {
     /**
      * Delete User Me
      *
-     * Delete own user.
+     * Delete own user (soft-delete & anonymize PII if financial history exists).
      */
     public static deleteUserMe<ThrowOnError extends boolean = true>(options?: Options<usersDeleteUserMeData, ThrowOnError>) {
         return (options?.client ?? client).delete<usersDeleteUserMeResponses, unknown, ThrowOnError>({
@@ -274,6 +274,8 @@ export class UtilsService {
     
     /**
      * Health Check
+     *
+     * Verify API and PostgreSQL database connectivity.
      */
     public static healthCheck<ThrowOnError extends boolean = true>(options?: Options<utilsHealthCheckData, ThrowOnError>) {
         return (options?.client ?? client).get<utilsHealthCheckResponses, unknown, ThrowOnError>({
@@ -562,6 +564,18 @@ export class CatalogService {
     }
     
     /**
+     * Merchant Delete Modifier
+     */
+    public static merchantDeleteModifier<ThrowOnError extends boolean = true>(options: Options<catalogMerchantDeleteModifierData, ThrowOnError>) {
+        return (options.client ?? client).delete<catalogMerchantDeleteModifierResponses, catalogMerchantDeleteModifierErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/merchant/modifiers/{modifier_id}',
+            ...options
+        });
+    }
+    
+    /**
      * Merchant Update Modifier
      */
     public static merchantUpdateModifier<ThrowOnError extends boolean = true>(options: Options<catalogMerchantUpdateModifierData, ThrowOnError>) {
@@ -574,6 +588,18 @@ export class CatalogService {
                 'Content-Type': 'application/json',
                 ...options.headers
             }
+        });
+    }
+    
+    /**
+     * Merchant Delete Modifier Group
+     */
+    public static merchantDeleteModifierGroup<ThrowOnError extends boolean = true>(options: Options<catalogMerchantDeleteModifierGroupData, ThrowOnError>) {
+        return (options.client ?? client).delete<catalogMerchantDeleteModifierGroupResponses, catalogMerchantDeleteModifierGroupErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/merchant/modifier-groups/{group_id}',
+            ...options
         });
     }
 }
@@ -651,6 +677,8 @@ export class CartsService {
 export class VouchersService {
     /**
      * List Active Vouchers
+     *
+     * Return currently active, non-expired, non-exhausted vouchers.
      */
     public static listActiveVouchers<ThrowOnError extends boolean = true>(options?: Options<vouchersListActiveVouchersData, ThrowOnError>) {
         return (options?.client ?? client).get<vouchersListActiveVouchersResponses, vouchersListActiveVouchersErrors, ThrowOnError>({
@@ -676,6 +704,18 @@ export class VouchersService {
     }
     
     /**
+     * Admin List Platform Vouchers
+     */
+    public static adminListPlatformVouchers<ThrowOnError extends boolean = true>(options?: Options<vouchersAdminListPlatformVouchersData, ThrowOnError>) {
+        return (options?.client ?? client).get<vouchersAdminListPlatformVouchersResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/admin/vouchers',
+            ...options
+        });
+    }
+    
+    /**
      * Admin Create Platform Voucher
      */
     public static adminCreatePlatformVoucher<ThrowOnError extends boolean = true>(options: Options<vouchersAdminCreatePlatformVoucherData, ThrowOnError>) {
@@ -692,6 +732,34 @@ export class VouchersService {
     }
     
     /**
+     * Admin Update Platform Voucher
+     */
+    public static adminUpdatePlatformVoucher<ThrowOnError extends boolean = true>(options: Options<vouchersAdminUpdatePlatformVoucherData, ThrowOnError>) {
+        return (options.client ?? client).patch<vouchersAdminUpdatePlatformVoucherResponses, vouchersAdminUpdatePlatformVoucherErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/admin/vouchers/{voucher_id}',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Merchant List Store Vouchers
+     */
+    public static merchantListStoreVouchers<ThrowOnError extends boolean = true>(options?: Options<vouchersMerchantListStoreVouchersData, ThrowOnError>) {
+        return (options?.client ?? client).get<vouchersMerchantListStoreVouchersResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/merchant/vouchers',
+            ...options
+        });
+    }
+    
+    /**
      * Merchant Create Store Voucher
      */
     public static merchantCreateStoreVoucher<ThrowOnError extends boolean = true>(options: Options<vouchersMerchantCreateStoreVoucherData, ThrowOnError>) {
@@ -699,6 +767,22 @@ export class VouchersService {
             responseType: 'json',
             security: [{ scheme: 'bearer', type: 'http' }],
             url: '/api/v1/merchant/vouchers',
+            ...options,
+            headers: {
+                'Content-Type': 'application/json',
+                ...options.headers
+            }
+        });
+    }
+    
+    /**
+     * Merchant Update Store Voucher
+     */
+    public static merchantUpdateStoreVoucher<ThrowOnError extends boolean = true>(options: Options<vouchersMerchantUpdateStoreVoucherData, ThrowOnError>) {
+        return (options.client ?? client).patch<vouchersMerchantUpdateStoreVoucherResponses, vouchersMerchantUpdateStoreVoucherErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/merchant/vouchers/{voucher_id}',
             ...options,
             headers: {
                 'Content-Type': 'application/json',
@@ -816,9 +900,32 @@ export class OrdersService {
             ...options
         });
     }
+    
+    /**
+     * Admin Expire Unpaid Orders
+     */
+    public static adminExpireUnpaidOrders<ThrowOnError extends boolean = true>(options?: Options<ordersAdminExpireUnpaidOrdersData, ThrowOnError>) {
+        return (options?.client ?? client).post<ordersAdminExpireUnpaidOrdersResponses, ordersAdminExpireUnpaidOrdersErrors, ThrowOnError>({
+            responseType: 'json',
+            security: [{ scheme: 'bearer', type: 'http' }],
+            url: '/api/v1/admin/orders/expire-unpaid',
+            ...options
+        });
+    }
 }
 
 export class PaymentsService {
+    /**
+     * Get Payment Config
+     */
+    public static getPaymentConfig<ThrowOnError extends boolean = true>(options?: Options<paymentsGetPaymentConfigData, ThrowOnError>) {
+        return (options?.client ?? client).get<paymentsGetPaymentConfigResponses, unknown, ThrowOnError>({
+            responseType: 'json',
+            url: '/api/v1/payments/config',
+            ...options
+        });
+    }
+    
     /**
      * Create Vnpay Payment Url
      */
@@ -945,30 +1052,22 @@ export class ShippingService {
     /**
      * Ahamove Webhook
      */
-    public static ahamoveWebhook<ThrowOnError extends boolean = true>(options: Options<shippingAhamoveWebhookData, ThrowOnError>) {
-        return (options.client ?? client).post<shippingAhamoveWebhookResponses, shippingAhamoveWebhookErrors, ThrowOnError>({
+    public static ahamoveWebhook<ThrowOnError extends boolean = true>(options?: Options<shippingAhamoveWebhookData, ThrowOnError>) {
+        return (options?.client ?? client).post<shippingAhamoveWebhookResponses, shippingAhamoveWebhookErrors, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/shipping/webhooks/ahamove',
-            ...options,
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers
-            }
+            ...options
         });
     }
     
     /**
      * Ghn Webhook
      */
-    public static ghnWebhook<ThrowOnError extends boolean = true>(options: Options<shippingGhnWebhookData, ThrowOnError>) {
-        return (options.client ?? client).post<shippingGhnWebhookResponses, shippingGhnWebhookErrors, ThrowOnError>({
+    public static ghnWebhook<ThrowOnError extends boolean = true>(options?: Options<shippingGhnWebhookData, ThrowOnError>) {
+        return (options?.client ?? client).post<shippingGhnWebhookResponses, shippingGhnWebhookErrors, ThrowOnError>({
             responseType: 'json',
             url: '/api/v1/shipping/webhooks/ghn',
-            ...options,
-            headers: {
-                'Content-Type': 'application/json',
-                ...options.headers
-            }
+            ...options
         });
     }
     

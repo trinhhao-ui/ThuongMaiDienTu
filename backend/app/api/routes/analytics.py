@@ -1,8 +1,11 @@
 import uuid
 from datetime import UTC, date, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query
+from sqlalchemy import case, func
+from sqlalchemy import select as sa_select
 from sqlmodel import SQLModel, col, select
 
 from app.api.deps import MerchantStoreDep, SessionDep, require_roles
@@ -11,6 +14,7 @@ from app.models.store import Store
 from app.models.user import UserRole
 
 router = APIRouter(tags=["analytics"])
+VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 
 class PayoutLedgerRow(SQLModel):
@@ -18,6 +22,7 @@ class PayoutLedgerRow(SQLModel):
     status: OrderStatus
     subtotal: int
     store_discount: int
+    store_shipping_subsidy: int = 0
     net_after_store_voucher: int
     commission_rate_snapshot: float
     platform_fee: int
@@ -36,6 +41,7 @@ class MerchantDashboardPublic(SQLModel):
     cancellation_rate: float
     net_gmv: int
     total_platform_fee: int
+    total_store_shipping_subsidy: int = 0
     total_merchant_payout: int
     reconciliation_diff: int
     recent_ledger: list[PayoutLedgerRow] = []
@@ -58,6 +64,8 @@ class CancelReasonStat(SQLModel):
 class AdminDashboardPublic(SQLModel):
     gmv: int
     total_platform_fee: int
+    total_platform_subsidy: int = 0
+    net_platform_revenue: int = 0
     total_merchant_payout: int
     reconciliation_diff: int
     total_sub_orders: int
@@ -68,18 +76,19 @@ class AdminDashboardPublic(SQLModel):
     cancel_reasons: list[CancelReasonStat] = []
 
 
-def _apply_date_range(
-    stmt: Any,
+def _date_filters(
     date_from: date | None,
     date_to: date | None,
-) -> Any:
+) -> list[Any]:
+    """Convert Vietnam business dates (Asia/Ho_Chi_Minh) to UTC bounds for SQL filtering."""
+    filters: list[Any] = []
     if date_from is not None:
-        start_dt = datetime.combine(date_from, time.min, tzinfo=UTC)
-        stmt = stmt.where(col(SubOrder.created_at) >= start_dt)
+        start_utc = datetime.combine(date_from, time.min, tzinfo=VN_TZ).astimezone(UTC)
+        filters.append(col(SubOrder.created_at) >= start_utc)
     if date_to is not None:
-        end_dt = datetime.combine(date_to, time.max, tzinfo=UTC)
-        stmt = stmt.where(col(SubOrder.created_at) <= end_dt)
-    return stmt
+        end_utc = datetime.combine(date_to, time.max, tzinfo=VN_TZ).astimezone(UTC)
+        filters.append(col(SubOrder.created_at) <= end_utc)
+    return filters
 
 
 @router.get("/merchant/dashboard", response_model=MerchantDashboardPublic)
@@ -89,28 +98,73 @@ def get_merchant_dashboard(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
 ) -> Any:
-    stmt = select(SubOrder).where(SubOrder.store_id == store.id)
-    stmt = _apply_date_range(stmt, date_from, date_to)
-    stmt = stmt.order_by(col(SubOrder.created_at).desc())
-    sub_orders = session.exec(stmt).all()
+    where_clauses: list[Any] = [
+        col(SubOrder.store_id) == store.id,
+        *_date_filters(date_from, date_to),
+    ]
+    is_completed = col(SubOrder.status) == OrderStatus.COMPLETED.value
+    net_expr = case(
+        (
+            col(SubOrder.subtotal) - col(SubOrder.store_discount) > 0,
+            col(SubOrder.subtotal) - col(SubOrder.store_discount),
+        ),
+        else_=0,
+    )
 
-    total_orders = len(sub_orders)
-    completed = [so for so in sub_orders if str(so.status) == OrderStatus.COMPLETED.value]
-    cancelled = [so for so in sub_orders if str(so.status) == OrderStatus.CANCELLED.value]
-    pending = [so for so in sub_orders if str(so.status) == OrderStatus.PENDING.value]
+    agg_row = session.execute(
+        sa_select(
+            func.count().label("total_orders"),
+            func.coalesce(func.sum(case((is_completed, 1), else_=0)), 0).label("completed_orders"),
+            func.coalesce(
+                func.sum(case((col(SubOrder.status) == OrderStatus.CANCELLED.value, 1), else_=0)),
+                0,
+            ).label("cancelled_orders"),
+            func.coalesce(
+                func.sum(case((col(SubOrder.status) == OrderStatus.PENDING.value, 1), else_=0)),
+                0,
+            ).label("pending_orders"),
+            func.coalesce(func.sum(case((is_completed, net_expr), else_=0)), 0).label("net_gmv"),
+            func.coalesce(
+                func.sum(case((is_completed, col(SubOrder.platform_fee)), else_=0)), 0
+            ).label("total_platform_fee"),
+            func.coalesce(
+                func.sum(case((is_completed, col(SubOrder.store_shipping_subsidy)), else_=0)), 0
+            ).label("total_store_shipping_subsidy"),
+            func.coalesce(
+                func.sum(case((is_completed, col(SubOrder.merchant_payout)), else_=0)), 0
+            ).label("total_merchant_payout"),
+        ).where(*where_clauses)
+    ).one()
 
-    net_gmv = sum(max(0, so.subtotal - so.store_discount) for so in completed)
-    total_platform_fee = sum(so.platform_fee for so in completed)
-    total_merchant_payout = sum(so.merchant_payout for so in completed)
-    reconciliation_diff = net_gmv - (total_platform_fee + total_merchant_payout)
-    cancellation_rate = round(len(cancelled) / total_orders, 4) if total_orders > 0 else 0.0
+    total_orders = int(agg_row.total_orders)
+    completed_orders = int(agg_row.completed_orders)
+    cancelled_orders = int(agg_row.cancelled_orders)
+    pending_orders = int(agg_row.pending_orders)
+    net_gmv = int(agg_row.net_gmv)
+    total_platform_fee = int(agg_row.total_platform_fee)
+    total_store_ship_sub = int(agg_row.total_store_shipping_subsidy)
+    total_merchant_payout = int(agg_row.total_merchant_payout)
 
+    reconciliation_diff = net_gmv - (
+        total_platform_fee + total_merchant_payout + total_store_ship_sub
+    )
+    cancellation_rate = (
+        round(cancelled_orders / total_orders, 4) if total_orders > 0 else 0.0
+    )
+
+    recent_subs = session.exec(
+        select(SubOrder)
+        .where(*where_clauses)
+        .order_by(col(SubOrder.created_at).desc())
+        .limit(50)
+    ).all()
     ledger = [
         PayoutLedgerRow(
             sub_order_id=so.id,
             status=OrderStatus(so.status),
             subtotal=so.subtotal,
             store_discount=so.store_discount,
+            store_shipping_subsidy=so.store_shipping_subsidy,
             net_after_store_voucher=max(0, so.subtotal - so.store_discount),
             commission_rate_snapshot=so.commission_rate_snapshot,
             platform_fee=so.platform_fee,
@@ -118,19 +172,20 @@ def get_merchant_dashboard(
             customer_paid=so.customer_paid,
             created_at=so.created_at,
         )
-        for so in sub_orders[:50]
+        for so in recent_subs
     ]
 
     return MerchantDashboardPublic(
         store_id=store.id,
         store_name=store.name,
         total_orders=total_orders,
-        completed_orders=len(completed),
-        cancelled_orders=len(cancelled),
-        pending_orders=len(pending),
+        completed_orders=completed_orders,
+        cancelled_orders=cancelled_orders,
+        pending_orders=pending_orders,
         cancellation_rate=cancellation_rate,
         net_gmv=net_gmv,
         total_platform_fee=total_platform_fee,
+        total_store_shipping_subsidy=total_store_ship_sub,
         total_merchant_payout=total_merchant_payout,
         reconciliation_diff=reconciliation_diff,
         recent_ledger=ledger,
@@ -147,60 +202,104 @@ def get_admin_dashboard(
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
 ) -> Any:
-    stmt = select(SubOrder)
-    stmt = _apply_date_range(stmt, date_from, date_to)
-    sub_orders = session.exec(stmt).all()
-
-    total_sub = len(sub_orders)
-    completed = [so for so in sub_orders if str(so.status) == OrderStatus.COMPLETED.value]
-    cancelled = [so for so in sub_orders if str(so.status) == OrderStatus.CANCELLED.value]
-
-    gmv = sum(max(0, so.subtotal - so.store_discount) for so in completed)
-    total_platform_fee = sum(so.platform_fee for so in completed)
-    total_merchant_payout = sum(so.merchant_payout for so in completed)
-    reconciliation_diff = gmv - (total_platform_fee + total_merchant_payout)
-    cancellation_rate = round(len(cancelled) / total_sub, 4) if total_sub > 0 else 0.0
-
-    # Aggregate top stores
-    store_ids = list({so.store_id for so in completed})
-    stores = (
-        session.exec(select(Store).where(col(Store.id).in_(store_ids))).all()
-        if store_ids
-        else []
+    where_clauses = _date_filters(date_from, date_to)
+    is_completed = col(SubOrder.status) == OrderStatus.COMPLETED.value
+    net_expr = case(
+        (
+            col(SubOrder.subtotal) - col(SubOrder.store_discount) > 0,
+            col(SubOrder.subtotal) - col(SubOrder.store_discount),
+        ),
+        else_=0,
     )
-    store_names = {s.id: s.name for s in stores}
 
-    agg: dict[uuid.UUID, dict[str, int]] = {}
-    for so in completed:
-        bucket = agg.setdefault(
-            so.store_id, {"completed_orders": 0, "gmv": 0, "platform_fee": 0, "merchant_payout": 0}
+    agg_stmt = sa_select(
+        func.count().label("total_sub"),
+        func.coalesce(func.sum(case((is_completed, 1), else_=0)), 0).label("completed_sub"),
+        func.coalesce(
+            func.sum(case((col(SubOrder.status) == OrderStatus.CANCELLED.value, 1), else_=0)), 0
+        ).label("cancelled_sub"),
+        func.coalesce(func.sum(case((is_completed, net_expr), else_=0)), 0).label("gmv"),
+        func.coalesce(
+            func.sum(case((is_completed, col(SubOrder.platform_fee)), else_=0)), 0
+        ).label("total_platform_fee"),
+        func.coalesce(
+            func.sum(
+                case(
+                    (
+                        is_completed,
+                        col(SubOrder.platform_discount_allocated)
+                        + col(SubOrder.platform_shipping_subsidy),
+                    ),
+                    else_=0,
+                )
+            ),
+            0,
+        ).label("total_platform_subsidy"),
+        func.coalesce(
+            func.sum(case((is_completed, col(SubOrder.store_shipping_subsidy)), else_=0)), 0
+        ).label("total_store_shipping_subsidy"),
+        func.coalesce(
+            func.sum(case((is_completed, col(SubOrder.merchant_payout)), else_=0)), 0
+        ).label("total_merchant_payout"),
+    )
+    if where_clauses:
+        agg_stmt = agg_stmt.where(*where_clauses)
+    agg = session.execute(agg_stmt).one()
+
+    total_sub = int(agg.total_sub)
+    completed_sub = int(agg.completed_sub)
+    cancelled_sub = int(agg.cancelled_sub)
+    gmv = int(agg.gmv)
+    total_platform_fee = int(agg.total_platform_fee)
+    total_platform_subsidy = int(agg.total_platform_subsidy)
+    total_store_ship_sub = int(agg.total_store_shipping_subsidy)
+    total_merchant_payout = int(agg.total_merchant_payout)
+    net_platform_revenue = total_platform_fee - total_platform_subsidy
+    reconciliation_diff = gmv - (
+        total_platform_fee + total_merchant_payout + total_store_ship_sub
+    )
+    cancellation_rate = round(cancelled_sub / total_sub, 4) if total_sub > 0 else 0.0
+
+    # SQL GROUP BY top 10 stores
+    top_stmt = (
+        sa_select(
+            col(SubOrder.store_id).label("store_id"),
+            col(Store.name).label("name"),
+            func.count().label("completed_orders"),
+            func.coalesce(func.sum(net_expr), 0).label("gmv"),
+            func.coalesce(func.sum(col(SubOrder.platform_fee)), 0).label("platform_fee"),
+            func.coalesce(func.sum(col(SubOrder.merchant_payout)), 0).label("merchant_payout"),
         )
-        bucket["completed_orders"] += 1
-        bucket["gmv"] += max(0, so.subtotal - so.store_discount)
-        bucket["platform_fee"] += so.platform_fee
-        bucket["merchant_payout"] += so.merchant_payout
+        .join(Store, col(SubOrder.store_id) == col(Store.id))
+        .where(is_completed, *where_clauses)
+        .group_by(col(SubOrder.store_id), col(Store.name))
+        .order_by(func.coalesce(func.sum(net_expr), 0).desc())
+        .limit(10)
+    )
+    top_rows = session.execute(top_stmt).all()
+    top_stores = [
+        TopStoreMetric(
+            store_id=row.store_id,
+            store_name=row.name,
+            completed_orders=int(row.completed_orders),
+            gmv=int(row.gmv),
+            platform_fee=int(row.platform_fee),
+            merchant_payout=int(row.merchant_payout),
+        )
+        for row in top_rows
+    ]
 
-    top_stores = sorted(
-        [
-            TopStoreMetric(
-                store_id=sid,
-                store_name=store_names.get(sid, "Unknown"),
-                completed_orders=vals["completed_orders"],
-                gmv=vals["gmv"],
-                platform_fee=vals["platform_fee"],
-                merchant_payout=vals["merchant_payout"],
-            )
-            for sid, vals in agg.items()
-        ],
-        key=lambda m: m.gmv,
-        reverse=True,
-    )[:10]
-
+    # SQL GROUP BY cancel reasons
+    cancelled_rows = session.exec(
+        select(SubOrder.cancel_reason).where(
+            SubOrder.status == OrderStatus.CANCELLED.value,
+            *where_clauses,
+        )
+    ).all()
     reason_counts: dict[str, int] = {}
-    for so in cancelled:
-        label = (so.cancel_reason or "").strip() or "Không nêu lý do"
+    for raw_reason in cancelled_rows:
+        label = (raw_reason or "").strip() or "Không nêu lý do"
         reason_counts[label] = reason_counts.get(label, 0) + 1
-
     cancel_reasons = sorted(
         [CancelReasonStat(reason=r, count=c) for r, c in reason_counts.items()],
         key=lambda item: (-item.count, item.reason),
@@ -209,11 +308,13 @@ def get_admin_dashboard(
     return AdminDashboardPublic(
         gmv=gmv,
         total_platform_fee=total_platform_fee,
+        total_platform_subsidy=total_platform_subsidy,
+        net_platform_revenue=net_platform_revenue,
         total_merchant_payout=total_merchant_payout,
         reconciliation_diff=reconciliation_diff,
         total_sub_orders=total_sub,
-        completed_sub_orders=len(completed),
-        cancelled_sub_orders=len(cancelled),
+        completed_sub_orders=completed_sub,
+        cancelled_sub_orders=cancelled_sub,
         cancellation_rate=cancellation_rate,
         top_stores=top_stores,
         cancel_reasons=cancel_reasons,

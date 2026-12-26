@@ -14,6 +14,10 @@ from app.core.config import settings
 from app.core.security import get_password_hash, verify_password
 from app.models import (
     Message,
+    Order,
+    OrderStatus,
+    Store,
+    SubOrder,
     UpdatePassword,
     User,
     UserCreate,
@@ -23,6 +27,7 @@ from app.models import (
     UsersPublic,
     UserUpdate,
     UserUpdateMe,
+    get_datetime_utc,
 )
 from app.utils import generate_new_account_email, send_email
 
@@ -129,17 +134,56 @@ def read_user_me(current_user: CurrentUser) -> Any:
     return current_user
 
 
+def _delete_or_anonymize_user(session: SessionDep, user: User) -> None:
+    """Block deletion with active orders; soft-delete/anonymize if financial history exists."""
+    active_statuses = [
+        OrderStatus.PENDING.value,
+        OrderStatus.PREPARING.value,
+        OrderStatus.PACKING.value,
+        OrderStatus.DELIVERING.value,
+    ]
+    active_order = session.exec(
+        select(SubOrder.id)
+        .join(Order, col(SubOrder.order_id) == col(Order.id))
+        .where(
+            Order.customer_id == user.id,
+            col(SubOrder.status).in_(active_statuses),
+        )
+    ).first()
+    if active_order is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete account while active orders are in progress",
+        )
+
+    has_history = (
+        session.exec(select(Order.id).where(Order.customer_id == user.id)).first()
+        is not None
+        or session.exec(select(Store.id).where(Store.owner_id == user.id)).first()
+        is not None
+    )
+    if has_history:
+        user.is_active = False
+        user.deleted_at = get_datetime_utc()
+        user.email = f"deleted-{user.id.hex[:12]}@anonymized.local"
+        user.full_name = "Tài khoản đã xóa"
+        user.phone = None
+        session.add(user)
+    else:
+        session.delete(user)
+    session.commit()
+
+
 @router.delete("/me", response_model=Message)
 def delete_user_me(session: SessionDep, current_user: CurrentUser) -> Any:
     """
-    Delete own user.
+    Delete own user (soft-delete & anonymize PII if financial history exists).
     """
     if current_user.is_superuser:
         raise HTTPException(
             status_code=403, detail="Super users are not allowed to delete themselves"
         )
-    session.delete(current_user)
-    session.commit()
+    _delete_or_anonymize_user(session, current_user)
     return Message(message="User deleted successfully")
 
 
@@ -230,6 +274,5 @@ def delete_user(
         raise HTTPException(
             status_code=403, detail="Super users are not allowed to delete themselves"
         )
-    session.delete(user)
-    session.commit()
+    _delete_or_anonymize_user(session, user)
     return Message(message="User deleted successfully")

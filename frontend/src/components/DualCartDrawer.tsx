@@ -6,6 +6,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { type CartPublic, CartsService, type CartType } from "@/client"
+import { QueryErrorState } from "@/components/Common/QueryState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -62,12 +63,50 @@ export function DualCartDrawer() {
       queryClient.invalidateQueries({ queryKey: ["cart"] })
       toast.success("Đã xóa sản phẩm khỏi giỏ")
     },
+    onError: (err) => {
+      const detail =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : undefined
+      toast.error(detail || "Không thể xóa sản phẩm khỏi giỏ")
+    },
   })
 
-  const totalCount =
-    (instantQuery.data?.item_count ?? 0) + (standardQuery.data?.item_count ?? 0)
+  const instantCount = instantQuery.data?.item_count ?? 0
+  const standardCount = standardQuery.data?.item_count ?? 0
+  const totalCount = instantCount + standardCount
 
-  const renderCartBody = (cart: CartPublic | undefined, type: CartType) => {
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      if (instantCount === 0 && standardCount > 0) {
+        setActiveTab("STANDARD")
+      } else if (standardCount === 0 && instantCount > 0) {
+        setActiveTab("INSTANT")
+      }
+    }
+    setOpen(nextOpen)
+  }
+
+  const renderCartBody = (
+    cart: CartPublic | undefined,
+    type: CartType,
+    isLoading: boolean,
+    isError: boolean,
+    refetch: () => void,
+  ) => {
+    if (isLoading) {
+      return (
+        <p className="py-10 text-center text-sm text-muted-foreground">
+          Đang tải giỏ hàng...
+        </p>
+      )
+    }
+    if (isError) {
+      return (
+        <QueryErrorState title="Không tải được giỏ hàng" onRetry={refetch} />
+      )
+    }
+
     const items = cart?.items ?? []
     if (items.length === 0) {
       return (
@@ -90,6 +129,8 @@ export function DualCartDrawer() {
         </div>
       )
     }
+
+    const hasUnavailable = items.some((i) => i.is_available === false)
 
     return (
       <div className="flex flex-col gap-4">
@@ -125,6 +166,8 @@ export function DualCartDrawer() {
                 <Button
                   size="icon"
                   variant="ghost"
+                  aria-label={`Xóa ${item.product_name}`}
+                  disabled={removeItemMutation.isPending}
                   className="size-7 text-muted-foreground hover:text-destructive"
                   onClick={() => removeItemMutation.mutate(item.id)}
                 >
@@ -139,6 +182,7 @@ export function DualCartDrawer() {
                   <Button
                     size="icon"
                     variant="outline"
+                    aria-label={`Giảm số lượng ${item.product_name}`}
                     className="size-7"
                     disabled={item.quantity <= 1 || updateQtyMutation.isPending}
                     onClick={() =>
@@ -156,6 +200,7 @@ export function DualCartDrawer() {
                   <Button
                     size="icon"
                     variant="outline"
+                    aria-label={`Tăng số lượng ${item.product_name}`}
                     className="size-7"
                     disabled={updateQtyMutation.isPending}
                     onClick={() =>
@@ -180,8 +225,15 @@ export function DualCartDrawer() {
               {formatVnd(cart?.subtotal ?? 0)}
             </span>
           </div>
+          {hasUnavailable && (
+            <p className="mb-2 text-xs text-destructive">
+              Vui lòng xóa các sản phẩm đã hết hàng / ngưng bán trước khi thanh
+              toán.
+            </p>
+          )}
           <Button
             className="w-full bg-orange-600 hover:bg-orange-700"
+            disabled={hasUnavailable}
             onClick={() => {
               setOpen(false)
               navigate({
@@ -198,7 +250,7 @@ export function DualCartDrawer() {
   }
 
   return (
-    <Sheet open={open} onOpenChange={setOpen}>
+    <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
         <Button variant="outline" size="sm" className="relative gap-2">
           <ShoppingCart className="size-4" />
@@ -226,19 +278,31 @@ export function DualCartDrawer() {
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="INSTANT" className="gap-1.5">
               <Flame className="size-3.5 text-orange-500" />
-              Giao Ngay ({instantQuery.data?.item_count ?? 0})
+              Giao Ngay ({instantCount})
             </TabsTrigger>
             <TabsTrigger value="STANDARD" className="gap-1.5">
               <Package className="size-3.5 text-blue-500" />
-              DIY & Xốt ({standardQuery.data?.item_count ?? 0})
+              DIY &amp; Xốt ({standardCount})
             </TabsTrigger>
           </TabsList>
 
           <TabsContent value="INSTANT" className="mt-4">
-            {renderCartBody(instantQuery.data, "INSTANT")}
+            {renderCartBody(
+              instantQuery.data,
+              "INSTANT",
+              instantQuery.isLoading,
+              instantQuery.isError,
+              () => instantQuery.refetch(),
+            )}
           </TabsContent>
           <TabsContent value="STANDARD" className="mt-4">
-            {renderCartBody(standardQuery.data, "STANDARD")}
+            {renderCartBody(
+              standardQuery.data,
+              "STANDARD",
+              standardQuery.isLoading,
+              standardQuery.isError,
+              () => standardQuery.refetch(),
+            )}
           </TabsContent>
         </Tabs>
       </SheetContent>

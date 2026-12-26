@@ -11,6 +11,11 @@ import {
 import { useState } from "react"
 
 import { AiSearchService, type FulfillmentType, StoresService } from "@/client"
+import {
+  CardGridSkeleton,
+  QueryEmptyState,
+  QueryErrorState,
+} from "@/components/Common/QueryState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -23,33 +28,33 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { useDebounce } from "@/hooks/useDebounce"
 import { formatVnd } from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/")({
   component: HomeMarketplace,
   head: () => ({
-    meta: [{ title: "Khám phá & AI Search - Unopizza" }],
+    meta: [{ title: "Khám phá & Tìm kiếm AI - Unopizza" }],
   }),
 })
 
 function HomeMarketplace() {
-  // AI Semantic Search state
   const [semanticQuery, setSemanticQuery] = useState("")
   const [submittedQuery, setSubmittedQuery] = useState("")
   const [maxPrice, setMaxPrice] = useState("")
   const [searchType, setSearchType] = useState<"" | FulfillmentType>("")
 
-  // Store filter state
   const [district, setDistrict] = useState("")
+  const debouncedDistrict = useDebounce(district, 350)
   const [onlyOpen, setOnlyOpen] = useState(false)
 
   const storesQuery = useQuery({
-    queryKey: ["stores", district, onlyOpen],
+    queryKey: ["stores", debouncedDistrict, onlyOpen],
     queryFn: async () =>
       (
         await StoresService.listPublicStores({
           query: {
-            district: district.trim() || undefined,
+            district: debouncedDistrict.trim() || undefined,
             is_open_now: onlyOpen ? true : undefined,
           },
         })
@@ -62,7 +67,7 @@ function HomeMarketplace() {
       submittedQuery,
       maxPrice,
       searchType,
-      district,
+      debouncedDistrict,
       onlyOpen,
     ],
     queryFn: async () =>
@@ -72,7 +77,7 @@ function HomeMarketplace() {
             q: submittedQuery,
             max_price: maxPrice ? Number(maxPrice) : undefined,
             fulfillment_type: searchType || undefined,
-            district: district.trim() || undefined,
+            district: debouncedDistrict.trim() || undefined,
             is_open_now: onlyOpen || undefined,
             limit: 9,
           },
@@ -94,11 +99,11 @@ function HomeMarketplace() {
           <div className="flex items-center gap-2 text-orange-600">
             <Sparkles className="size-5" />
             <span className="text-xs font-semibold uppercase tracking-wider">
-              AI Semantic Search · pgvector + Gemini Embedding
+              Tìm kiếm thông minh bằng AI
             </span>
           </div>
           <CardTitle className="text-2xl md:text-3xl">
-            Tìm Pizza tươi nóng hoặc Nguyên liệu DIY theo ngữ nghĩa
+            Tìm Pizza tươi nóng hoặc Nguyên liệu DIY theo sở thích
           </CardTitle>
           <CardDescription>
             Thử gõ: &ldquo;pizza không cay cho trẻ con&rdquo;, &ldquo;xốt cà
@@ -132,7 +137,7 @@ function HomeMarketplace() {
             >
               <option value="">Tất cả loại</option>
               <option value="INSTANT">Pizza Giao Ngay</option>
-              <option value="STANDARD">Nguyên Liệu & DIY</option>
+              <option value="STANDARD">Nguyên Liệu &amp; DIY</option>
             </select>
             <Button
               type="submit"
@@ -162,13 +167,17 @@ function HomeMarketplace() {
                 </Button>
               </div>
               {semanticSearchQuery.isLoading ? (
-                <p className="text-sm text-muted-foreground">
-                  Đang tìm kiếm vector...
-                </p>
+                <CardGridSkeleton count={3} />
+              ) : semanticSearchQuery.isError ? (
+                <QueryErrorState
+                  title="Tìm kiếm AI gặp sự cố"
+                  onRetry={() => semanticSearchQuery.refetch()}
+                />
               ) : (semanticSearchQuery.data?.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Không tìm thấy món phù hợp với bộ lọc hiện tại.
-                </p>
+                <QueryEmptyState
+                  title="Không tìm thấy món phù hợp"
+                  description="Thử mở rộng mức giá tối đa hoặc đổi từ khóa mô tả món ăn."
+                />
               ) : (
                 <div className="grid gap-3 md:grid-cols-3">
                   {(semanticSearchQuery.data?.data ?? []).map((hit) => (
@@ -203,7 +212,7 @@ function HomeMarketplace() {
                           variant="secondary"
                           className="absolute top-2 right-2 bg-background/90 text-xs backdrop-blur"
                         >
-                          Match {Math.round(hit.similarity_score * 100)}%
+                          Phù hợp {Math.round(hit.similarity_score * 100)}%
                         </Badge>
                       </div>
                       <CardHeader className="pb-2">
@@ -225,8 +234,9 @@ function HomeMarketplace() {
                           <Link
                             to="/stores/$storeId"
                             params={{ storeId: hit.store_id }}
+                            search={{ productId: hit.id }}
                           >
-                            Xem quán
+                            Xem món
                           </Link>
                         </Button>
                       </CardContent>
@@ -244,7 +254,7 @@ function HomeMarketplace() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-2xl font-bold tracking-tight">
-              Cửa hàng Pizza & Đối tác DIY
+              Cửa hàng Pizza &amp; Đối tác DIY
             </h2>
             <p className="text-sm text-muted-foreground">
               Chọn quán để tùy biến Pizza Half-and-Half hoặc mua nguyên liệu tự
@@ -269,15 +279,18 @@ function HomeMarketplace() {
         </div>
 
         {storesQuery.isLoading ? (
-          <p className="text-sm text-muted-foreground">
-            Đang tải danh sách gian hàng...
-          </p>
+          <CardGridSkeleton count={3} />
+        ) : storesQuery.isError ? (
+          <QueryErrorState
+            title="Không tải được danh sách gian hàng"
+            onRetry={() => storesQuery.refetch()}
+          />
         ) : (storesQuery.data?.data ?? []).length === 0 ? (
-          <Card>
-            <CardContent className="py-10 text-center text-muted-foreground">
-              Chưa có cửa hàng nào khớp bộ lọc.
-            </CardContent>
-          </Card>
+          <QueryEmptyState
+            icon={<StoreIcon className="size-10 text-muted-foreground/50" />}
+            title="Chưa có cửa hàng nào khớp bộ lọc"
+            description="Thử xóa bộ lọc quận hoặc bỏ chọn 'Chỉ quán đang mở cửa'."
+          />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {(storesQuery.data?.data ?? []).map((store) => (
@@ -347,7 +360,11 @@ function HomeMarketplace() {
                     {store.close_time?.slice(0, 5)}
                   </span>
                   <Button size="sm" asChild>
-                    <Link to="/stores/$storeId" params={{ storeId: store.id }}>
+                    <Link
+                      to="/stores/$storeId"
+                      params={{ storeId: store.id }}
+                      search={{ productId: undefined }}
+                    >
                       Vào thực đơn
                     </Link>
                   </Button>

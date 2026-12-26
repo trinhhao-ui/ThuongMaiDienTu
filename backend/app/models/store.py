@@ -20,6 +20,8 @@ class StoreBase(SQLModel):
     address: str = Field(min_length=2, max_length=255)
     district: str = Field(min_length=1, max_length=100)
     district_code: str | None = Field(default=None, max_length=32)
+    ward_code: str | None = Field(default=None, max_length=32)
+    phone: str | None = Field(default=None, max_length=20)
     cover_image_url: str | None = Field(default=None, max_length=500)
     open_time: time = Field(default=time(9, 0))
     close_time: time = Field(default=time(22, 0))
@@ -36,6 +38,8 @@ class StoreUpdate(SQLModel):
     address: str | None = Field(default=None, min_length=2, max_length=255)
     district: str | None = Field(default=None, min_length=1, max_length=100)
     district_code: str | None = Field(default=None, max_length=32)
+    ward_code: str | None = Field(default=None, max_length=32)
+    phone: str | None = Field(default=None, max_length=20)
     cover_image_url: str | None = Field(default=None, max_length=500)
     open_time: time | None = None
     close_time: time | None = None

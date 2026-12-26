@@ -58,7 +58,7 @@ def create_review(
         sub_order_id=review.sub_order_id,
         store_id=review.store_id,
         customer_id=review.customer_id,
-        customer_name=current_user.full_name or current_user.email,
+        customer_name=(current_user.full_name or "").strip() or "Khách hàng ẩn danh",
         rating=review.rating,
         comment=review.comment,
         created_at=review.created_at,
@@ -77,7 +77,11 @@ def list_store_reviews(store_id: uuid.UUID, session: SessionDep) -> Any:
 
     customer_ids = list({r.customer_id for r in reviews})
     customers = session.exec(select(User).where(col(User.id).in_(customer_ids))).all()
-    cust_map = {c.id: (c.full_name or c.email) for c in customers}
+    # Never leak raw customer email publicly (NĐ 13/2023 & Luật BVDLCN 91/2025)
+    cust_map = {
+        c.id: ((c.full_name or "").strip() or "Khách hàng ẩn danh")
+        for c in customers
+    }
 
     data = [
         ReviewPublic(

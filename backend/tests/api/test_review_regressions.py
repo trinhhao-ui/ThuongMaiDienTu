@@ -564,7 +564,7 @@ def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rba
     )
     assert r_del_ordered.status_code == 409
 
-    # Failed VNPay return -> accurate FAILED status & message
+    # Failed VNPay return -> accurate FAILED status & automatically cancels sub-order & restores stock
     fail_base = {
         "vnp_TxnRef": order_data["payment_txn_ref"],
         "vnp_Amount": str(order_data["grand_total"] * 100),
@@ -580,11 +580,10 @@ def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rba
     assert r_ret.json()["payment_status"] == PaymentStatus.FAILED.value
     assert "failed" in r_ret.json()["message"].lower()
 
-    # Cancel sub-order, then ensure Mock & VNPay create-url reject paying cancelled order
-    r_cancel = client.post(
-        f"{settings.API_V1_STR}/orders/sub-orders/{sub_id}/cancel", headers=c_hdr
-    )
-    assert r_cancel.status_code == 200
+    # Sub-order is now CANCELLED automatically; Mock & VNPay create-url must reject paying cancelled order
+    db.expire_all()
+    cancelled_so = db.get(SubOrder, sub_id)
+    assert cancelled_so is not None and cancelled_so.status == OrderStatus.CANCELLED
 
     r_pay_cancelled_mock = client.post(
         f"{settings.API_V1_STR}/payments/mock/complete",

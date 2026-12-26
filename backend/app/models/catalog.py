@@ -70,6 +70,7 @@ class Product(ProductBase, table=True):
         foreign_key="stores.id", nullable=False, index=True, ondelete="CASCADE"
     )
     embedding: Any = Field(default=None, sa_column=Column(Vector(768), nullable=True))
+    embedding_provider: str | None = Field(default=None, max_length=40)
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 

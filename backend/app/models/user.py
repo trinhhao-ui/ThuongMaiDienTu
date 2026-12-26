@@ -95,6 +95,7 @@ class User(UserBase, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     hashed_password: str
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
+    deleted_at: datetime | None = Field(default=None)
 
 
 class UserPublic(SQLModel):
@@ -119,6 +120,7 @@ class UserAddressBase(SQLModel):
     phone: str = Field(min_length=8, max_length=20)
     address_line: str = Field(min_length=1, max_length=255)
     district: str = Field(min_length=1, max_length=100)
+    ward_code: str | None = Field(default=None, max_length=32)
     city: str = Field(default="TP.HCM", min_length=1, max_length=100)
     is_default: bool = False
 
@@ -132,6 +134,7 @@ class UserAddressUpdate(SQLModel):
     phone: str | None = Field(default=None, min_length=8, max_length=20)
     address_line: str | None = Field(default=None, min_length=1, max_length=255)
     district: str | None = Field(default=None, min_length=1, max_length=100)
+    ward_code: str | None = Field(default=None, max_length=32)
     city: str | None = Field(default=None, min_length=1, max_length=100)
     is_default: bool | None = None
 

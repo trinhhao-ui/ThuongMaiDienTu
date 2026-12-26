@@ -1,16 +1,47 @@
-"""PII masking helpers for application logs (Nghị định 13/2023/NĐ-CP compliance)."""
+"""PII masking helpers and Vietnamese text normalization (Nghị định 13/2023/NĐ-CP)."""
 
+import re
+import unicodedata
 from typing import Any
 
 _PHONE_KEYS = frozenset(
-    {"phone", "mobile", "to_phone", "from_phone", "customer_phone", "sender_phone"}
+    {
+        "phone",
+        "mobile",
+        "to_phone",
+        "from_phone",
+        "customer_phone",
+        "sender_phone",
+        "driver_phone",
+        "supplier_id",
+        "to_mobile",
+        "from_mobile",
+    }
 )
 _ADDRESS_KEYS = frozenset(
     {"address", "to_address", "from_address", "address_line", "street"}
 )
 _NAME_KEYS = frozenset(
-    {"recipient_name", "to_name", "customer_name", "email"}
+    {
+        "recipient_name",
+        "to_name",
+        "customer_name",
+        "email",
+        "full_name",
+        "driver_name",
+        "supplier_name",
+    }
 )
+
+
+def normalize_vietnamese_text(raw: str | None) -> str:
+    """Strip Vietnamese diacritics and normalize whitespace for accent-insensitive matching."""
+    if not raw:
+        return ""
+    text = raw.strip().lower().replace("đ", "d")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(ch for ch in text if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def mask_phone(phone: str | None) -> str:
@@ -40,7 +71,7 @@ def redact_shipping_snapshot(snapshot: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def redact_pii_payload(data: Any) -> Any:
-    """Recursively mask customer PII fields before persisting 3PL webhook/API logs."""
+    """Recursively mask customer/driver PII fields before persisting 3PL logs."""
     if isinstance(data, dict):
         redacted: dict[str, Any] = {}
         for key, value in data.items():

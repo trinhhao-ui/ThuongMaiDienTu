@@ -32,6 +32,9 @@ class PaymentStatus(StrEnum):
     UNPAID = "UNPAID"
     PAID = "PAID"
     FAILED = "FAILED"
+    REFUND_REQUIRED = "REFUND_REQUIRED"
+    PARTIALLY_REFUNDED = "PARTIALLY_REFUNDED"
+    REFUNDED = "REFUNDED"
 
 
 class Order(SQLModel, table=True):
@@ -39,7 +42,7 @@ class Order(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     customer_id: uuid.UUID = Field(
-        foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
+        foreign_key="user.id", nullable=False, index=True, ondelete="RESTRICT"
     )
     fulfillment_type: FulfillmentType = Field(sa_column=Column(String(20), nullable=False))
     payment_method: PaymentMethod = Field(sa_column=Column(String(20), nullable=False))
@@ -52,6 +55,9 @@ class Order(SQLModel, table=True):
         default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
     )
     grand_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    refund_required_amount: int = Field(
+        default=0, ge=0, sa_column=Column(BigInteger, nullable=False, server_default="0")
+    )
     shipping_address_snapshot: dict[str, Any] = Field(
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
@@ -68,7 +74,7 @@ class SubOrder(SQLModel, table=True):
         foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
     )
     store_id: uuid.UUID = Field(
-        foreign_key="stores.id", nullable=False, index=True, ondelete="CASCADE"
+        foreign_key="stores.id", nullable=False, index=True, ondelete="RESTRICT"
     )
     status: OrderStatus = Field(
         default=OrderStatus.PENDING,
@@ -82,6 +88,15 @@ class SubOrder(SQLModel, table=True):
     platform_discount_allocated: int = Field(
         default=0, ge=0, sa_column=Column(BigInteger, nullable=False)
     )
+    original_shipping_fee: int = Field(
+        default=0, ge=0, sa_column=Column(BigInteger, nullable=False, server_default="0")
+    )
+    store_shipping_subsidy: int = Field(
+        default=0, ge=0, sa_column=Column(BigInteger, nullable=False, server_default="0")
+    )
+    platform_shipping_subsidy: int = Field(
+        default=0, ge=0, sa_column=Column(BigInteger, nullable=False, server_default="0")
+    )
     shipping_fee: int = Field(default=0, ge=0, sa_column=Column(BigInteger, nullable=False))
     commission_rate_snapshot: float = Field(ge=0.0, le=1.0)
     customer_paid: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
@@ -90,6 +105,42 @@ class SubOrder(SQLModel, table=True):
     cancel_reason: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=get_datetime_utc)
     updated_at: datetime = Field(default_factory=get_datetime_utc)
+
+
+class CheckoutIdempotency(SQLModel, table=True):
+    __tablename__ = "checkout_idempotency"
+    __table_args__ = (
+        Index("ix_checkout_idempotency_user_key", "user_id", "idempotency_key", unique=True),
+    )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    idempotency_key: str = Field(max_length=128)
+    order_id: uuid.UUID = Field(
+        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    created_at: datetime = Field(default_factory=get_datetime_utc)
+
+
+class RefundRecord(SQLModel, table=True):
+    __tablename__ = "refund_records"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    order_id: uuid.UUID = Field(
+        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    sub_order_id: uuid.UUID | None = Field(
+        default=None, foreign_key="sub_orders.id", nullable=True, index=True, ondelete="SET NULL"
+    )
+    amount: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    reason: str = Field(max_length=500)
+    status: str = Field(
+        default="PENDING",
+        sa_column=Column(String(20), nullable=False, server_default="PENDING"),
+    )
+    created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
 class OrderItem(SQLModel, table=True):
@@ -176,10 +227,17 @@ class SubOrderPublic(SQLModel):
     store_id: uuid.UUID
     store_name: str = ""
     fulfillment_type: FulfillmentType | None = None
+    payment_method: PaymentMethod | None = None
+    payment_status: PaymentStatus | None = None
+    shipping_address_snapshot: dict[str, Any] = Field(default_factory=dict)
+    has_reviewed: bool = False
     status: OrderStatus
     subtotal: int
     store_discount: int
     platform_discount_allocated: int
+    original_shipping_fee: int = 0
+    store_shipping_subsidy: int = 0
+    platform_shipping_subsidy: int = 0
     shipping_fee: int
     commission_rate_snapshot: float
     customer_paid: int
@@ -200,6 +258,7 @@ class OrderPublic(SQLModel):
     payment_status: PaymentStatus
     payment_txn_ref: str
     grand_total: int
+    refund_required_amount: int = 0
     shipping_address_snapshot: dict[str, Any]
     created_at: datetime
     sub_orders: list[SubOrderPublic] = []

@@ -183,6 +183,15 @@ def merchant_update_product(
     update_data = body.model_dump(exclude_unset=True)
     if (
         product.fulfillment_type == FulfillmentType.STANDARD
+        and "stock_quantity" in update_data
+        and update_data["stock_quantity"] is None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="STANDARD products require a non-negative stock_quantity",
+        )
+    if (
+        product.fulfillment_type == FulfillmentType.STANDARD
         and update_data.get("is_half_eligible") is True
     ):
         raise HTTPException(
@@ -311,3 +320,40 @@ def merchant_update_modifier(
     session.commit()
     session.refresh(modifier)
     return modifier
+
+
+@router.delete("/merchant/modifier-groups/{group_id}", response_model=Message)
+def merchant_delete_modifier_group(
+    group_id: uuid.UUID,
+    session: SessionDep,
+    store: MerchantStoreDep,
+) -> Message:
+    group = session.get(ModifierGroup, group_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="Modifier group not found")
+    product = session.get(Product, group.product_id)
+    if not product or product.store_id != store.id:
+        raise HTTPException(status_code=404, detail="Modifier group not found")
+    session.delete(group)
+    session.commit()
+    return Message(message="Modifier group deleted successfully")
+
+
+@router.delete("/merchant/modifiers/{modifier_id}", response_model=Message)
+def merchant_delete_modifier(
+    modifier_id: uuid.UUID,
+    session: SessionDep,
+    store: MerchantStoreDep,
+) -> Message:
+    modifier = session.get(Modifier, modifier_id)
+    if not modifier:
+        raise HTTPException(status_code=404, detail="Modifier not found")
+    group = session.get(ModifierGroup, modifier.group_id)
+    if not group:
+        raise HTTPException(status_code=404, detail="Modifier not found")
+    product = session.get(Product, group.product_id)
+    if not product or product.store_id != store.id:
+        raise HTTPException(status_code=404, detail="Modifier not found")
+    session.delete(modifier)
+    session.commit()
+    return Message(message="Modifier deleted successfully")

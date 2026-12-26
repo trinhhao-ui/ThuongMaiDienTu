@@ -1,8 +1,8 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlmodel import Session, col, select
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlmodel import Session, col, func, select
 
 from app.api.deps import CurrentUser, MerchantStoreDep, SessionDep, require_roles
 from app.models.cart import CartItemAdd, CartType
@@ -17,6 +17,8 @@ from app.models.order import (
     OrderPublic,
     OrdersPublic,
     OrderStatus,
+    PaymentMethod,
+    PaymentStatus,
     ReorderResponse,
     SubOrder,
     SubOrderCancelRequest,
@@ -24,6 +26,7 @@ from app.models.order import (
     SubOrdersPublic,
     SubOrderStatusUpdate,
 )
+from app.models.review import Review
 from app.models.shipping import Shipment, ShipmentPublic
 from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
@@ -33,16 +36,36 @@ from app.services.cart_service import (
     get_or_create_cart,
 )
 from app.services.checkout_service import execute_checkout
-from app.services.state_machine import transition_sub_order_status
+from app.services.state_machine import (
+    expire_unpaid_online_orders,
+    transition_sub_order_status,
+)
 
 router = APIRouter(tags=["orders"])
 
 
-def _build_sub_order_public(session: Session, sub_order: SubOrder) -> SubOrderPublic:
-    store = session.get(Store, sub_order.store_id)
-    order = session.get(Order, sub_order.order_id)
+def _build_sub_orders_public_batch(
+    session: Session,
+    sub_orders: list[SubOrder],
+    *,
+    orders_map: dict[uuid.UUID, Order] | None = None,
+) -> list[SubOrderPublic]:
+    """Batch-load related Store, Order, Items, Modifiers, Shipments, and Reviews (0 N+1)."""
+    if not sub_orders:
+        return []
+
+    sub_ids = [so.id for so in sub_orders]
+    store_ids = list({so.store_id for so in sub_orders})
+    stores = session.exec(select(Store).where(col(Store.id).in_(store_ids))).all()
+    store_map = {s.id: s for s in stores}
+
+    if orders_map is None:
+        order_ids = list({so.order_id for so in sub_orders})
+        orders = session.exec(select(Order).where(col(Order.id).in_(order_ids))).all()
+        orders_map = {o.id: o for o in orders}
+
     items = session.exec(
-        select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
+        select(OrderItem).where(col(OrderItem.sub_order_id).in_(sub_ids))
     ).all()
     item_ids = [i.id for i in items]
     mods = (
@@ -60,64 +83,115 @@ def _build_sub_order_public(session: Session, sub_order: SubOrder) -> SubOrderPu
     for m in mods:
         mods_by_item[m.order_item_id].append(OrderItemModifierPublic.model_validate(m))
 
-    items_public = [
-        OrderItemPublic(
-            id=i.id,
-            product_id=i.product_id,
-            second_half_product_id=i.second_half_product_id,
-            product_name_snapshot=i.product_name_snapshot,
-            second_half_name_snapshot=i.second_half_name_snapshot,
-            unit_price_snapshot=i.unit_price_snapshot,
-            quantity=i.quantity,
-            line_total=i.line_total,
-            modifiers=mods_by_item[i.id],
+    items_by_sub: dict[uuid.UUID, list[OrderItemPublic]] = {sid: [] for sid in sub_ids}
+    for i in items:
+        items_by_sub[i.sub_order_id].append(
+            OrderItemPublic(
+                id=i.id,
+                product_id=i.product_id,
+                second_half_product_id=i.second_half_product_id,
+                product_name_snapshot=i.product_name_snapshot,
+                second_half_name_snapshot=i.second_half_name_snapshot,
+                unit_price_snapshot=i.unit_price_snapshot,
+                quantity=i.quantity,
+                line_total=i.line_total,
+                modifiers=mods_by_item[i.id],
+            )
         )
-        for i in items
-    ]
-    shipment = session.exec(
-        select(Shipment).where(Shipment.sub_order_id == sub_order.id)
-    ).first()
-    return SubOrderPublic(
-        id=sub_order.id,
-        order_id=sub_order.order_id,
-        store_id=sub_order.store_id,
-        store_name=store.name if store else "",
-        fulfillment_type=order.fulfillment_type if order else None,
-        status=sub_order.status,
-        subtotal=sub_order.subtotal,
-        store_discount=sub_order.store_discount,
-        platform_discount_allocated=sub_order.platform_discount_allocated,
-        shipping_fee=sub_order.shipping_fee,
-        commission_rate_snapshot=sub_order.commission_rate_snapshot,
-        customer_paid=sub_order.customer_paid,
-        platform_fee=sub_order.platform_fee,
-        merchant_payout=sub_order.merchant_payout,
-        cancel_reason=sub_order.cancel_reason,
-        created_at=sub_order.created_at,
-        updated_at=sub_order.updated_at,
-        items=items_public,
-        shipment=ShipmentPublic.model_validate(shipment) if shipment else None,
+
+    shipments = session.exec(
+        select(Shipment).where(col(Shipment.sub_order_id).in_(sub_ids))
+    ).all()
+    ship_by_sub = {s.sub_order_id: ShipmentPublic.model_validate(s) for s in shipments}
+
+    reviewed_ids = set(
+        session.exec(
+            select(Review.sub_order_id).where(col(Review.sub_order_id).in_(sub_ids))
+        ).all()
     )
+
+    result: list[SubOrderPublic] = []
+    for so in sub_orders:
+        store = store_map.get(so.store_id)
+        order = orders_map.get(so.order_id)
+        result.append(
+            SubOrderPublic(
+                id=so.id,
+                order_id=so.order_id,
+                store_id=so.store_id,
+                store_name=store.name if store else "",
+                fulfillment_type=order.fulfillment_type if order else None,
+                payment_method=PaymentMethod(order.payment_method) if order else None,
+                payment_status=PaymentStatus(order.payment_status) if order else None,
+                shipping_address_snapshot=(
+                    order.shipping_address_snapshot if order else {}
+                ),
+                has_reviewed=so.id in reviewed_ids,
+                status=so.status,
+                subtotal=so.subtotal,
+                store_discount=so.store_discount,
+                platform_discount_allocated=so.platform_discount_allocated,
+                original_shipping_fee=so.original_shipping_fee,
+                store_shipping_subsidy=so.store_shipping_subsidy,
+                platform_shipping_subsidy=so.platform_shipping_subsidy,
+                shipping_fee=so.shipping_fee,
+                commission_rate_snapshot=so.commission_rate_snapshot,
+                customer_paid=so.customer_paid,
+                platform_fee=so.platform_fee,
+                merchant_payout=so.merchant_payout,
+                cancel_reason=so.cancel_reason,
+                created_at=so.created_at,
+                updated_at=so.updated_at,
+                items=items_by_sub[so.id],
+                shipment=ship_by_sub.get(so.id),
+            )
+        )
+    return result
+
+
+def _build_sub_order_public(session: Session, sub_order: SubOrder) -> SubOrderPublic:
+    return _build_sub_orders_public_batch(session, [sub_order])[0]
+
+
+def _build_orders_public_batch(session: Session, orders: list[Order]) -> list[OrderPublic]:
+    if not orders:
+        return []
+    order_ids = [o.id for o in orders]
+    orders_map = {o.id: o for o in orders}
+    sub_orders = list(
+        session.exec(
+            select(SubOrder)
+            .where(col(SubOrder.order_id).in_(order_ids))
+            .order_by(col(SubOrder.created_at).asc())
+        ).all()
+    )
+    subs_public = _build_sub_orders_public_batch(
+        session, sub_orders, orders_map=orders_map
+    )
+    subs_by_order: dict[uuid.UUID, list[SubOrderPublic]] = {oid: [] for oid in order_ids}
+    for sp in subs_public:
+        subs_by_order[sp.order_id].append(sp)
+
+    return [
+        OrderPublic(
+            id=o.id,
+            customer_id=o.customer_id,
+            fulfillment_type=o.fulfillment_type,
+            payment_method=o.payment_method,
+            payment_status=o.payment_status,
+            payment_txn_ref=o.payment_txn_ref,
+            grand_total=o.grand_total,
+            refund_required_amount=o.refund_required_amount,
+            shipping_address_snapshot=o.shipping_address_snapshot,
+            created_at=o.created_at,
+            sub_orders=subs_by_order[o.id],
+        )
+        for o in orders
+    ]
 
 
 def _build_order_public(session: Session, order: Order) -> OrderPublic:
-    sub_orders = session.exec(
-        select(SubOrder)
-        .where(SubOrder.order_id == order.id)
-        .order_by(col(SubOrder.created_at).asc())
-    ).all()
-    return OrderPublic(
-        id=order.id,
-        customer_id=order.customer_id,
-        fulfillment_type=order.fulfillment_type,
-        payment_method=order.payment_method,
-        payment_status=order.payment_status,
-        payment_txn_ref=order.payment_txn_ref,
-        grand_total=order.grand_total,
-        shipping_address_snapshot=order.shipping_address_snapshot,
-        created_at=order.created_at,
-        sub_orders=[_build_sub_order_public(session, so) for so in sub_orders],
-    )
+    return _build_orders_public_batch(session, [order])[0]
 
 
 # --- Customer Order Endpoints ---
@@ -130,8 +204,11 @@ def checkout_cart(
     req: CheckoutRequest,
     session: SessionDep,
     current_user: CurrentUser,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> Any:
-    order = execute_checkout(session, current_user, req)
+    order = execute_checkout(
+        session, current_user, req, idempotency_key=idempotency_key
+    )
     return _build_order_public(session, order)
 
 
@@ -142,13 +219,21 @@ def list_my_orders(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> Any:
-    orders = session.exec(
-        select(Order)
+    total = session.exec(
+        select(func.count())
+        .select_from(Order)
         .where(Order.customer_id == current_user.id)
-        .order_by(col(Order.created_at).desc())
-    ).all()
-    data = [_build_order_public(session, o) for o in orders[skip : skip + limit]]
-    return OrdersPublic(data=data, count=len(orders))
+    ).one()
+    orders = list(
+        session.exec(
+            select(Order)
+            .where(Order.customer_id == current_user.id)
+            .order_by(col(Order.created_at).desc())
+            .offset(skip)
+            .limit(limit)
+        ).all()
+    )
+    return OrdersPublic(data=_build_orders_public_batch(session, orders), count=total)
 
 
 @router.get("/orders/{order_id}", response_model=OrderPublic)
@@ -224,9 +309,8 @@ def reorder_sub_order(
         if not prod or not prod.is_active:
             skipped_items.append(f"{item.product_name_snapshot} (ngừng bán)")
             continue
-        if (
-            prod.fulfillment_type == FulfillmentType.STANDARD
-            and (prod.stock_quantity is None or prod.stock_quantity < item.quantity)
+        if prod.fulfillment_type == FulfillmentType.STANDARD and (
+            prod.stock_quantity is None or prod.stock_quantity < item.quantity
         ):
             skipped_items.append(f"{item.product_name_snapshot} (hết hàng)")
             continue
@@ -288,14 +372,28 @@ def merchant_list_sub_orders(
     session: SessionDep,
     store: MerchantStoreDep,
     status_filter: OrderStatus | None = Query(default=None, alias="status"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
 ) -> Any:
-    stmt = select(SubOrder).where(SubOrder.store_id == store.id)
+    base_where = [SubOrder.store_id == store.id]
     if status_filter is not None:
-        stmt = stmt.where(SubOrder.status == status_filter)
-    stmt = stmt.order_by(col(SubOrder.created_at).desc())
-    sub_orders = session.exec(stmt).all()
-    data = [_build_sub_order_public(session, so) for so in sub_orders]
-    return SubOrdersPublic(data=data, count=len(data))
+        base_where.append(SubOrder.status == status_filter)
+    total = session.exec(
+        select(func.count()).select_from(SubOrder).where(*base_where)
+    ).one()
+    sub_orders = list(
+        session.exec(
+            select(SubOrder)
+            .where(*base_where)
+            .order_by(col(SubOrder.created_at).desc())
+            .offset(skip)
+            .limit(limit)
+        ).all()
+    )
+    return SubOrdersPublic(
+        data=_build_sub_orders_public_batch(session, sub_orders),
+        count=total,
+    )
 
 
 @router.patch("/merchant/sub-orders/{sub_order_id}/status", response_model=SubOrderPublic)
@@ -319,7 +417,7 @@ def merchant_update_sub_order_status(
     return _build_sub_order_public(session, updated)
 
 
-# --- Admin Order Overview ---
+# --- Admin Order Overview & Maintenance ---
 @router.get(
     "/admin/orders",
     response_model=OrdersPublic,
@@ -330,8 +428,25 @@ def admin_list_orders(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> Any:
-    orders = session.exec(
-        select(Order).order_by(col(Order.created_at).desc())
-    ).all()
-    data = [_build_order_public(session, o) for o in orders[skip : skip + limit]]
-    return OrdersPublic(data=data, count=len(orders))
+    total = session.exec(select(func.count()).select_from(Order)).one()
+    orders = list(
+        session.exec(
+            select(Order)
+            .order_by(col(Order.created_at).desc())
+            .offset(skip)
+            .limit(limit)
+        ).all()
+    )
+    return OrdersPublic(data=_build_orders_public_batch(session, orders), count=total)
+
+
+@router.post(
+    "/admin/orders/expire-unpaid",
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_expire_unpaid_orders(
+    session: SessionDep,
+    ttl_minutes: int = Query(default=15, ge=1, le=1440),
+) -> dict[str, int]:
+    expired = expire_unpaid_online_orders(session, ttl_minutes=ttl_minutes)
+    return {"expired_count": expired}

@@ -35,6 +35,10 @@ class PaymentLog(SQLModel, table=True):
     processed_at: datetime = Field(default_factory=get_datetime_utc)
 
 
+class PaymentConfigPublic(SQLModel):
+    enable_mock_payment: bool
+
+
 class VNPayCreateUrlRequest(SQLModel):
     order_id: uuid.UUID
 
