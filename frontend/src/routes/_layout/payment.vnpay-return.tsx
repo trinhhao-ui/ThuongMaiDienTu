@@ -1,6 +1,7 @@
-import { useQuery } from "@tanstack/react-query"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { CheckCircle2, Clock, XCircle } from "lucide-react"
+import { useEffect } from "react"
 
 import type { PaymentStatusResponse } from "@/client"
 import { client } from "@/client/client.gen"
@@ -15,6 +16,7 @@ export const Route = createFileRoute("/_layout/payment/vnpay-return")({
 })
 
 function VNPayReturnPage() {
+  const queryClient = useQueryClient()
   const searchStr = typeof window !== "undefined" ? window.location.search : ""
 
   const verifyQuery = useQuery<PaymentStatusResponse>({
@@ -28,6 +30,12 @@ function VNPayReturnPage() {
     enabled: searchStr.length > 0,
     retry: false,
   })
+
+  useEffect(() => {
+    if (verifyQuery.data) {
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] })
+    }
+  }, [verifyQuery.data, queryClient])
 
   return (
     <div className="mx-auto max-w-lg py-10">

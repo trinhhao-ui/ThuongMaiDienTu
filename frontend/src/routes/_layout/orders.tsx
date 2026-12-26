@@ -75,6 +75,7 @@ function OrdersPage() {
         },
       }),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["store-reviews"] })
       toast.success("Cảm ơn bạn đã gửi đánh giá!")
       setReviewSubOrderId(null)
       setComment("")
@@ -258,7 +259,14 @@ function OrdersPage() {
                 min={1}
                 max={5}
                 value={rating}
-                onChange={(e) => setRating(Number(e.target.value))}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value)
+                  setRating(
+                    Number.isNaN(parsed)
+                      ? 1
+                      : Math.min(5, Math.max(1, Math.round(parsed))),
+                  )
+                }}
               />
             </div>
             <div>

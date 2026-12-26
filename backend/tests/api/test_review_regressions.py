@@ -599,3 +599,82 @@ def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rba
         json={"order_id": order_id},
     )
     assert r_pay_cancelled_vnp.status_code == 400
+
+
+def test_preview_voucher_rejects_platform_voucher_in_store_context(
+    client: TestClient, db: Session
+) -> None:
+    merchant, _, _ = _make_user(db, UserRole.MERCHANT)
+    store = _make_store(db, merchant, name="Preview Scope Store")
+
+    now = datetime.now(UTC)
+    plat_code = f"PLAT{random_lower_string()[:6].upper()}"
+    store_code = f"STOR{random_lower_string()[:6].upper()}"
+    db.add_all(
+        [
+            Voucher(
+                code=plat_code,
+                scope=VoucherScope.PLATFORM,
+                store_id=None,
+                discount_type=DiscountType.FIXED,
+                discount_value=30_000,
+                min_order_amount=100_000,
+                usage_limit=50,
+                valid_from=now - timedelta(days=1),
+                valid_to=now + timedelta(days=30),
+            ),
+            Voucher(
+                code=store_code,
+                scope=VoucherScope.STORE,
+                store_id=store.id,
+                discount_type=DiscountType.FIXED,
+                discount_value=20_000,
+                min_order_amount=100_000,
+                usage_limit=50,
+                valid_from=now - timedelta(days=1),
+                valid_to=now + timedelta(days=30),
+            ),
+        ]
+    )
+    db.commit()
+
+    # Platform voucher used with store_id must be rejected (400)
+    r_bad_store = client.post(
+        f"{settings.API_V1_STR}/vouchers/preview",
+        json={
+            "code": plat_code,
+            "subtotal": 200_000,
+            "shipping_fee": 25_000,
+            "store_id": str(store.id),
+        },
+    )
+    assert r_bad_store.status_code == 400
+    assert "store voucher" in r_bad_store.json()["detail"].lower()
+
+    # Platform voucher used without store_id succeeds (200)
+    r_ok_plat = client.post(
+        f"{settings.API_V1_STR}/vouchers/preview",
+        json={"code": plat_code, "subtotal": 200_000, "shipping_fee": 25_000},
+    )
+    assert r_ok_plat.status_code == 200
+    assert r_ok_plat.json()["discount_amount"] == 30_000
+
+    # Store voucher used without store_id must be rejected (400)
+    r_bad_plat = client.post(
+        f"{settings.API_V1_STR}/vouchers/preview",
+        json={"code": store_code, "subtotal": 200_000, "shipping_fee": 25_000},
+    )
+    assert r_bad_plat.status_code == 400
+
+    # Store voucher used with matching store_id succeeds (200)
+    r_ok_store = client.post(
+        f"{settings.API_V1_STR}/vouchers/preview",
+        json={
+            "code": store_code,
+            "subtotal": 200_000,
+            "shipping_fee": 25_000,
+            "store_id": str(store.id),
+        },
+    )
+    assert r_ok_store.status_code == 200
+    assert r_ok_store.json()["discount_amount"] == 20_000

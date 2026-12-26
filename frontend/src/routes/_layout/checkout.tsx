@@ -168,6 +168,7 @@ function CheckoutPage() {
         ...prev,
         [storeId]: data.discount_amount,
       }))
+      setPreviewPlatformDiscount(null)
       toast.success(
         `Mã quán ${data.code}: giảm ${formatVnd(data.discount_amount)}`,
       )
@@ -178,6 +179,7 @@ function CheckoutPage() {
         delete next[vars.storeId]
         return next
       })
+      setPreviewPlatformDiscount(null)
       const detail =
         err instanceof AxiosError
           ? (err.response?.data as { detail?: string })?.detail
@@ -271,6 +273,10 @@ function CheckoutPage() {
           ? (err.response?.data as { detail?: string })?.detail
           : undefined
       toast.error(detail || "Checkout thất bại. Vui lòng kiểm tra giỏ hàng.")
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["cart"] })
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] })
     },
   })
 
@@ -421,6 +427,7 @@ function CheckoutPage() {
                             delete next[storeId]
                             return next
                           })
+                          setPreviewPlatformDiscount(null)
                         }}
                       />
                       <Button
@@ -481,7 +488,10 @@ function CheckoutPage() {
                   <Input
                     placeholder="Mã voucher sàn (vd: UNOPIZZA30K)"
                     value={platformVoucher}
-                    onChange={(e) => setPlatformVoucher(e.target.value)}
+                    onChange={(e) => {
+                      setPlatformVoucher(e.target.value)
+                      setPreviewPlatformDiscount(null)
+                    }}
                   />
                   <Button
                     type="button"

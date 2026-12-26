@@ -86,8 +86,11 @@ class Settings(BaseSettings):
         value: str | None,
         *,
         placeholders: tuple[str, ...] = ("changethis",),
+        reject_empty: bool = False,
     ) -> None:
-        if value in placeholders:
+        normalized = value.strip() if value is not None else None
+        is_empty_invalid = reject_empty and (normalized is None or normalized == "")
+        if is_empty_invalid or normalized in placeholders:
             message = (
                 f'The value of {var_name} is "{value}", '
                 "for security, please change it, at least for deployments."
@@ -113,6 +116,7 @@ class Settings(BaseSettings):
                 "UNOPIZZA_SANDBOX_SECRET_KEY_123456",
                 "your-sandbox-hash-secret",
             ),
+            reject_empty=True,
         )
 
         return self

@@ -47,6 +47,10 @@ def preview_voucher(
         raise HTTPException(
             status_code=400, detail="Store voucher does not apply to this store"
         )
+    if body.store_id is not None and voucher.scope != VoucherScope.STORE:
+        raise HTTPException(
+            status_code=400, detail="Platform voucher cannot be used as a store voucher"
+        )
     try:
         discount = calculate_discount(
             voucher,

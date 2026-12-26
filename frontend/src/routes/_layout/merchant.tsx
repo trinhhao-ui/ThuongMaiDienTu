@@ -561,10 +561,18 @@ function MerchantPortal() {
                         </TableCell>
                         <TableCell className="text-xs">
                           {(so.items ?? [])
-                            .map(
-                              (i) =>
-                                `${i.quantity}x ${i.product_name_snapshot}`,
-                            )
+                            .map((i) => {
+                              const half = i.second_half_name_snapshot
+                                ? ` / ½ ${i.second_half_name_snapshot}`
+                                : ""
+                              const mods =
+                                i.modifiers && i.modifiers.length > 0
+                                  ? ` (${i.modifiers
+                                      .map((m) => m.modifier_name_snapshot)
+                                      .join(", ")})`
+                                  : ""
+                              return `${i.quantity}x ${i.product_name_snapshot}${half}${mods}`
+                            })
                             .join(", ")}
                         </TableCell>
                         <TableCell className="font-semibold text-emerald-600">

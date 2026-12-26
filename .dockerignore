@@ -1,4 +1,6 @@
 .git
+.env
+frontend/.env
 **/__pycache__
 **/.venv
 backend/htmlcov
