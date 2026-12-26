@@ -127,6 +127,16 @@ class Settings(BaseSettings):
             ),
             reject_empty=True,
         )
+        self._check_default_secret(
+            "SHIPPING_WEBHOOK_SECRET",
+            self.SHIPPING_WEBHOOK_SECRET,
+            placeholders=(
+                "changethis",
+                "unopizza-3pl-webhook-secret",
+                "replace-with-strong-webhook-secret",
+            ),
+            reject_empty=True,
+        )
 
         return self
 

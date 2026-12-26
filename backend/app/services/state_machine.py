@@ -4,7 +4,14 @@ from fastapi import HTTPException, status
 from sqlmodel import Session, col, select
 
 from app.models.catalog import FulfillmentType, Product
-from app.models.order import Order, OrderItem, OrderStatus, SubOrder
+from app.models.order import (
+    Order,
+    OrderItem,
+    OrderStatus,
+    PaymentMethod,
+    PaymentStatus,
+    SubOrder,
+)
 from app.models.store import Store
 from app.models.user import User, UserRole, get_datetime_utc
 from app.models.voucher import Voucher
@@ -97,6 +104,40 @@ def restore_cancelled_sub_order_resources(
                 session.add(pv)
 
 
+def maybe_settle_cod_order(
+    session: Session,
+    order: Order,
+    current_sub_order: SubOrder,
+) -> None:
+    """Mark a COD Order as PAID once all sub-orders are terminal and >=1 is COMPLETED.
+
+    Caller must hold FOR UPDATE locks on parent Order and current_sub_order.
+    """
+    if (
+        order.payment_method != PaymentMethod.COD
+        or order.payment_status == PaymentStatus.PAID
+    ):
+        return
+
+    sibling_statuses = list(
+        session.exec(
+            select(SubOrder.status).where(
+                SubOrder.order_id == order.id,
+                col(SubOrder.id) != current_sub_order.id,
+            )
+        ).all()
+    )
+    all_statuses = [OrderStatus(st) for st in sibling_statuses] + [
+        OrderStatus(current_sub_order.status)
+    ]
+    terminal = {OrderStatus.COMPLETED, OrderStatus.CANCELLED}
+    if all(st in terminal for st in all_statuses) and any(
+        st == OrderStatus.COMPLETED for st in all_statuses
+    ):
+        order.payment_status = PaymentStatus.PAID
+        session.add(order)
+
+
 def transition_sub_order_status(
     session: Session,
     sub_order: SubOrder,
@@ -167,6 +208,9 @@ def transition_sub_order_status(
         # Restore inventory and voucher usage on valid cancellation
         if target == OrderStatus.CANCELLED:
             restore_cancelled_sub_order_resources(session, order, sub_order)
+
+        if target in {OrderStatus.COMPLETED, OrderStatus.CANCELLED}:
+            maybe_settle_cod_order(session, order, sub_order)
 
         session.commit()
         session.refresh(sub_order)

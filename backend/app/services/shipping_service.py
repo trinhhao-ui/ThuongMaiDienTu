@@ -13,14 +13,13 @@ from sqlalchemy.exc import IntegrityError
 from sqlmodel import Session, col, select
 
 from app.core.config import settings
-from app.core.logging_utils import redact_shipping_snapshot
+from app.core.logging_utils import redact_pii_payload, redact_shipping_snapshot
 from app.models.catalog import FulfillmentType, Product
 from app.models.order import (
     Order,
     OrderItem,
     OrderStatus,
     PaymentMethod,
-    PaymentStatus,
     SubOrder,
 )
 from app.models.shipping import (
@@ -33,7 +32,10 @@ from app.models.shipping import (
 )
 from app.models.store import Store
 from app.models.user import User, UserRole, get_datetime_utc
-from app.services.state_machine import restore_cancelled_sub_order_resources
+from app.services.state_machine import (
+    maybe_settle_cod_order,
+    restore_cancelled_sub_order_resources,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -51,14 +53,25 @@ GHN_DISTRICT_ID_MAP: dict[str, int] = {
     "quan 10": 1452,
     "quan 11": 1453,
     "quan 12": 1454,
-    "tan binh": 1454,
-    "tan phu": 1455,
-    "binh thanh": 1462,
-    "phu nhuan": 1461,
+    "tan binh": 1455,
+    "tan phu": 1456,
+    "binh thanh": 1463,
+    "phu nhuan": 1462,
     "go vap": 1461,
     "thu duc": 3695,
     "binh tan": 1458,
 }
+
+_CARRIER_STATUS_RANK: dict[CarrierStatus, int] = {
+    CarrierStatus.CREATED: 0,
+    CarrierStatus.ASSIGNING: 1,
+    CarrierStatus.ACCEPTED: 2,
+    CarrierStatus.PICKED_UP: 3,
+    CarrierStatus.DELIVERING: 4,
+    CarrierStatus.DELIVERED: 5,
+    CarrierStatus.CANCELLED: 5,
+}
+_TERMINAL_CARRIER_STATUSES = {CarrierStatus.DELIVERED, CarrierStatus.CANCELLED}
 
 OUTER_DISTRICTS: set[str] = {
     "thu duc",
@@ -709,6 +722,7 @@ def process_carrier_webhook(
         payload.get("tracking_code")
         or payload.get("OrderCode")
         or payload.get("order_code")
+        or payload.get("order_id")
         or payload.get("_id")
         or ""
     ).strip()
@@ -803,50 +817,66 @@ def process_carrier_webhook(
         if not shipment:
             raise HTTPException(status_code=404, detail="Shipment not found")
 
+        # Re-check idempotency under FOR UPDATE locks to handle concurrent duplicate webhooks
+        locked_existing_log = session.exec(
+            select(ShipmentWebhookLog).where(
+                ShipmentWebhookLog.idempotency_key == idempotency_key
+            )
+        ).first()
+        if locked_existing_log:
+            return WebhookAckResponse(
+                status="ok",
+                idempotent=True,
+                tracking_code=tracking_code,
+                carrier_status=CarrierStatus(shipment.carrier_status),
+                sub_order_status=str(sub_order.status),
+            )
+
         now = get_datetime_utc()
-        shipment.carrier_status = mapped_status
-        if payload.get("driver_name"):
-            shipment.driver_name = str(payload["driver_name"])[:120]
-        if payload.get("driver_phone"):
-            shipment.driver_phone = str(payload["driver_phone"])[:30]
-        shipment.updated_at = now
-        session.add(shipment)
+        current_carrier_status = CarrierStatus(shipment.carrier_status)
+        can_advance = (
+            current_carrier_status not in _TERMINAL_CARRIER_STATUSES
+            and _CARRIER_STATUS_RANK[mapped_status]
+            >= _CARRIER_STATUS_RANK[current_carrier_status]
+        )
 
-        # Sync SubOrder state machine
-        if (
-            mapped_status == CarrierStatus.DELIVERED
-            and sub_order.status == OrderStatus.DELIVERING
-        ):
-            sub_order.status = OrderStatus.COMPLETED
-            sub_order.updated_at = now
-            session.add(sub_order)
+        if can_advance:
+            shipment.carrier_status = mapped_status
+            if payload.get("driver_name"):
+                shipment.driver_name = str(payload["driver_name"])[:120]
+            if payload.get("driver_phone"):
+                shipment.driver_phone = str(payload["driver_phone"])[:30]
+            shipment.updated_at = now
+            session.add(shipment)
 
-            if order.payment_method == PaymentMethod.COD:
-                sibling_statuses = session.exec(
-                    select(SubOrder.status).where(
-                        SubOrder.order_id == order.id,
-                        col(SubOrder.id) != sub_order.id,
-                    )
-                ).all()
-                if all(st == OrderStatus.COMPLETED for st in sibling_statuses):
-                    order.payment_status = PaymentStatus.PAID
-                    session.add(order)
+            # Sync SubOrder state machine
+            if (
+                mapped_status == CarrierStatus.DELIVERED
+                and sub_order.status == OrderStatus.DELIVERING
+            ):
+                sub_order.status = OrderStatus.COMPLETED
+                sub_order.updated_at = now
+                session.add(sub_order)
+                maybe_settle_cod_order(session, order, sub_order)
 
-        elif mapped_status == CarrierStatus.CANCELLED and sub_order.status in {
-            OrderStatus.PENDING,
-            OrderStatus.PREPARING,
-            OrderStatus.PACKING,
-            OrderStatus.DELIVERING,
-        }:
-            sub_order.status = OrderStatus.CANCELLED
-            reason = str(
-                payload.get("cancel_reason")
-                or f"Đối tác vận chuyển {carrier.value} hủy đơn"
-            ).strip()
-            sub_order.cancel_reason = reason[:500]
-            sub_order.updated_at = now
-            session.add(sub_order)
-            restore_cancelled_sub_order_resources(session, order, sub_order)
+            elif mapped_status == CarrierStatus.CANCELLED and sub_order.status in {
+                OrderStatus.PENDING,
+                OrderStatus.PREPARING,
+                OrderStatus.PACKING,
+                OrderStatus.DELIVERING,
+            }:
+                sub_order.status = OrderStatus.CANCELLED
+                reason = str(
+                    payload.get("cancel_reason")
+                    or payload.get("Reason")
+                    or payload.get("reason")
+                    or f"Đối tác vận chuyển {carrier.value} hủy đơn"
+                ).strip()
+                sub_order.cancel_reason = reason[:500]
+                sub_order.updated_at = now
+                session.add(sub_order)
+                restore_cancelled_sub_order_resources(session, order, sub_order)
+                maybe_settle_cod_order(session, order, sub_order)
 
         log_entry = ShipmentWebhookLog(
             shipment_id=shipment.id,
@@ -854,7 +884,7 @@ def process_carrier_webhook(
             idempotency_key=idempotency_key,
             tracking_code=tracking_code,
             event_status=mapped_status.value,
-            payload=payload,
+            payload=redact_pii_payload(payload),
             processed_at=now,
         )
         session.add(log_entry)
@@ -864,17 +894,27 @@ def process_carrier_webhook(
             status="ok",
             idempotent=False,
             tracking_code=tracking_code,
-            carrier_status=mapped_status,
+            carrier_status=CarrierStatus(shipment.carrier_status),
             sub_order_status=str(sub_order.status),
         )
     except IntegrityError:
         session.rollback()
+        existing_shipment = session.exec(
+            select(Shipment).where(Shipment.tracking_code == tracking_code)
+        ).first()
+        sub_status = "SYNCED"
+        cur_status = mapped_status
+        if existing_shipment:
+            cur_status = CarrierStatus(existing_shipment.carrier_status)
+            so = session.get(SubOrder, existing_shipment.sub_order_id)
+            if so:
+                sub_status = str(so.status)
         return WebhookAckResponse(
             status="ok",
             idempotent=True,
             tracking_code=tracking_code,
-            carrier_status=mapped_status,
-            sub_order_status="SYNCED",
+            carrier_status=cur_status,
+            sub_order_status=sub_status,
         )
     except Exception:
         session.rollback()

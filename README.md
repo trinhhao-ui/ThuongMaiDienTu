@@ -50,7 +50,7 @@ Copy `.env.example` to `.env` and fill in your local secrets (never commit `.env
 cp .env.example .env
 ```
 
-> **Security Note:** In non-development environments (`FASTAPI_ENV` unset), `SECRET_KEY`, `DATABASE_URL` password, `FIRST_SUPERUSER_PASSWORD`, and `VNPAY_HASH_SECRET` must not use default placeholder values (`changethis`, `UNOPIZZA_SANDBOX_SECRET_KEY_123456`, `your-sandbox-hash-secret`) or startup will raise `ValueError`.
+> **Security Note:** In non-development environments (`FASTAPI_ENV` unset), `SECRET_KEY`, `DATABASE_URL` password, `FIRST_SUPERUSER_PASSWORD`, `VNPAY_HASH_SECRET`, and `SHIPPING_WEBHOOK_SECRET` must not use default placeholder values (`changethis`, `UNOPIZZA_SANDBOX_SECRET_KEY_123456`, `your-sandbox-hash-secret`, `unopizza-3pl-webhook-secret`, `replace-with-strong-webhook-secret`) or startup will raise `ValueError`.
 
 ### 2. Start PostgreSQL (`pgvector/pgvector:pg16`)
 
