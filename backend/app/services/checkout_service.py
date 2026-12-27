@@ -9,6 +9,7 @@ from app.core.config import settings
 from app.core.logging_utils import redact_shipping_snapshot
 from app.models.cart import Cart, CartItem, CartType
 from app.models.catalog import FulfillmentType, Product
+from app.models.enterprise import Notification
 from app.models.order import (
     CheckoutIdempotency,
     CheckoutRequest,
@@ -16,9 +17,11 @@ from app.models.order import (
     OrderItem,
     OrderItemModifier,
     OrderStatus,
+    OrderStatusHistory,
     PaymentMethod,
     PaymentStatus,
     SubOrder,
+    TrackerStage,
 )
 from app.models.store import Store, StoreStatus
 from app.models.user import User
@@ -234,6 +237,7 @@ def execute_checkout(
                 fulfillment_type=req.fulfillment_type,
                 to_district=shipping_snapshot["district"],
                 to_city=shipping_snapshot.get("city", "TP.HCM"),
+                delivery_mode=req.delivery_mode,
                 store_voucher_code=normalized_store_voucher_codes.get(sid),
                 voucher_by_code=voucher_by_code,
             )
@@ -328,6 +332,9 @@ def execute_checkout(
             payment_method=req.payment_method,
             payment_status=PaymentStatus.UNPAID,
             payment_txn_ref=generate_txn_ref(),
+            delivery_mode=req.delivery_mode.value,
+            scheduled_at=req.scheduled_at,
+            customer_note=req.customer_note.strip() if req.customer_note else None,
             platform_voucher_id=platform_voucher.id if platform_voucher else None,
             grand_total=grand_total,
             shipping_address_snapshot=shipping_snapshot,
@@ -358,6 +365,7 @@ def execute_checkout(
                 order_id=order.id,
                 store_id=calc["store"].id,
                 status=OrderStatus.PENDING,
+                tracker_stage=TrackerStage.PENDING.value,
                 store_voucher_id=(
                     calc["store_voucher"].id if calc["store_voucher"] else None
                 ),
@@ -376,6 +384,16 @@ def execute_checkout(
             session.add(sub_order)
             session.flush()
 
+            session.add(
+                OrderStatusHistory(
+                    sub_order_id=sub_order.id,
+                    status=OrderStatus.PENDING.value,
+                    tracker_stage=TrackerStage.PENDING.value,
+                    note="Đơn hàng đã được tiếp nhận, đang chờ cửa hàng xác nhận",
+                    changed_by_id=user.id,
+                )
+            )
+
             if calc["store_voucher"] is not None:
                 session.add(
                     VoucherUsage(
@@ -387,6 +405,8 @@ def execute_checkout(
                 )
 
             for ci, primary, second_half, selected_mods, unit_price in calc["lines"]:
+                primary.sold_count = (primary.sold_count or 0) + ci.quantity
+                session.add(primary)
                 oi = OrderItem(
                     sub_order_id=sub_order.id,
                     product_id=primary.id,
@@ -396,6 +416,7 @@ def execute_checkout(
                     unit_price_snapshot=unit_price,
                     quantity=ci.quantity,
                     line_total=unit_price * ci.quantity,
+                    note=ci.note,
                 )
                 session.add(oi)
                 session.flush()
@@ -410,8 +431,17 @@ def execute_checkout(
                         )
                     )
 
-        # 10. Clear checked-out cart items
+        # 10. Clear checked-out cart items & create in-app notification
         session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))
+        session.add(
+            Notification(
+                user_id=user.id,
+                title=f"Đặt hàng thành công · {order.payment_txn_ref}",
+                message=f"Đơn hàng trị giá {order.grand_total:,}đ đã được gửi tới bếp. Theo dõi tiến trình trực tiếp tại Pizza Tracker!",
+                notif_type="ORDER",
+                link_url=f"/track?code={order.payment_txn_ref}",
+            )
+        )
         session.commit()
         session.refresh(order)
 

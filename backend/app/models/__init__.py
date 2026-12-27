@@ -1,5 +1,13 @@
 from sqlmodel import SQLModel
 
+from app.models.booking import (
+    PartyPackagePublic,
+    TableBooking,
+    TableBookingCancelGuest,
+    TableBookingCreate,
+    TableBookingsPublic,
+    TableBookingUpdateAdmin,
+)
 from app.models.cart import (
     Cart,
     CartItem,
@@ -23,15 +31,18 @@ from app.models.catalog import (
     ModifierUpdate,
     Product,
     ProductBase,
+    ProductCategory,
     ProductCreate,
     ProductDetailPublic,
     ProductPublic,
     ProductsPublic,
     ProductUpdate,
+    UserFavorite,
 )
 from app.models.order import (
     CheckoutIdempotency,
     CheckoutRequest,
+    DeliveryMode,
     Order,
     OrderItem,
     OrderItemModifier,
@@ -40,6 +51,8 @@ from app.models.order import (
     OrderPublic,
     OrdersPublic,
     OrderStatus,
+    OrderStatusHistory,
+    OrderStatusHistoryPublic,
     PaymentMethod,
     PaymentStatus,
     RefundRecord,
@@ -53,6 +66,7 @@ from app.models.order import (
     SubOrderPublic,
     SubOrdersPublic,
     SubOrderStatusUpdate,
+    TrackerStage,
 )
 from app.models.payment import (
     MockPaymentRequest,
@@ -90,6 +104,16 @@ from app.models.store import (
     StoreStatus,
     StoreStatusUpdate,
     StoreUpdate,
+)
+from app.models.support_chat import (
+    ChatSenderRole,
+    ConversationMode,
+    ConversationStatus,
+    HeroVideoConfig,
+    HeroVideoConfigPublic,
+    HeroVideoConfigUpdate,
+    SupportConversation,
+    SupportMessage,
 )
 from app.models.user import (
     Message,
@@ -140,6 +164,7 @@ __all__ = [
     "CartType",
     "CheckoutIdempotency",
     "CheckoutRequest",
+    "DeliveryMode",
     "DiscountType",
     "FulfillmentType",
     "Message",
@@ -162,6 +187,8 @@ __all__ = [
     "OrderItemPublic",
     "OrderPublic",
     "OrderStatus",
+    "OrderStatusHistory",
+    "OrderStatusHistoryPublic",
     "OrdersPublic",
     "PaymentConfigPublic",
     "PaymentLog",
@@ -170,6 +197,7 @@ __all__ = [
     "PaymentStatusResponse",
     "Product",
     "ProductBase",
+    "ProductCategory",
     "ProductCreate",
     "ProductDetailPublic",
     "ProductPublic",
@@ -201,6 +229,14 @@ __all__ = [
     "StoreStatusUpdate",
     "StoreUpdate",
     "StoresPublic",
+    "ChatSenderRole",
+    "ConversationMode",
+    "ConversationStatus",
+    "HeroVideoConfig",
+    "HeroVideoConfigPublic",
+    "HeroVideoConfigUpdate",
+    "SupportConversation",
+    "SupportMessage",
     "SubOrder",
     "SubOrderCancelRequest",
     "SubOrderPublic",
@@ -208,6 +244,7 @@ __all__ = [
     "SubOrdersPublic",
     "Token",
     "TokenPayload",
+    "TrackerStage",
     "UpdatePassword",
     "User",
     "UserAddress",
@@ -218,6 +255,7 @@ __all__ = [
     "UserAddressesPublic",
     "UserBase",
     "UserCreate",
+    "UserFavorite",
     "UserPublic",
     "UserRegister",
     "UserRole",

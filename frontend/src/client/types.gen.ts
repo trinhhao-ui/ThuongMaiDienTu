@@ -41,6 +41,14 @@ export type AdminDashboardPublic = {
      */
     total_sub_orders: number;
     /**
+     * Pending Sub Orders
+     */
+    pending_sub_orders?: number;
+    /**
+     * Processing Sub Orders
+     */
+    processing_sub_orders?: number;
+    /**
      * Completed Sub Orders
      */
     completed_sub_orders: number;
@@ -49,6 +57,10 @@ export type AdminDashboardPublic = {
      */
     cancelled_sub_orders: number;
     /**
+     * Total Customers
+     */
+    total_customers?: number;
+    /**
      * Cancellation Rate
      */
     cancellation_rate: number;
@@ -56,6 +68,14 @@ export type AdminDashboardPublic = {
      * Top Stores
      */
     top_stores?: Array<TopStoreMetric>;
+    /**
+     * Top Products
+     */
+    top_products?: Array<TopProductMetric>;
+    /**
+     * Daily Revenue
+     */
+    daily_revenue?: Array<DailyRevenuePoint>;
     /**
      * Cancel Reasons
      */
@@ -132,6 +152,10 @@ export type CartItemAdd = {
      */
     selected_modifier_ids?: Array<string>;
     /**
+     * Note
+     */
+    note?: string | null;
+    /**
      * Replace Cart
      */
     replace_cart?: boolean;
@@ -181,6 +205,10 @@ export type CartItemPublic = {
      * Selected Modifier Names
      */
     selected_modifier_names?: Array<string>;
+    /**
+     * Note
+     */
+    note?: string | null;
     /**
      * Unit Price
      */
@@ -253,6 +281,15 @@ export type CartType = 'INSTANT' | 'STANDARD';
 export type CheckoutRequest = {
     fulfillment_type: FulfillmentType;
     payment_method?: PaymentMethod;
+    delivery_mode?: DeliveryMode;
+    /**
+     * Scheduled At
+     */
+    scheduled_at?: string | null;
+    /**
+     * Customer Note
+     */
+    customer_note?: string | null;
     /**
      * Address Id
      */
@@ -276,9 +313,246 @@ export type CheckoutRequest = {
 };
 
 /**
+ * DailyRevenuePoint
+ */
+export type DailyRevenuePoint = {
+    /**
+     * Date
+     */
+    date: string;
+    /**
+     * Orders
+     */
+    orders: number;
+    /**
+     * Revenue
+     */
+    revenue: number;
+};
+
+/**
+ * DeliveryMode
+ */
+export type DeliveryMode = 'DELIVERY' | 'PICKUP';
+
+/**
  * DiscountType
  */
 export type DiscountType = 'PERCENT' | 'FIXED' | 'FREESHIP';
+
+/**
+ * Driver
+ */
+export type Driver = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * User Id
+     */
+    user_id?: string | null;
+    /**
+     * Store Id
+     */
+    store_id?: string | null;
+    /**
+     * Full Name
+     */
+    full_name: string;
+    /**
+     * Phone
+     */
+    phone: string;
+    /**
+     * Vehicle Plate
+     */
+    vehicle_plate: string;
+    /**
+     * Status
+     */
+    status?: string;
+    /**
+     * Active Sub Order Id
+     */
+    active_sub_order_id?: string | null;
+    /**
+     * Completed Deliveries
+     */
+    completed_deliveries?: number;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * DriverAssignRequest
+ */
+export type DriverAssignRequest = {
+    /**
+     * Sub Order Id
+     */
+    sub_order_id?: string | null;
+    /**
+     * Status
+     */
+    status?: 'AVAILABLE' | 'BUSY' | 'OFFLINE';
+};
+
+/**
+ * DriverCreate
+ */
+export type DriverCreate = {
+    /**
+     * Full Name
+     */
+    full_name: string;
+    /**
+     * Phone
+     */
+    phone: string;
+    /**
+     * Vehicle Plate
+     */
+    vehicle_plate: string;
+};
+
+/**
+ * DriversPublic
+ */
+export type DriversPublic = {
+    /**
+     * Data
+     */
+    data: Array<Driver>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * FlashSaleCreate
+ */
+export type FlashSaleCreate = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Flash Price
+     */
+    flash_price: number;
+    /**
+     * Stock Limit
+     */
+    stock_limit: number;
+    /**
+     * Allow Voucher Stack
+     */
+    allow_voucher_stack?: boolean;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+};
+
+/**
+ * FlashSalePublic
+ */
+export type FlashSalePublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Product Name
+     */
+    product_name: string;
+    /**
+     * Product Image Url
+     */
+    product_image_url?: string | null;
+    /**
+     * Original Price
+     */
+    original_price: number;
+    /**
+     * Flash Price
+     */
+    flash_price: number;
+    /**
+     * Discount Percent
+     */
+    discount_percent: number;
+    /**
+     * Stock Limit
+     */
+    stock_limit: number;
+    /**
+     * Sold Count
+     */
+    sold_count: number;
+    /**
+     * Remaining Qty
+     */
+    remaining_qty: number;
+    /**
+     * Allow Voucher Stack
+     */
+    allow_voucher_stack: boolean;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Server Now
+     */
+    server_now: string;
+    /**
+     * Is Active
+     */
+    is_active: boolean;
+};
+
+/**
+ * FlashSalesPublic
+ */
+export type FlashSalesPublic = {
+    /**
+     * Data
+     */
+    data: Array<FlashSalePublic>;
+    /**
+     * Count
+     */
+    count: number;
+};
 
 /**
  * FulfillmentType
@@ -293,6 +567,374 @@ export type HTTPValidationError = {
      * Detail
      */
     detail?: Array<ValidationError>;
+};
+
+/**
+ * Ingredient
+ */
+export type Ingredient = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Store Id
+     */
+    store_id?: string | null;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Category
+     */
+    category?: string;
+    /**
+     * Unit
+     */
+    unit?: string;
+    /**
+     * Stock Qty
+     */
+    stock_qty?: number;
+    /**
+     * Min Threshold
+     */
+    min_threshold?: number;
+    /**
+     * Cost Per Unit
+     */
+    cost_per_unit?: number;
+    /**
+     * Updated At
+     */
+    updated_at?: string;
+};
+
+/**
+ * IngredientAdjustRequest
+ */
+export type IngredientAdjustRequest = {
+    /**
+     * Action
+     */
+    action: 'IN' | 'OUT' | 'ADJUST';
+    /**
+     * Qty
+     */
+    qty: number;
+    /**
+     * Note
+     */
+    note?: string | null;
+};
+
+/**
+ * IngredientCreate
+ */
+export type IngredientCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Category
+     */
+    category?: string;
+    /**
+     * Unit
+     */
+    unit?: string;
+    /**
+     * Stock Qty
+     */
+    stock_qty?: number;
+    /**
+     * Min Threshold
+     */
+    min_threshold?: number;
+    /**
+     * Cost Per Unit
+     */
+    cost_per_unit?: number;
+};
+
+/**
+ * IngredientsPublic
+ */
+export type IngredientsPublic = {
+    /**
+     * Data
+     */
+    data: Array<Ingredient>;
+    /**
+     * Low Stock Count
+     */
+    low_stock_count: number;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
+ * LoyaltyRedeemRequest
+ */
+export type LoyaltyRedeemRequest = {
+    /**
+     * Points To Redeem
+     */
+    points_to_redeem: number;
+};
+
+/**
+ * LoyaltyRedeemResponse
+ */
+export type LoyaltyRedeemResponse = {
+    /**
+     * Voucher Code
+     */
+    voucher_code: string;
+    /**
+     * Discount Amount
+     */
+    discount_amount: number;
+    /**
+     * Remaining Points
+     */
+    remaining_points: number;
+};
+
+/**
+ * LoyaltySummaryPublic
+ */
+export type LoyaltySummaryPublic = {
+    /**
+     * Points Balance
+     */
+    points_balance: number;
+    /**
+     * Total Completed Spend
+     */
+    total_completed_spend: number;
+    /**
+     * Completed Orders Count
+     */
+    completed_orders_count: number;
+    /**
+     * Tier
+     */
+    tier: string;
+    /**
+     * Tier Label
+     */
+    tier_label: string;
+    /**
+     * Next Tier Spend
+     */
+    next_tier_spend?: number | null;
+    /**
+     * Referral Code
+     */
+    referral_code: string;
+    /**
+     * Transactions
+     */
+    transactions?: Array<LoyaltyTransaction>;
+};
+
+/**
+ * LoyaltyTransaction
+ */
+export type LoyaltyTransaction = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Order Id
+     */
+    order_id?: string | null;
+    /**
+     * Points Delta
+     */
+    points_delta: number;
+    /**
+     * Reason
+     */
+    reason: string;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * MarketingCampaign
+ */
+export type MarketingCampaign = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Subtitle
+     */
+    subtitle?: string | null;
+    /**
+     * Badge Text
+     */
+    badge_text?: string | null;
+    /**
+     * Banner Image Url
+     */
+    banner_image_url: string;
+    /**
+     * Link Url
+     */
+    link_url?: string;
+    /**
+     * Placement
+     */
+    placement?: string;
+    /**
+     * Product Id
+     */
+    product_id?: string | null;
+    /**
+     * Budget Vnd
+     */
+    budget_vnd?: number;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * MarketingCampaignCreate
+ */
+export type MarketingCampaignCreate = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Subtitle
+     */
+    subtitle?: string | null;
+    /**
+     * Badge Text
+     */
+    badge_text?: string | null;
+    /**
+     * Banner Image Url
+     */
+    banner_image_url: string;
+    /**
+     * Link Url
+     */
+    link_url?: string;
+    /**
+     * Placement
+     */
+    placement?: string;
+    /**
+     * Product Id
+     */
+    product_id?: string | null;
+    /**
+     * Budget Vnd
+     */
+    budget_vnd?: number;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Starts At
+     */
+    starts_at: string;
+    /**
+     * Ends At
+     */
+    ends_at: string;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+};
+
+/**
+ * MarketingCampaignUpdate
+ */
+export type MarketingCampaignUpdate = {
+    /**
+     * Title
+     */
+    title?: string | null;
+    /**
+     * Subtitle
+     */
+    subtitle?: string | null;
+    /**
+     * Banner Image Url
+     */
+    banner_image_url?: string | null;
+    /**
+     * Link Url
+     */
+    link_url?: string | null;
+    /**
+     * Is Active
+     */
+    is_active?: boolean | null;
+};
+
+/**
+ * MarketingCampaignsPublic
+ */
+export type MarketingCampaignsPublic = {
+    /**
+     * Data
+     */
+    data: Array<MarketingCampaign>;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -540,6 +1182,62 @@ export type NewPassword = {
 };
 
 /**
+ * Notification
+ */
+export type Notification = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Notif Type
+     */
+    notif_type?: string;
+    /**
+     * Link Url
+     */
+    link_url?: string | null;
+    /**
+     * Is Read
+     */
+    is_read?: boolean;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * NotificationsPublic
+ */
+export type NotificationsPublic = {
+    /**
+     * Data
+     */
+    data: Array<Notification>;
+    /**
+     * Unread Count
+     */
+    unread_count: number;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * OrderItemModifierPublic
  */
 export type OrderItemModifierPublic = {
@@ -594,6 +1292,10 @@ export type OrderItemPublic = {
      */
     line_total: number;
     /**
+     * Note
+     */
+    note?: string | null;
+    /**
      * Modifiers
      */
     modifiers?: Array<OrderItemModifierPublic>;
@@ -618,6 +1320,18 @@ export type OrderPublic = {
      * Payment Txn Ref
      */
     payment_txn_ref: string;
+    /**
+     * Delivery Mode
+     */
+    delivery_mode?: string;
+    /**
+     * Scheduled At
+     */
+    scheduled_at?: string | null;
+    /**
+     * Customer Note
+     */
+    customer_note?: string | null;
     /**
      * Grand Total
      */
@@ -646,6 +1360,36 @@ export type OrderPublic = {
  * OrderStatus
  */
 export type OrderStatus = 'PENDING' | 'PREPARING' | 'PACKING' | 'DISPATCHING' | 'DELIVERING' | 'COMPLETED' | 'CANCELLED';
+
+/**
+ * OrderStatusHistoryPublic
+ */
+export type OrderStatusHistoryPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Sub Order Id
+     */
+    sub_order_id: string;
+    /**
+     * Status
+     */
+    status: string;
+    /**
+     * Tracker Stage
+     */
+    tracker_stage: string;
+    /**
+     * Note
+     */
+    note?: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+};
 
 /**
  * OrdersPublic
@@ -785,11 +1529,19 @@ export type ProductCreate = {
      * Image Url
      */
     image_url?: string | null;
+    /**
+     * Category
+     */
+    category?: string;
     fulfillment_type?: FulfillmentType;
     /**
      * Base Price
      */
     base_price: number;
+    /**
+     * Compare At Price
+     */
+    compare_at_price?: number | null;
     /**
      * Stock Quantity
      */
@@ -802,6 +1554,34 @@ export type ProductCreate = {
      * Is Half Eligible
      */
     is_half_eligible?: boolean;
+    /**
+     * Is Featured
+     */
+    is_featured?: boolean;
+    /**
+     * Is New
+     */
+    is_new?: boolean;
+    /**
+     * Is Combo
+     */
+    is_combo?: boolean;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Image Verified
+     */
+    image_verified?: boolean;
+    /**
+     * Spicy Level
+     */
+    spicy_level?: number;
+    /**
+     * Allergens
+     */
+    allergens?: string | null;
     /**
      * Is Active
      */
@@ -821,6 +1601,14 @@ export type ProductDetailPublic = {
      */
     store_id: string;
     /**
+     * Store Name
+     */
+    store_name?: string | null;
+    /**
+     * Store District
+     */
+    store_district?: string | null;
+    /**
      * Name
      */
     name: string;
@@ -832,11 +1620,19 @@ export type ProductDetailPublic = {
      * Image Url
      */
     image_url?: string | null;
+    /**
+     * Category
+     */
+    category?: string;
     fulfillment_type: FulfillmentType;
     /**
      * Base Price
      */
     base_price: number;
+    /**
+     * Compare At Price
+     */
+    compare_at_price?: number | null;
     /**
      * Stock Quantity
      */
@@ -849,6 +1645,38 @@ export type ProductDetailPublic = {
      * Is Half Eligible
      */
     is_half_eligible: boolean;
+    /**
+     * Is Featured
+     */
+    is_featured?: boolean;
+    /**
+     * Is New
+     */
+    is_new?: boolean;
+    /**
+     * Is Combo
+     */
+    is_combo?: boolean;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Image Verified
+     */
+    image_verified?: boolean;
+    /**
+     * Spicy Level
+     */
+    spicy_level?: number;
+    /**
+     * Allergens
+     */
+    allergens?: string | null;
+    /**
+     * Sold Count
+     */
+    sold_count?: number;
     /**
      * Is Active
      */
@@ -864,6 +1692,88 @@ export type ProductDetailPublic = {
 };
 
 /**
+ * ProductMedia
+ */
+export type ProductMedia = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Media Type
+     */
+    media_type?: string;
+    /**
+     * Source
+     */
+    source?: string;
+    /**
+     * License Info
+     */
+    license_info?: string;
+    /**
+     * Is Approved
+     */
+    is_approved?: boolean;
+    /**
+     * Created At
+     */
+    created_at?: string;
+};
+
+/**
+ * ProductMediaCreate
+ */
+export type ProductMediaCreate = {
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Media Type
+     */
+    media_type?: string;
+    /**
+     * Source
+     */
+    source?: string;
+    /**
+     * License Info
+     */
+    license_info?: string;
+    /**
+     * Is Approved
+     */
+    is_approved?: boolean;
+};
+
+/**
+ * ProductMediaPublic
+ */
+export type ProductMediaPublic = {
+    /**
+     * Data
+     */
+    data: Array<ProductMedia>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * ProductPublic
  */
 export type ProductPublic = {
@@ -876,6 +1786,14 @@ export type ProductPublic = {
      */
     store_id: string;
     /**
+     * Store Name
+     */
+    store_name?: string | null;
+    /**
+     * Store District
+     */
+    store_district?: string | null;
+    /**
      * Name
      */
     name: string;
@@ -887,11 +1805,19 @@ export type ProductPublic = {
      * Image Url
      */
     image_url?: string | null;
+    /**
+     * Category
+     */
+    category?: string;
     fulfillment_type: FulfillmentType;
     /**
      * Base Price
      */
     base_price: number;
+    /**
+     * Compare At Price
+     */
+    compare_at_price?: number | null;
     /**
      * Stock Quantity
      */
@@ -904,6 +1830,38 @@ export type ProductPublic = {
      * Is Half Eligible
      */
     is_half_eligible: boolean;
+    /**
+     * Is Featured
+     */
+    is_featured?: boolean;
+    /**
+     * Is New
+     */
+    is_new?: boolean;
+    /**
+     * Is Combo
+     */
+    is_combo?: boolean;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Image Verified
+     */
+    image_verified?: boolean;
+    /**
+     * Spicy Level
+     */
+    spicy_level?: number;
+    /**
+     * Allergens
+     */
+    allergens?: string | null;
+    /**
+     * Sold Count
+     */
+    sold_count?: number;
     /**
      * Is Active
      */
@@ -931,9 +1889,17 @@ export type ProductUpdate = {
      */
     image_url?: string | null;
     /**
+     * Category
+     */
+    category?: string | null;
+    /**
      * Base Price
      */
     base_price?: number | null;
+    /**
+     * Compare At Price
+     */
+    compare_at_price?: number | null;
     /**
      * Stock Quantity
      */
@@ -947,9 +1913,135 @@ export type ProductUpdate = {
      */
     is_half_eligible?: boolean | null;
     /**
+     * Is Featured
+     */
+    is_featured?: boolean | null;
+    /**
+     * Is New
+     */
+    is_new?: boolean | null;
+    /**
+     * Is Combo
+     */
+    is_combo?: boolean | null;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean | null;
+    /**
+     * Image Verified
+     */
+    image_verified?: boolean | null;
+    /**
+     * Spicy Level
+     */
+    spicy_level?: number | null;
+    /**
+     * Allergens
+     */
+    allergens?: string | null;
+    /**
      * Is Active
      */
     is_active?: boolean | null;
+};
+
+/**
+ * ProductVideoCreate
+ */
+export type ProductVideoCreate = {
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Caption
+     */
+    caption?: string | null;
+    /**
+     * Video Url
+     */
+    video_url: string;
+    /**
+     * Thumbnail Url
+     */
+    thumbnail_url: string;
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Category
+     */
+    category?: string;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+};
+
+/**
+ * ProductVideoPublic
+ */
+export type ProductVideoPublic = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Caption
+     */
+    caption?: string | null;
+    /**
+     * Video Url
+     */
+    video_url: string;
+    /**
+     * Thumbnail Url
+     */
+    thumbnail_url: string;
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Product Name
+     */
+    product_name: string;
+    /**
+     * Product Price
+     */
+    product_price: number;
+    /**
+     * Category
+     */
+    category: string;
+    /**
+     * View Count
+     */
+    view_count: number;
+    /**
+     * Is Active
+     */
+    is_active: boolean;
+};
+
+/**
+ * ProductVideosPublic
+ */
+export type ProductVideosPublic = {
+    /**
+     * Data
+     */
+    data: Array<ProductVideoPublic>;
+    /**
+     * Count
+     */
+    count: number;
 };
 
 /**
@@ -1147,6 +2239,14 @@ export type SemanticProductHit = {
      */
     store_id: string;
     /**
+     * Store Name
+     */
+    store_name: string;
+    /**
+     * Store District
+     */
+    store_district: string;
+    /**
      * Name
      */
     name: string;
@@ -1158,11 +2258,19 @@ export type SemanticProductHit = {
      * Image Url
      */
     image_url?: string | null;
+    /**
+     * Category
+     */
+    category?: string;
     fulfillment_type: FulfillmentType;
     /**
      * Base Price
      */
     base_price: number;
+    /**
+     * Compare At Price
+     */
+    compare_at_price?: number | null;
     /**
      * Stock Quantity
      */
@@ -1176,6 +2284,38 @@ export type SemanticProductHit = {
      */
     is_half_eligible: boolean;
     /**
+     * Is Featured
+     */
+    is_featured?: boolean;
+    /**
+     * Is New
+     */
+    is_new?: boolean;
+    /**
+     * Is Combo
+     */
+    is_combo?: boolean;
+    /**
+     * Is Sponsored
+     */
+    is_sponsored?: boolean;
+    /**
+     * Image Verified
+     */
+    image_verified?: boolean;
+    /**
+     * Spicy Level
+     */
+    spicy_level?: number;
+    /**
+     * Allergens
+     */
+    allergens?: string | null;
+    /**
+     * Sold Count
+     */
+    sold_count?: number;
+    /**
      * Is Active
      */
     is_active: boolean;
@@ -1183,14 +2323,6 @@ export type SemanticProductHit = {
      * Created At
      */
     created_at: string;
-    /**
-     * Store Name
-     */
-    store_name: string;
-    /**
-     * Store District
-     */
-    store_district: string;
     /**
      * Similarity Score
      */
@@ -1586,6 +2718,10 @@ export type SubOrderPublic = {
     has_reviewed?: boolean;
     status: OrderStatus;
     /**
+     * Tracker Stage
+     */
+    tracker_stage?: string;
+    /**
      * Subtotal
      */
     subtotal: number;
@@ -1646,13 +2782,22 @@ export type SubOrderPublic = {
      */
     items?: Array<OrderItemPublic>;
     shipment?: ShipmentPublic | null;
+    /**
+     * Status History
+     */
+    status_history?: Array<OrderStatusHistoryPublic>;
 };
 
 /**
  * SubOrderStatusUpdate
  */
 export type SubOrderStatusUpdate = {
-    status: OrderStatus;
+    status?: OrderStatus | null;
+    tracker_stage?: TrackerStage | null;
+    /**
+     * Note
+     */
+    note?: string | null;
     /**
      * Cancel Reason
      */
@@ -1674,6 +2819,110 @@ export type SubOrdersPublic = {
 };
 
 /**
+ * SupportTicket
+ */
+export type SupportTicket = {
+    /**
+     * Id
+     */
+    id?: string;
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Order Id
+     */
+    order_id?: string | null;
+    /**
+     * Order Code
+     */
+    order_code?: string | null;
+    /**
+     * Issue Type
+     */
+    issue_type: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Evidence Url
+     */
+    evidence_url?: string | null;
+    /**
+     * Status
+     */
+    status?: string;
+    /**
+     * Resolution Note
+     */
+    resolution_note?: string | null;
+    /**
+     * Resolved By Id
+     */
+    resolved_by_id?: string | null;
+    /**
+     * Created At
+     */
+    created_at?: string;
+    /**
+     * Updated At
+     */
+    updated_at?: string;
+};
+
+/**
+ * SupportTicketCreate
+ */
+export type SupportTicketCreate = {
+    /**
+     * Order Code
+     */
+    order_code?: string | null;
+    /**
+     * Issue Type
+     */
+    issue_type: string;
+    /**
+     * Description
+     */
+    description: string;
+    /**
+     * Evidence Url
+     */
+    evidence_url?: string | null;
+};
+
+/**
+ * SupportTicketResolve
+ */
+export type SupportTicketResolve = {
+    /**
+     * Status
+     */
+    status: 'OPEN' | 'IN_PROGRESS' | 'RESOLVED' | 'REJECTED';
+    /**
+     * Resolution Note
+     */
+    resolution_note?: string | null;
+};
+
+/**
+ * SupportTicketsPublic
+ */
+export type SupportTicketsPublic = {
+    /**
+     * Data
+     */
+    data: Array<SupportTicket>;
+    /**
+     * Count
+     */
+    count: number;
+};
+
+/**
  * Token
  */
 export type Token = {
@@ -1685,6 +2934,28 @@ export type Token = {
      * Token Type
      */
     token_type?: string;
+};
+
+/**
+ * TopProductMetric
+ */
+export type TopProductMetric = {
+    /**
+     * Product Id
+     */
+    product_id: string;
+    /**
+     * Product Name
+     */
+    product_name: string;
+    /**
+     * Quantity Sold
+     */
+    quantity_sold: number;
+    /**
+     * Revenue
+     */
+    revenue: number;
 };
 
 /**
@@ -1716,6 +2987,11 @@ export type TopStoreMetric = {
      */
     merchant_payout: number;
 };
+
+/**
+ * TrackerStage
+ */
+export type TrackerStage = 'PENDING' | 'CONFIRMED' | 'PREPPING' | 'MAKING' | 'BAKING' | 'READY' | 'DELIVERING' | 'COMPLETED' | 'CANCELLED';
 
 /**
  * UpdatePassword
@@ -1920,6 +3196,14 @@ export type UserPublic = {
     phone?: string | null;
     role: UserRole;
     /**
+     * Loyalty Points
+     */
+    loyalty_points?: number;
+    /**
+     * Referral Code
+     */
+    referral_code?: string | null;
+    /**
      * Created At
      */
     created_at?: string | null;
@@ -1951,7 +3235,7 @@ export type UserRegister = {
 /**
  * UserRole
  */
-export type UserRole = 'CUSTOMER' | 'MERCHANT' | 'ADMIN';
+export type UserRole = 'CUSTOMER' | 'MERCHANT' | 'STAFF' | 'MARKETING' | 'STORE_MANAGER' | 'KITCHEN_STAFF' | 'DELIVERY_STAFF' | 'ADMIN';
 
 /**
  * UserUpdate
@@ -2106,6 +3390,10 @@ export type VoucherCreate = {
      */
     valid_to: string;
     /**
+     * First Order Only
+     */
+    first_order_only?: boolean;
+    /**
      * Is Active
      */
     is_active?: boolean;
@@ -2199,6 +3487,10 @@ export type VoucherPublic = {
      * Valid To
      */
     valid_to: string;
+    /**
+     * First Order Only
+     */
+    first_order_only?: boolean;
     /**
      * Is Active
      */
@@ -3033,6 +4325,200 @@ export type storesAdminUpdateStoreStatusResponses = {
 
 export type storesAdminUpdateStoreStatusResponse = storesAdminUpdateStoreStatusResponses[keyof storesAdminUpdateStoreStatusResponses];
 
+export type catalogListPublicProductsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         *
+         * Search by product name or description
+         */
+        q?: string | null;
+        /**
+         * Category
+         */
+        category?: string | null;
+        /**
+         * Fulfillment Type
+         */
+        fulfillment_type?: FulfillmentType | null;
+        /**
+         * Min Price
+         */
+        min_price?: number | null;
+        /**
+         * Max Price
+         */
+        max_price?: number | null;
+        /**
+         * Is Featured
+         */
+        is_featured?: boolean | null;
+        /**
+         * Is New
+         */
+        is_new?: boolean | null;
+        /**
+         * Is Combo
+         */
+        is_combo?: boolean | null;
+        /**
+         * Sort
+         */
+        sort?: string;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/products';
+};
+
+export type catalogListPublicProductsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogListPublicProductsError = catalogListPublicProductsErrors[keyof catalogListPublicProductsErrors];
+
+export type catalogListPublicProductsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductsPublic;
+};
+
+export type catalogListPublicProductsResponse = catalogListPublicProductsResponses[keyof catalogListPublicProductsResponses];
+
+export type catalogListMyFavoritesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/favorites';
+};
+
+export type catalogListMyFavoritesResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductsPublic;
+};
+
+export type catalogListMyFavoritesResponse = catalogListMyFavoritesResponses[keyof catalogListMyFavoritesResponses];
+
+export type catalogToggleFavoriteData = {
+    body?: never;
+    path: {
+        /**
+         * Product Id
+         */
+        product_id: string;
+    };
+    query?: never;
+    url: '/api/v1/favorites/{product_id}';
+};
+
+export type catalogToggleFavoriteErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogToggleFavoriteError = catalogToggleFavoriteErrors[keyof catalogToggleFavoriteErrors];
+
+export type catalogToggleFavoriteResponses = {
+    /**
+     * Response Catalog-Toggle Favorite
+     *
+     * Successful Response
+     */
+    200: {
+        [key: string]: boolean;
+    };
+};
+
+export type catalogToggleFavoriteResponse = catalogToggleFavoriteResponses[keyof catalogToggleFavoriteResponses];
+
+export type catalogAdminListProductsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Q
+         */
+        q?: string | null;
+        /**
+         * Category
+         */
+        category?: string | null;
+        /**
+         * Skip
+         */
+        skip?: number;
+        /**
+         * Limit
+         */
+        limit?: number;
+    };
+    url: '/api/v1/admin/products';
+};
+
+export type catalogAdminListProductsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogAdminListProductsError = catalogAdminListProductsErrors[keyof catalogAdminListProductsErrors];
+
+export type catalogAdminListProductsResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductsPublic;
+};
+
+export type catalogAdminListProductsResponse = catalogAdminListProductsResponses[keyof catalogAdminListProductsResponses];
+
+export type catalogAdminUpdateProductData = {
+    body: ProductUpdate;
+    path: {
+        /**
+         * Product Id
+         */
+        product_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/products/{product_id}';
+};
+
+export type catalogAdminUpdateProductErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type catalogAdminUpdateProductError = catalogAdminUpdateProductErrors[keyof catalogAdminUpdateProductErrors];
+
+export type catalogAdminUpdateProductResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductPublic;
+};
+
+export type catalogAdminUpdateProductResponse = catalogAdminUpdateProductResponses[keyof catalogAdminUpdateProductResponses];
+
 export type catalogListStoreProductsData = {
     body?: never;
     path: {
@@ -3802,6 +5288,36 @@ export type ordersListMyOrdersResponses = {
 
 export type ordersListMyOrdersResponse = ordersListMyOrdersResponses[keyof ordersListMyOrdersResponses];
 
+export type ordersTrackOrderByCodeData = {
+    body?: never;
+    path: {
+        /**
+         * Order Code
+         */
+        order_code: string;
+    };
+    query?: never;
+    url: '/api/v1/orders/track/{order_code}';
+};
+
+export type ordersTrackOrderByCodeErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type ordersTrackOrderByCodeError = ordersTrackOrderByCodeErrors[keyof ordersTrackOrderByCodeErrors];
+
+export type ordersTrackOrderByCodeResponses = {
+    /**
+     * Successful Response
+     */
+    200: OrderPublic;
+};
+
+export type ordersTrackOrderByCodeResponse = ordersTrackOrderByCodeResponses[keyof ordersTrackOrderByCodeResponses];
+
 export type ordersGetMyOrderData = {
     body?: never;
     path: {
@@ -3968,6 +5484,16 @@ export type ordersAdminListOrdersData = {
     path?: never;
     query?: {
         /**
+         * Q
+         *
+         * Search by order code
+         */
+        q?: string | null;
+        /**
+         * Status
+         */
+        status?: OrderStatus | null;
+        /**
          * Skip
          */
         skip?: number;
@@ -3996,6 +5522,36 @@ export type ordersAdminListOrdersResponses = {
 };
 
 export type ordersAdminListOrdersResponse = ordersAdminListOrdersResponses[keyof ordersAdminListOrdersResponses];
+
+export type ordersStaffUpdateSubOrderStatusData = {
+    body: SubOrderStatusUpdate;
+    path: {
+        /**
+         * Sub Order Id
+         */
+        sub_order_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/sub-orders/{sub_order_id}/status';
+};
+
+export type ordersStaffUpdateSubOrderStatusErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type ordersStaffUpdateSubOrderStatusError = ordersStaffUpdateSubOrderStatusErrors[keyof ordersStaffUpdateSubOrderStatusErrors];
+
+export type ordersStaffUpdateSubOrderStatusResponses = {
+    /**
+     * Successful Response
+     */
+    200: SubOrderPublic;
+};
+
+export type ordersStaffUpdateSubOrderStatusResponse = ordersStaffUpdateSubOrderStatusResponses[keyof ordersStaffUpdateSubOrderStatusResponses];
 
 export type ordersAdminExpireUnpaidOrdersData = {
     body?: never;
@@ -4574,6 +6130,590 @@ export type aiSearchProductCrossSellResponses = {
 };
 
 export type aiSearchProductCrossSellResponse = aiSearchProductCrossSellResponses[keyof aiSearchProductCrossSellResponses];
+
+export type marketingListActiveCampaignsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Placement
+         */
+        placement?: string | null;
+    };
+    url: '/api/v1/marketing/campaigns';
+};
+
+export type marketingListActiveCampaignsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingListActiveCampaignsError = marketingListActiveCampaignsErrors[keyof marketingListActiveCampaignsErrors];
+
+export type marketingListActiveCampaignsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MarketingCampaignsPublic;
+};
+
+export type marketingListActiveCampaignsResponse = marketingListActiveCampaignsResponses[keyof marketingListActiveCampaignsResponses];
+
+export type marketingAdminListCampaignsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/campaigns';
+};
+
+export type marketingAdminListCampaignsResponses = {
+    /**
+     * Successful Response
+     */
+    200: MarketingCampaignsPublic;
+};
+
+export type marketingAdminListCampaignsResponse = marketingAdminListCampaignsResponses[keyof marketingAdminListCampaignsResponses];
+
+export type marketingAdminCreateCampaignData = {
+    body: MarketingCampaignCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/campaigns';
+};
+
+export type marketingAdminCreateCampaignErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminCreateCampaignError = marketingAdminCreateCampaignErrors[keyof marketingAdminCreateCampaignErrors];
+
+export type marketingAdminCreateCampaignResponses = {
+    /**
+     * Successful Response
+     */
+    201: MarketingCampaign;
+};
+
+export type marketingAdminCreateCampaignResponse = marketingAdminCreateCampaignResponses[keyof marketingAdminCreateCampaignResponses];
+
+export type marketingAdminUpdateCampaignData = {
+    body: MarketingCampaignUpdate;
+    path: {
+        /**
+         * Campaign Id
+         */
+        campaign_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/campaigns/{campaign_id}';
+};
+
+export type marketingAdminUpdateCampaignErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminUpdateCampaignError = marketingAdminUpdateCampaignErrors[keyof marketingAdminUpdateCampaignErrors];
+
+export type marketingAdminUpdateCampaignResponses = {
+    /**
+     * Successful Response
+     */
+    200: MarketingCampaign;
+};
+
+export type marketingAdminUpdateCampaignResponse = marketingAdminUpdateCampaignResponses[keyof marketingAdminUpdateCampaignResponses];
+
+export type marketingListActiveFlashSalesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/marketing/flash-sales';
+};
+
+export type marketingListActiveFlashSalesResponses = {
+    /**
+     * Successful Response
+     */
+    200: FlashSalesPublic;
+};
+
+export type marketingListActiveFlashSalesResponse = marketingListActiveFlashSalesResponses[keyof marketingListActiveFlashSalesResponses];
+
+export type marketingAdminCreateFlashSaleData = {
+    body: FlashSaleCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/flash-sales';
+};
+
+export type marketingAdminCreateFlashSaleErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminCreateFlashSaleError = marketingAdminCreateFlashSaleErrors[keyof marketingAdminCreateFlashSaleErrors];
+
+export type marketingAdminCreateFlashSaleResponses = {
+    /**
+     * Successful Response
+     */
+    201: FlashSalePublic;
+};
+
+export type marketingAdminCreateFlashSaleResponse = marketingAdminCreateFlashSaleResponses[keyof marketingAdminCreateFlashSaleResponses];
+
+export type marketingAdminToggleFlashSaleData = {
+    body?: never;
+    path: {
+        /**
+         * Flash Sale Id
+         */
+        flash_sale_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/flash-sales/{flash_sale_id}/toggle';
+};
+
+export type marketingAdminToggleFlashSaleErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminToggleFlashSaleError = marketingAdminToggleFlashSaleErrors[keyof marketingAdminToggleFlashSaleErrors];
+
+export type marketingAdminToggleFlashSaleResponses = {
+    /**
+     * Successful Response
+     */
+    200: FlashSalePublic;
+};
+
+export type marketingAdminToggleFlashSaleResponse = marketingAdminToggleFlashSaleResponses[keyof marketingAdminToggleFlashSaleResponses];
+
+export type marketingListProductVideosData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/marketing/videos';
+};
+
+export type marketingListProductVideosResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductVideosPublic;
+};
+
+export type marketingListProductVideosResponse = marketingListProductVideosResponses[keyof marketingListProductVideosResponses];
+
+export type marketingAdminCreateVideoData = {
+    body: ProductVideoCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/videos';
+};
+
+export type marketingAdminCreateVideoErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminCreateVideoError = marketingAdminCreateVideoErrors[keyof marketingAdminCreateVideoErrors];
+
+export type marketingAdminCreateVideoResponses = {
+    /**
+     * Successful Response
+     */
+    201: ProductVideoPublic;
+};
+
+export type marketingAdminCreateVideoResponse = marketingAdminCreateVideoResponses[keyof marketingAdminCreateVideoResponses];
+
+export type marketingAdminListMediaData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Product Id
+         */
+        product_id?: string | null;
+    };
+    url: '/api/v1/admin/media';
+};
+
+export type marketingAdminListMediaErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminListMediaError = marketingAdminListMediaErrors[keyof marketingAdminListMediaErrors];
+
+export type marketingAdminListMediaResponses = {
+    /**
+     * Successful Response
+     */
+    200: ProductMediaPublic;
+};
+
+export type marketingAdminListMediaResponse = marketingAdminListMediaResponses[keyof marketingAdminListMediaResponses];
+
+export type marketingAdminAddMediaData = {
+    body: ProductMediaCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/media';
+};
+
+export type marketingAdminAddMediaErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type marketingAdminAddMediaError = marketingAdminAddMediaErrors[keyof marketingAdminAddMediaErrors];
+
+export type marketingAdminAddMediaResponses = {
+    /**
+     * Successful Response
+     */
+    201: ProductMedia;
+};
+
+export type marketingAdminAddMediaResponse = marketingAdminAddMediaResponses[keyof marketingAdminAddMediaResponses];
+
+export type engagementGetMyLoyaltyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/loyalty/me';
+};
+
+export type engagementGetMyLoyaltyResponses = {
+    /**
+     * Successful Response
+     */
+    200: LoyaltySummaryPublic;
+};
+
+export type engagementGetMyLoyaltyResponse = engagementGetMyLoyaltyResponses[keyof engagementGetMyLoyaltyResponses];
+
+export type engagementRedeemLoyaltyPointsData = {
+    body: LoyaltyRedeemRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/loyalty/redeem';
+};
+
+export type engagementRedeemLoyaltyPointsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type engagementRedeemLoyaltyPointsError = engagementRedeemLoyaltyPointsErrors[keyof engagementRedeemLoyaltyPointsErrors];
+
+export type engagementRedeemLoyaltyPointsResponses = {
+    /**
+     * Successful Response
+     */
+    200: LoyaltyRedeemResponse;
+};
+
+export type engagementRedeemLoyaltyPointsResponse = engagementRedeemLoyaltyPointsResponses[keyof engagementRedeemLoyaltyPointsResponses];
+
+export type engagementListMyNotificationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications';
+};
+
+export type engagementListMyNotificationsResponses = {
+    /**
+     * Successful Response
+     */
+    200: NotificationsPublic;
+};
+
+export type engagementListMyNotificationsResponse = engagementListMyNotificationsResponses[keyof engagementListMyNotificationsResponses];
+
+export type engagementMarkNotificationReadData = {
+    body?: never;
+    path: {
+        /**
+         * Notif Id
+         */
+        notif_id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/{notif_id}/read';
+};
+
+export type engagementMarkNotificationReadErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type engagementMarkNotificationReadError = engagementMarkNotificationReadErrors[keyof engagementMarkNotificationReadErrors];
+
+export type engagementMarkNotificationReadResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type engagementMarkNotificationReadResponse = engagementMarkNotificationReadResponses[keyof engagementMarkNotificationReadResponses];
+
+export type engagementMarkAllNotificationsReadData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/notifications/read-all';
+};
+
+export type engagementMarkAllNotificationsReadResponses = {
+    /**
+     * Successful Response
+     */
+    200: Message;
+};
+
+export type engagementMarkAllNotificationsReadResponse = engagementMarkAllNotificationsReadResponses[keyof engagementMarkAllNotificationsReadResponses];
+
+export type engagementListSupportTicketsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/support/tickets';
+};
+
+export type engagementListSupportTicketsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SupportTicketsPublic;
+};
+
+export type engagementListSupportTicketsResponse = engagementListSupportTicketsResponses[keyof engagementListSupportTicketsResponses];
+
+export type engagementCreateSupportTicketData = {
+    body: SupportTicketCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/support/tickets';
+};
+
+export type engagementCreateSupportTicketErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type engagementCreateSupportTicketError = engagementCreateSupportTicketErrors[keyof engagementCreateSupportTicketErrors];
+
+export type engagementCreateSupportTicketResponses = {
+    /**
+     * Successful Response
+     */
+    201: SupportTicket;
+};
+
+export type engagementCreateSupportTicketResponse = engagementCreateSupportTicketResponses[keyof engagementCreateSupportTicketResponses];
+
+export type engagementResolveSupportTicketData = {
+    body: SupportTicketResolve;
+    path: {
+        /**
+         * Ticket Id
+         */
+        ticket_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/support/tickets/{ticket_id}';
+};
+
+export type engagementResolveSupportTicketErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type engagementResolveSupportTicketError = engagementResolveSupportTicketErrors[keyof engagementResolveSupportTicketErrors];
+
+export type engagementResolveSupportTicketResponses = {
+    /**
+     * Successful Response
+     */
+    200: SupportTicket;
+};
+
+export type engagementResolveSupportTicketResponse = engagementResolveSupportTicketResponses[keyof engagementResolveSupportTicketResponses];
+
+export type operationsListIngredientsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ingredients';
+};
+
+export type operationsListIngredientsResponses = {
+    /**
+     * Successful Response
+     */
+    200: IngredientsPublic;
+};
+
+export type operationsListIngredientsResponse = operationsListIngredientsResponses[keyof operationsListIngredientsResponses];
+
+export type operationsCreateIngredientData = {
+    body: IngredientCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ingredients';
+};
+
+export type operationsCreateIngredientErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type operationsCreateIngredientError = operationsCreateIngredientErrors[keyof operationsCreateIngredientErrors];
+
+export type operationsCreateIngredientResponses = {
+    /**
+     * Successful Response
+     */
+    201: Ingredient;
+};
+
+export type operationsCreateIngredientResponse = operationsCreateIngredientResponses[keyof operationsCreateIngredientResponses];
+
+export type operationsAdjustIngredientStockData = {
+    body: IngredientAdjustRequest;
+    path: {
+        /**
+         * Ingredient Id
+         */
+        ingredient_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/ingredients/{ingredient_id}/adjust';
+};
+
+export type operationsAdjustIngredientStockErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type operationsAdjustIngredientStockError = operationsAdjustIngredientStockErrors[keyof operationsAdjustIngredientStockErrors];
+
+export type operationsAdjustIngredientStockResponses = {
+    /**
+     * Successful Response
+     */
+    200: Ingredient;
+};
+
+export type operationsAdjustIngredientStockResponse = operationsAdjustIngredientStockResponses[keyof operationsAdjustIngredientStockResponses];
+
+export type operationsListDriversData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/drivers';
+};
+
+export type operationsListDriversResponses = {
+    /**
+     * Successful Response
+     */
+    200: DriversPublic;
+};
+
+export type operationsListDriversResponse = operationsListDriversResponses[keyof operationsListDriversResponses];
+
+export type operationsCreateDriverData = {
+    body: DriverCreate;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/drivers';
+};
+
+export type operationsCreateDriverErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type operationsCreateDriverError = operationsCreateDriverErrors[keyof operationsCreateDriverErrors];
+
+export type operationsCreateDriverResponses = {
+    /**
+     * Successful Response
+     */
+    201: Driver;
+};
+
+export type operationsCreateDriverResponse = operationsCreateDriverResponses[keyof operationsCreateDriverResponses];
+
+export type operationsAssignDriverOrderData = {
+    body: DriverAssignRequest;
+    path: {
+        /**
+         * Driver Id
+         */
+        driver_id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/drivers/{driver_id}/assign';
+};
+
+export type operationsAssignDriverOrderErrors = {
+    /**
+     * Validation Error
+     */
+    422: HTTPValidationError;
+};
+
+export type operationsAssignDriverOrderError = operationsAssignDriverOrderErrors[keyof operationsAssignDriverOrderErrors];
+
+export type operationsAssignDriverOrderResponses = {
+    /**
+     * Successful Response
+     */
+    200: Driver;
+};
+
+export type operationsAssignDriverOrderResponse = operationsAssignDriverOrderResponses[keyof operationsAssignDriverOrderResponses];
 
 export type privateCreateUserData = {
     body: PrivateUserCreate;

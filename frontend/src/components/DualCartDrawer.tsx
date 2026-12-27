@@ -252,11 +252,15 @@ export function DualCartDrawer() {
   return (
     <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
-        <Button variant="outline" size="sm" className="relative gap-2">
-          <ShoppingCart className="size-4" />
-          <span className="hidden sm:inline">2 Giỏ hàng</span>
+        <Button
+          variant="outline"
+          size="sm"
+          className="relative gap-2 rounded-full border-[#F4B860] bg-[#F4B860] px-3.5 font-extrabold text-[#1F1714] shadow-sm transition hover:border-[#f7c87d] hover:bg-[#f7c87d] hover:text-[#1F1714]"
+        >
+          <ShoppingCart className="size-4 text-[#1F1714]" />
+          <span className="hidden sm:inline">Giỏ hàng</span>
           {totalCount > 0 && (
-            <Badge className="bg-orange-600 px-1.5 py-0 text-xs text-white">
+            <Badge className="bg-[#D9362B] px-1.5 py-0 text-xs font-bold text-white">
               {totalCount}
             </Badge>
           )}

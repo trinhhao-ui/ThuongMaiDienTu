@@ -46,6 +46,7 @@ class CartItem(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(JSONB, nullable=False, server_default="[]"),
     )
+    note: str | None = Field(default=None, max_length=300)
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
@@ -54,6 +55,7 @@ class CartItemAdd(SQLModel):
     second_half_product_id: uuid.UUID | None = None
     quantity: int = Field(default=1, ge=1)
     selected_modifier_ids: list[uuid.UUID] = Field(default_factory=list)
+    note: str | None = Field(default=None, max_length=300)
     replace_cart: bool = False
 
 
@@ -72,6 +74,7 @@ class CartItemPublic(SQLModel):
     quantity: int
     selected_modifier_ids: list[uuid.UUID] = []
     selected_modifier_names: list[str] = []
+    note: str | None = None
     unit_price: int
     line_total: int
     weight_grams: int = 500

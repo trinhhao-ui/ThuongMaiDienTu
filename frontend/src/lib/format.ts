@@ -2,6 +2,17 @@ export function formatVnd(amount: number): string {
   return `${new Intl.NumberFormat("vi-VN").format(Math.round(amount))} ₫`
 }
 
+export function formatDateTime(iso?: string | Date | null): string {
+  if (!iso) return "—"
+  return new Date(iso).toLocaleString("vi-VN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   PENDING: "Chờ xác nhận",
   PREPARING: "Đang nướng bánh",

@@ -40,7 +40,16 @@ const formSchema = z
   .object({
     email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
-    role: z.enum(["CUSTOMER", "MERCHANT", "ADMIN"]),
+    role: z.enum([
+      "CUSTOMER",
+      "MERCHANT",
+      "STAFF",
+      "MARKETING",
+      "STORE_MANAGER",
+      "KITCHEN_STAFF",
+      "DELIVERY_STAFF",
+      "ADMIN",
+    ]),
     password: z
       .string()
       .min(8, { message: "Mật khẩu phải có ít nhất 8 ký tự" })

@@ -21,17 +21,17 @@ export function Logo({
         className,
       )}
     >
-      <span className="flex size-8 items-center justify-center rounded-lg bg-orange-600 text-white shadow-sm">
+      <span className="flex size-8 items-center justify-center rounded-lg bg-[#D9362B] text-white shadow-sm">
         <Pizza className="size-5" />
       </span>
       {variant !== "icon" && (
         <span
           className={cn(
-            "text-lg text-foreground",
+            "font-display text-xl font-black tracking-tight text-current",
             variant === "responsive" && "group-data-[collapsible=icon]:hidden",
           )}
         >
-          Uno<span className="text-orange-600">pizza</span>
+          Uno<span className="text-[#F4B860]">Pizza</span>
         </span>
       )}
     </div>

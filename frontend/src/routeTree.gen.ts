@@ -15,12 +15,21 @@ import { Route as RecoverPasswordRouteImport } from './routes/recover-password'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
+import { Route as LayoutAboutRouteImport } from './routes/_layout/about'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
+import { Route as LayoutBookingRouteImport } from './routes/_layout/booking'
 import { Route as LayoutCheckoutRouteImport } from './routes/_layout/checkout'
+import { Route as LayoutFavoritesRouteImport } from './routes/_layout/favorites'
+import { Route as LayoutLoyaltyRouteImport } from './routes/_layout/loyalty'
+import { Route as LayoutMenuRouteImport } from './routes/_layout/menu'
 import { Route as LayoutMerchantRouteImport } from './routes/_layout/merchant'
 import { Route as LayoutOrdersRouteImport } from './routes/_layout/orders'
+import { Route as LayoutPromotionsRouteImport } from './routes/_layout/promotions'
 import { Route as LayoutSettingsRouteImport } from './routes/_layout/settings'
+import { Route as LayoutSupportRouteImport } from './routes/_layout/support'
+import { Route as LayoutTrackRouteImport } from './routes/_layout/track'
 import { Route as LayoutPaymentVnpayReturnRouteImport } from './routes/_layout/payment.vnpay-return'
+import { Route as LayoutProductsProductIdRouteImport } from './routes/_layout/products.$productId'
 import { Route as LayoutStoresStoreIdRouteImport } from './routes/_layout/stores.$storeId'
 
 const LayoutRoute = LayoutRouteImport.update({
@@ -52,14 +61,39 @@ const LayoutIndexRoute = LayoutIndexRouteImport.update({
   path: '/',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutAboutRoute = LayoutAboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutAdminRoute = LayoutAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutBookingRoute = LayoutBookingRouteImport.update({
+  id: '/booking',
+  path: '/booking',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutCheckoutRoute = LayoutCheckoutRouteImport.update({
   id: '/checkout',
   path: '/checkout',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutFavoritesRoute = LayoutFavoritesRouteImport.update({
+  id: '/favorites',
+  path: '/favorites',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutLoyaltyRoute = LayoutLoyaltyRouteImport.update({
+  id: '/loyalty',
+  path: '/loyalty',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutMenuRoute = LayoutMenuRouteImport.update({
+  id: '/menu',
+  path: '/menu',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutMerchantRoute = LayoutMerchantRouteImport.update({
@@ -72,9 +106,24 @@ const LayoutOrdersRoute = LayoutOrdersRouteImport.update({
   path: '/orders',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutPromotionsRoute = LayoutPromotionsRouteImport.update({
+  id: '/promotions',
+  path: '/promotions',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutSettingsRoute = LayoutSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutSupportRoute = LayoutSupportRouteImport.update({
+  id: '/support',
+  path: '/support',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutTrackRoute = LayoutTrackRouteImport.update({
+  id: '/track',
+  path: '/track',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutPaymentVnpayReturnRoute =
@@ -83,6 +132,11 @@ const LayoutPaymentVnpayReturnRoute =
     path: '/payment/vnpay-return',
     getParentRoute: () => LayoutRoute,
   } as any)
+const LayoutProductsProductIdRoute = LayoutProductsProductIdRouteImport.update({
+  id: '/products/$productId',
+  path: '/products/$productId',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutStoresStoreIdRoute = LayoutStoresStoreIdRouteImport.update({
   id: '/stores/$storeId',
   path: '/stores/$storeId',
@@ -95,12 +149,21 @@ export interface FileRoutesByFullPath {
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
+  '/about': typeof LayoutAboutRoute
   '/admin': typeof LayoutAdminRoute
+  '/booking': typeof LayoutBookingRoute
   '/checkout': typeof LayoutCheckoutRoute
+  '/favorites': typeof LayoutFavoritesRoute
+  '/loyalty': typeof LayoutLoyaltyRoute
+  '/menu': typeof LayoutMenuRoute
   '/merchant': typeof LayoutMerchantRoute
   '/orders': typeof LayoutOrdersRoute
+  '/promotions': typeof LayoutPromotionsRoute
   '/settings': typeof LayoutSettingsRoute
+  '/support': typeof LayoutSupportRoute
+  '/track': typeof LayoutTrackRoute
   '/payment/vnpay-return': typeof LayoutPaymentVnpayReturnRoute
+  '/products/$productId': typeof LayoutProductsProductIdRoute
   '/stores/$storeId': typeof LayoutStoresStoreIdRoute
 }
 export interface FileRoutesByTo {
@@ -108,13 +171,22 @@ export interface FileRoutesByTo {
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
+  '/about': typeof LayoutAboutRoute
   '/admin': typeof LayoutAdminRoute
+  '/booking': typeof LayoutBookingRoute
   '/checkout': typeof LayoutCheckoutRoute
+  '/favorites': typeof LayoutFavoritesRoute
+  '/loyalty': typeof LayoutLoyaltyRoute
+  '/menu': typeof LayoutMenuRoute
   '/merchant': typeof LayoutMerchantRoute
   '/orders': typeof LayoutOrdersRoute
+  '/promotions': typeof LayoutPromotionsRoute
   '/settings': typeof LayoutSettingsRoute
+  '/support': typeof LayoutSupportRoute
+  '/track': typeof LayoutTrackRoute
   '/': typeof LayoutIndexRoute
   '/payment/vnpay-return': typeof LayoutPaymentVnpayReturnRoute
+  '/products/$productId': typeof LayoutProductsProductIdRoute
   '/stores/$storeId': typeof LayoutStoresStoreIdRoute
 }
 export interface FileRoutesById {
@@ -124,13 +196,22 @@ export interface FileRoutesById {
   '/recover-password': typeof RecoverPasswordRoute
   '/reset-password': typeof ResetPasswordRoute
   '/signup': typeof SignupRoute
+  '/_layout/about': typeof LayoutAboutRoute
   '/_layout/admin': typeof LayoutAdminRoute
+  '/_layout/booking': typeof LayoutBookingRoute
   '/_layout/checkout': typeof LayoutCheckoutRoute
+  '/_layout/favorites': typeof LayoutFavoritesRoute
+  '/_layout/loyalty': typeof LayoutLoyaltyRoute
+  '/_layout/menu': typeof LayoutMenuRoute
   '/_layout/merchant': typeof LayoutMerchantRoute
   '/_layout/orders': typeof LayoutOrdersRoute
+  '/_layout/promotions': typeof LayoutPromotionsRoute
   '/_layout/settings': typeof LayoutSettingsRoute
+  '/_layout/support': typeof LayoutSupportRoute
+  '/_layout/track': typeof LayoutTrackRoute
   '/_layout/': typeof LayoutIndexRoute
   '/_layout/payment/vnpay-return': typeof LayoutPaymentVnpayReturnRoute
+  '/_layout/products/$productId': typeof LayoutProductsProductIdRoute
   '/_layout/stores/$storeId': typeof LayoutStoresStoreIdRoute
 }
 export interface FileRouteTypes {
@@ -141,12 +222,21 @@ export interface FileRouteTypes {
     | '/recover-password'
     | '/reset-password'
     | '/signup'
+    | '/about'
     | '/admin'
+    | '/booking'
     | '/checkout'
+    | '/favorites'
+    | '/loyalty'
+    | '/menu'
     | '/merchant'
     | '/orders'
+    | '/promotions'
     | '/settings'
+    | '/support'
+    | '/track'
     | '/payment/vnpay-return'
+    | '/products/$productId'
     | '/stores/$storeId'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -154,13 +244,22 @@ export interface FileRouteTypes {
     | '/recover-password'
     | '/reset-password'
     | '/signup'
+    | '/about'
     | '/admin'
+    | '/booking'
     | '/checkout'
+    | '/favorites'
+    | '/loyalty'
+    | '/menu'
     | '/merchant'
     | '/orders'
+    | '/promotions'
     | '/settings'
+    | '/support'
+    | '/track'
     | '/'
     | '/payment/vnpay-return'
+    | '/products/$productId'
     | '/stores/$storeId'
   id:
     | '__root__'
@@ -169,13 +268,22 @@ export interface FileRouteTypes {
     | '/recover-password'
     | '/reset-password'
     | '/signup'
+    | '/_layout/about'
     | '/_layout/admin'
+    | '/_layout/booking'
     | '/_layout/checkout'
+    | '/_layout/favorites'
+    | '/_layout/loyalty'
+    | '/_layout/menu'
     | '/_layout/merchant'
     | '/_layout/orders'
+    | '/_layout/promotions'
     | '/_layout/settings'
+    | '/_layout/support'
+    | '/_layout/track'
     | '/_layout/'
     | '/_layout/payment/vnpay-return'
+    | '/_layout/products/$productId'
     | '/_layout/stores/$storeId'
   fileRoutesById: FileRoutesById
 }
@@ -231,6 +339,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutIndexRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/about': {
+      id: '/_layout/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof LayoutAboutRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/admin': {
       id: '/_layout/admin'
       path: '/admin'
@@ -238,11 +353,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutAdminRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/booking': {
+      id: '/_layout/booking'
+      path: '/booking'
+      fullPath: '/booking'
+      preLoaderRoute: typeof LayoutBookingRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/checkout': {
       id: '/_layout/checkout'
       path: '/checkout'
       fullPath: '/checkout'
       preLoaderRoute: typeof LayoutCheckoutRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/favorites': {
+      id: '/_layout/favorites'
+      path: '/favorites'
+      fullPath: '/favorites'
+      preLoaderRoute: typeof LayoutFavoritesRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/loyalty': {
+      id: '/_layout/loyalty'
+      path: '/loyalty'
+      fullPath: '/loyalty'
+      preLoaderRoute: typeof LayoutLoyaltyRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/menu': {
+      id: '/_layout/menu'
+      path: '/menu'
+      fullPath: '/menu'
+      preLoaderRoute: typeof LayoutMenuRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/merchant': {
@@ -259,6 +402,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutOrdersRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/promotions': {
+      id: '/_layout/promotions'
+      path: '/promotions'
+      fullPath: '/promotions'
+      preLoaderRoute: typeof LayoutPromotionsRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/settings': {
       id: '/_layout/settings'
       path: '/settings'
@@ -266,11 +416,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutSettingsRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/support': {
+      id: '/_layout/support'
+      path: '/support'
+      fullPath: '/support'
+      preLoaderRoute: typeof LayoutSupportRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/track': {
+      id: '/_layout/track'
+      path: '/track'
+      fullPath: '/track'
+      preLoaderRoute: typeof LayoutTrackRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/payment/vnpay-return': {
       id: '/_layout/payment/vnpay-return'
       path: '/payment/vnpay-return'
       fullPath: '/payment/vnpay-return'
       preLoaderRoute: typeof LayoutPaymentVnpayReturnRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/products/$productId': {
+      id: '/_layout/products/$productId'
+      path: '/products/$productId'
+      fullPath: '/products/$productId'
+      preLoaderRoute: typeof LayoutProductsProductIdRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/stores/$storeId': {
@@ -284,24 +455,42 @@ declare module '@tanstack/react-router' {
 }
 
 interface LayoutRouteChildren {
+  LayoutAboutRoute: typeof LayoutAboutRoute
   LayoutAdminRoute: typeof LayoutAdminRoute
+  LayoutBookingRoute: typeof LayoutBookingRoute
   LayoutCheckoutRoute: typeof LayoutCheckoutRoute
+  LayoutFavoritesRoute: typeof LayoutFavoritesRoute
+  LayoutLoyaltyRoute: typeof LayoutLoyaltyRoute
+  LayoutMenuRoute: typeof LayoutMenuRoute
   LayoutMerchantRoute: typeof LayoutMerchantRoute
   LayoutOrdersRoute: typeof LayoutOrdersRoute
+  LayoutPromotionsRoute: typeof LayoutPromotionsRoute
   LayoutSettingsRoute: typeof LayoutSettingsRoute
+  LayoutSupportRoute: typeof LayoutSupportRoute
+  LayoutTrackRoute: typeof LayoutTrackRoute
   LayoutIndexRoute: typeof LayoutIndexRoute
   LayoutPaymentVnpayReturnRoute: typeof LayoutPaymentVnpayReturnRoute
+  LayoutProductsProductIdRoute: typeof LayoutProductsProductIdRoute
   LayoutStoresStoreIdRoute: typeof LayoutStoresStoreIdRoute
 }
 
 const LayoutRouteChildren: LayoutRouteChildren = {
+  LayoutAboutRoute: LayoutAboutRoute,
   LayoutAdminRoute: LayoutAdminRoute,
+  LayoutBookingRoute: LayoutBookingRoute,
   LayoutCheckoutRoute: LayoutCheckoutRoute,
+  LayoutFavoritesRoute: LayoutFavoritesRoute,
+  LayoutLoyaltyRoute: LayoutLoyaltyRoute,
+  LayoutMenuRoute: LayoutMenuRoute,
   LayoutMerchantRoute: LayoutMerchantRoute,
   LayoutOrdersRoute: LayoutOrdersRoute,
+  LayoutPromotionsRoute: LayoutPromotionsRoute,
   LayoutSettingsRoute: LayoutSettingsRoute,
+  LayoutSupportRoute: LayoutSupportRoute,
+  LayoutTrackRoute: LayoutTrackRoute,
   LayoutIndexRoute: LayoutIndexRoute,
   LayoutPaymentVnpayReturnRoute: LayoutPaymentVnpayReturnRoute,
+  LayoutProductsProductIdRoute: LayoutProductsProductIdRoute,
   LayoutStoresStoreIdRoute: LayoutStoresStoreIdRoute,
 }
 

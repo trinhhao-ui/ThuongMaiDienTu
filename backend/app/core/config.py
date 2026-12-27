@@ -94,8 +94,11 @@ class Settings(BaseSettings):
     VNPAY_PAYMENT_URL: str = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html"
     VNPAY_RETURN_URL: str = "http://localhost:5173/payment/vnpay-return"
 
-    # Gemini Embedding API
+    # Gemini / OpenAI AI APIs (Backend env only — never exposed to frontend)
     GEMINI_API_KEY: str | None = None
+    GEMINI_CHAT_MODEL: str = "gemini-2.0-flash"
+    OPENAI_API_KEY: str | None = None
+    OPENAI_MODEL: str = "gpt-4o-mini"
     EMBEDDING_MODEL: str = "gemini-embedding-001"
     EMBEDDING_DIM: int = 768
 

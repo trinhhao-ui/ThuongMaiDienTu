@@ -10,6 +10,7 @@ from app.api.deps import (
     MerchantStoreDep,
     SessionDep,
     require_roles,
+    resolve_scoped_store_id,
 )
 from app.models.cart import CartItemAdd, CartType
 from app.models.catalog import FulfillmentType, Modifier, Product
@@ -23,6 +24,8 @@ from app.models.order import (
     OrderPublic,
     OrdersPublic,
     OrderStatus,
+    OrderStatusHistory,
+    OrderStatusHistoryPublic,
     PaymentMethod,
     PaymentStatus,
     ReorderResponse,
@@ -36,6 +39,10 @@ from app.models.review import Review
 from app.models.shipping import Shipment, ShipmentPublic
 from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
+from app.services.bom_service import (
+    deduct_bom_for_sub_order,
+    handle_bom_on_cancel,
+)
 from app.services.cart_service import (
     add_item_to_cart,
     build_cart_public,
@@ -101,6 +108,7 @@ def _build_sub_orders_public_batch(
                 unit_price_snapshot=i.unit_price_snapshot,
                 quantity=i.quantity,
                 line_total=i.line_total,
+                note=i.note,
                 modifiers=mods_by_item[i.id],
             )
         )
@@ -109,6 +117,19 @@ def _build_sub_orders_public_batch(
         select(Shipment).where(col(Shipment.sub_order_id).in_(sub_ids))
     ).all()
     ship_by_sub = {s.sub_order_id: ShipmentPublic.model_validate(s) for s in shipments}
+
+    histories = session.exec(
+        select(OrderStatusHistory)
+        .where(col(OrderStatusHistory.sub_order_id).in_(sub_ids))
+        .order_by(col(OrderStatusHistory.created_at).asc())
+    ).all()
+    history_by_sub: dict[uuid.UUID, list[OrderStatusHistoryPublic]] = {
+        sid: [] for sid in sub_ids
+    }
+    for h in histories:
+        history_by_sub[h.sub_order_id].append(
+            OrderStatusHistoryPublic.model_validate(h)
+        )
 
     reviewed_ids = set(
         session.exec(
@@ -134,6 +155,7 @@ def _build_sub_orders_public_batch(
                 ),
                 has_reviewed=so.id in reviewed_ids,
                 status=so.status,
+                tracker_stage=so.tracker_stage,
                 subtotal=so.subtotal,
                 store_discount=so.store_discount,
                 platform_discount_allocated=so.platform_discount_allocated,
@@ -150,6 +172,7 @@ def _build_sub_orders_public_batch(
                 updated_at=so.updated_at,
                 items=items_by_sub[so.id],
                 shipment=ship_by_sub.get(so.id),
+                status_history=history_by_sub[so.id],
             )
         )
     return result
@@ -186,6 +209,9 @@ def _build_orders_public_batch(session: Session, orders: list[Order]) -> list[Or
             payment_method=o.payment_method,
             payment_status=o.payment_status,
             payment_txn_ref=o.payment_txn_ref,
+            delivery_mode=o.delivery_mode,
+            scheduled_at=o.scheduled_at,
+            customer_note=o.customer_note,
             grand_total=o.grand_total,
             refund_required_amount=o.refund_required_amount,
             shipping_address_snapshot=o.shipping_address_snapshot,
@@ -242,6 +268,30 @@ def list_my_orders(
     return OrdersPublic(data=_build_orders_public_batch(session, orders), count=total)
 
 
+@router.get("/orders/track/{order_code}", response_model=OrderPublic)
+def track_order_by_code(
+    order_code: str,
+    session: SessionDep,
+) -> Any:
+    """Public order tracking by order code (payment_txn_ref), with PII redacted."""
+    clean_code = order_code.strip().upper()
+    order = session.exec(
+        select(Order).where(func.upper(Order.payment_txn_ref) == clean_code)
+    ).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mã đơn hàng")
+    pub = _build_order_public(session, order)
+    # Redact sensitive PII for unauthenticated tracking
+    safe_snap = {
+        "district": pub.shipping_address_snapshot.get("district", ""),
+        "city": pub.shipping_address_snapshot.get("city", "TP.HCM"),
+    }
+    pub.shipping_address_snapshot = safe_snap
+    for so in pub.sub_orders:
+        so.shipping_address_snapshot = safe_snap
+    return pub
+
+
 @router.get("/orders/{order_id}", response_model=OrderPublic)
 def get_my_order(
     order_id: uuid.UUID,
@@ -249,8 +299,11 @@ def get_my_order(
     current_user: CurrentUser,
 ) -> Any:
     order = session.get(Order, order_id)
-    is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
-    if not order or (order.customer_id != current_user.id and not is_admin):
+    is_admin_or_staff = current_user.is_superuser or current_user.role in {
+        UserRole.ADMIN,
+        UserRole.STAFF,
+    }
+    if not order or (order.customer_id != current_user.id and not is_admin_or_staff):
         raise HTTPException(status_code=404, detail="Order not found")
     return _build_order_public(session, order)
 
@@ -418,32 +471,102 @@ def merchant_update_sub_order_status(
         sub_order,
         body.status,
         current_user,
+        tracker_stage=body.tracker_stage,
+        note=body.note,
         cancel_reason=body.cancel_reason,
     )
     return _build_sub_order_public(session, updated)
 
 
-# --- Admin Order Overview & Maintenance ---
+# --- Admin & Operations Order Overview ---
+_OPS_ORDER_ROLES = (
+    UserRole.ADMIN,
+    UserRole.STAFF,
+    UserRole.STORE_MANAGER,
+    UserRole.KITCHEN_STAFF,
+    UserRole.DELIVERY_STAFF,
+)
+
+
 @router.get(
     "/admin/orders",
     response_model=OrdersPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+    dependencies=[Depends(require_roles(*_OPS_ORDER_ROLES))],
 )
 def admin_list_orders(
     session: SessionDep,
+    current_user: CurrentUser,
+    q: str | None = Query(default=None, description="Search by order code"),
+    status_filter: OrderStatus | None = Query(default=None, alias="status"),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
 ) -> Any:
-    total = session.exec(select(func.count()).select_from(Order)).one()
-    orders = list(
-        session.exec(
-            select(Order)
-            .order_by(col(Order.created_at).desc())
-            .offset(skip)
-            .limit(limit)
-        ).all()
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    stmt = select(Order)
+    if scoped_store_id is not None:
+        scoped_order_ids = select(SubOrder.order_id).where(
+            SubOrder.store_id == scoped_store_id
+        )
+        stmt = stmt.where(col(Order.id).in_(scoped_order_ids))
+    if q and q.strip():
+        like_pat = f"%{q.strip()}%"
+        stmt = stmt.where(col(Order.payment_txn_ref).ilike(like_pat))
+    if status_filter is not None:
+        sub_order_ids = select(SubOrder.order_id).where(SubOrder.status == status_filter)
+        if scoped_store_id is not None:
+            sub_order_ids = sub_order_ids.where(SubOrder.store_id == scoped_store_id)
+        stmt = stmt.where(col(Order.id).in_(sub_order_ids))
+
+    all_matching = list(session.exec(stmt.order_by(col(Order.created_at).desc())).all())
+    total = len(all_matching)
+    page = all_matching[skip : skip + limit]
+    return OrdersPublic(data=_build_orders_public_batch(session, page), count=total)
+
+
+@router.patch(
+    "/admin/sub-orders/{sub_order_id}/status",
+    response_model=SubOrderPublic,
+    dependencies=[Depends(require_roles(*_OPS_ORDER_ROLES))],
+)
+def staff_update_sub_order_status(
+    sub_order_id: uuid.UUID,
+    body: SubOrderStatusUpdate,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    sub_order = session.get(SubOrder, sub_order_id)
+    if not sub_order:
+        raise HTTPException(status_code=404, detail="Sub-order not found")
+    if scoped_store_id is not None and sub_order.store_id != scoped_store_id:
+        raise HTTPException(
+            status_code=403,
+            detail="STORE_MANAGER chỉ được phép thao tác đơn hàng thuộc chi nhánh mình quản lý.",
+        )
+
+    prev_status = sub_order.status
+    # BOM auto-deduction when entering PREPARING (atomic & idempotent)
+    if body.status == OrderStatus.PREPARING:
+        deduct_bom_for_sub_order(session, sub_order, current_user.id)
+    elif body.status == OrderStatus.CANCELLED:
+        was_prep = prev_status in {
+            OrderStatus.PREPARING,
+            OrderStatus.PACKING,
+            OrderStatus.DISPATCHING,
+            OrderStatus.DELIVERING,
+        }
+        handle_bom_on_cancel(session, sub_order, current_user.id, was_prep)
+
+    updated = transition_sub_order_status(
+        session,
+        sub_order,
+        body.status,
+        current_user,
+        tracker_stage=body.tracker_stage,
+        note=body.note,
+        cancel_reason=body.cancel_reason,
     )
-    return OrdersPublic(data=_build_orders_public_batch(session, orders), count=total)
+    return _build_sub_order_public(session, updated)
 
 
 @router.post(

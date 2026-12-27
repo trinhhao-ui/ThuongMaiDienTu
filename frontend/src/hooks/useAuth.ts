@@ -22,6 +22,26 @@ const sanitizeRedirect = (target?: string): string => {
   return "/"
 }
 
+const OPS_ROLES = new Set([
+  "ADMIN",
+  "STAFF",
+  "MARKETING",
+  "STORE_MANAGER",
+  "KITCHEN_STAFF",
+  "DELIVERY_STAFF",
+])
+
+const getDefaultHomeForUser = (me: UserPublic | null): string => {
+  if (!me) return "/"
+  if (me.is_superuser || (me.role && OPS_ROLES.has(me.role))) {
+    return "/admin"
+  }
+  if (me.role === "MERCHANT") {
+    return "/merchant"
+  }
+  return "/"
+}
+
 const useAuth = (redirectTo?: string) => {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -45,24 +65,50 @@ const useAuth = (redirectTo?: string) => {
     },
   })
 
-  const login = async (data: AccessToken) => {
+  const login = async (data: AccessToken): Promise<UserPublic | null> => {
     const response = await LoginService.loginAccessToken({
       body: data,
     })
     localStorage.setItem("access_token", response.data.access_token)
+    try {
+      const meRes = await UsersService.readUserMe()
+      return meRes.data ?? null
+    } catch {
+      return null
+    }
   }
 
   const loginMutation = useMutation({
     mutationFn: login,
-    onSuccess: () => {
+    onSuccess: (me) => {
       queryClient.clear()
-      const dest = sanitizeRedirect(redirectTo)
+      if (me) {
+        queryClient.setQueryData(["currentUser"], me)
+      }
+      const dest = redirectTo
+        ? sanitizeRedirect(redirectTo)
+        : getDefaultHomeForUser(me)
       navigate({ href: dest })
     },
     onError: handleError.bind(showErrorToast),
   })
 
-  const logout = () => {
+  const logout = async (allSessions = false) => {
+    const token = localStorage.getItem("access_token")
+    if (token) {
+      try {
+        await fetch("/api/v1/login/logout", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ all_sessions: allSessions }),
+        })
+      } catch {
+        // Proceed with client-side cleanup even if network fails
+      }
+    }
     localStorage.removeItem("access_token")
     queryClient.clear()
     navigate({ to: "/login" })

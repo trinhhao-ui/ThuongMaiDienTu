@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Callable, Generator, Sequence
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from app.core import security
 from app.core.config import settings
 from app.core.db import engine
 from app.models import Store, StoreStatus, TokenPayload, User, UserRole
+from app.models.user import RevokedToken
 
 reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
@@ -53,7 +55,30 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Session expired. Please sign in again.",
         )
+    if token_data.jti:
+        revoked = session.exec(
+            select(RevokedToken).where(RevokedToken.jti == token_data.jti)
+        ).first()
+        if revoked is not None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked. Please sign in again.",
+            )
     return user
+
+
+def resolve_scoped_store_id(current_user: User) -> uuid.UUID | None:
+    """Return mandatory store_id for STORE_MANAGER (fail-closed if unassigned), or None for ADMIN/global roles."""
+    if current_user.is_superuser or current_user.role == UserRole.ADMIN:
+        return None
+    if current_user.role == UserRole.STORE_MANAGER:
+        if current_user.managed_store_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Tài khoản STORE_MANAGER chưa được Admin gán chi nhánh quản lý (managed_store_id).",
+            )
+        return current_user.managed_store_id
+    return None
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

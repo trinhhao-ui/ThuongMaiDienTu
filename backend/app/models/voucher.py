@@ -40,6 +40,7 @@ class VoucherBase(SQLModel):
     max_uses_per_user: int | None = Field(default=None, ge=1)
     valid_from: datetime
     valid_to: datetime
+    first_order_only: bool = False
     is_active: bool = True
 
 
@@ -84,6 +85,7 @@ class VoucherCreate(SQLModel):
     max_uses_per_user: int | None = Field(default=None, ge=1)
     valid_from: datetime
     valid_to: datetime
+    first_order_only: bool = False
     is_active: bool = True
 
     @model_validator(mode="after")
@@ -116,6 +118,7 @@ class VoucherPublic(SQLModel):
     max_uses_per_user: int | None = None
     valid_from: datetime
     valid_to: datetime
+    first_order_only: bool = False
     is_active: bool
 
 

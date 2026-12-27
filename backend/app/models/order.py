@@ -23,6 +23,23 @@ class OrderStatus(StrEnum):
     CANCELLED = "CANCELLED"
 
 
+class DeliveryMode(StrEnum):
+    DELIVERY = "DELIVERY"
+    PICKUP = "PICKUP"
+
+
+class TrackerStage(StrEnum):
+    PENDING = "PENDING"
+    CONFIRMED = "CONFIRMED"
+    PREPPING = "PREPPING"
+    MAKING = "MAKING"
+    BAKING = "BAKING"
+    READY = "READY"
+    DELIVERING = "DELIVERING"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+
+
 class PaymentMethod(StrEnum):
     COD = "COD"
     VNPAY = "VNPAY"
@@ -69,6 +86,12 @@ class Order(SQLModel, table=True):
         default_factory=dict,
         sa_column=Column(JSONB, nullable=False, server_default="{}"),
     )
+    delivery_mode: str = Field(
+        default=DeliveryMode.DELIVERY.value,
+        sa_column=Column(String(20), nullable=False, server_default="DELIVERY"),
+    )
+    scheduled_at: datetime | None = Field(default=None)
+    customer_note: str | None = Field(default=None, max_length=500)
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
@@ -86,6 +109,10 @@ class SubOrder(SQLModel, table=True):
     status: OrderStatus = Field(
         default=OrderStatus.PENDING,
         sa_column=Column(String(20), nullable=False, server_default="PENDING"),
+    )
+    tracker_stage: str = Field(
+        default=TrackerStage.PENDING.value,
+        sa_column=Column(String(30), nullable=False, server_default="PENDING"),
     )
     store_voucher_id: uuid.UUID | None = Field(
         default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
@@ -174,6 +201,23 @@ class OrderItem(SQLModel, table=True):
     unit_price_snapshot: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     quantity: int = Field(ge=1)
     line_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    note: str | None = Field(default=None, max_length=300)
+
+
+class OrderStatusHistory(SQLModel, table=True):
+    __tablename__ = "order_status_history"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    sub_order_id: uuid.UUID = Field(
+        foreign_key="sub_orders.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    status: str = Field(max_length=20)
+    tracker_stage: str = Field(max_length=30)
+    note: str | None = Field(default=None, max_length=500)
+    changed_by_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", nullable=True, ondelete="SET NULL"
+    )
+    created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
 class OrderItemModifier(SQLModel, table=True):
@@ -194,6 +238,9 @@ class OrderItemModifier(SQLModel, table=True):
 class CheckoutRequest(SQLModel):
     fulfillment_type: FulfillmentType
     payment_method: PaymentMethod = PaymentMethod.COD
+    delivery_mode: DeliveryMode = DeliveryMode.DELIVERY
+    scheduled_at: datetime | None = None
+    customer_note: str | None = Field(default=None, max_length=500)
     address_id: uuid.UUID | None = None
     shipping_address: dict[str, Any] | None = None
     store_voucher_codes: dict[str, str] = Field(default_factory=dict)
@@ -201,8 +248,19 @@ class CheckoutRequest(SQLModel):
 
 
 class SubOrderStatusUpdate(SQLModel):
-    status: OrderStatus
+    status: OrderStatus | None = None
+    tracker_stage: TrackerStage | None = None
+    note: str | None = Field(default=None, max_length=500)
     cancel_reason: str | None = Field(default=None, max_length=500)
+
+
+class OrderStatusHistoryPublic(SQLModel):
+    id: uuid.UUID
+    sub_order_id: uuid.UUID
+    status: str
+    tracker_stage: str
+    note: str | None = None
+    created_at: datetime
 
 
 class SubOrderCancelRequest(SQLModel):
@@ -231,6 +289,7 @@ class OrderItemPublic(SQLModel):
     unit_price_snapshot: int
     quantity: int
     line_total: int
+    note: str | None = None
     modifiers: list[OrderItemModifierPublic] = []
 
 
@@ -245,6 +304,7 @@ class SubOrderPublic(SQLModel):
     shipping_address_snapshot: dict[str, Any] = Field(default_factory=dict)
     has_reviewed: bool = False
     status: OrderStatus
+    tracker_stage: str = TrackerStage.PENDING.value
     subtotal: int
     store_discount: int
     platform_discount_allocated: int
@@ -261,6 +321,7 @@ class SubOrderPublic(SQLModel):
     updated_at: datetime
     items: list[OrderItemPublic] = []
     shipment: ShipmentPublic | None = None
+    status_history: list[OrderStatusHistoryPublic] = []
 
 
 class OrderPublic(SQLModel):
@@ -270,6 +331,9 @@ class OrderPublic(SQLModel):
     payment_method: PaymentMethod
     payment_status: PaymentStatus
     payment_txn_ref: str
+    delivery_mode: str = DeliveryMode.DELIVERY.value
+    scheduled_at: datetime | None = None
+    customer_note: str | None = None
     grand_total: int
     refund_required_amount: int = 0
     shipping_address_snapshot: dict[str, Any]
