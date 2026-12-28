@@ -1,7 +1,19 @@
+import io
 import uuid
+from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
@@ -37,6 +49,7 @@ from app.models.user import Message, UserRole
 from app.services.embedding_service import reindex_product_embedding
 
 router = APIRouter(tags=["catalog"])
+PRODUCT_UPLOADS_DIR = Path(__file__).resolve().parents[2] / "uploads" / "products"
 
 
 def _to_product_public(
@@ -557,3 +570,130 @@ def merchant_delete_modifier(
     session.delete(modifier)
     session.commit()
     return Message(message="Modifier deleted successfully")
+
+
+# --- Product Photo Upload (Admin & Staff/Merchant ONLY) ---
+@router.post(
+    "/catalog/upload-product-image",
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+)
+async def upload_product_image(file: UploadFile = File(...)) -> dict[str, Any]:
+    ext = Path((file.filename or "").strip()).suffix.lower()
+    if ext not in {".jpg", ".jpeg", ".png", ".webp"}:
+        raise HTTPException(
+            status_code=400,
+            detail="Định dạng ảnh không hợp lệ. Chỉ chấp nhận JPG, JPEG, PNG hoặc WebP.",
+        )
+    raw = await file.read()
+    if not raw or len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="Ảnh rỗng hoặc vượt quá dung lượng tối đa 5 MB.",
+        )
+    try:
+        im = Image.open(io.BytesIO(raw))
+        im.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(status_code=400, detail="File ảnh không hợp lệ.")
+    if (im.format or "").upper() not in {"JPEG", "PNG", "WEBP"}:
+        raise HTTPException(status_code=400, detail="Nội dung ảnh không đúng định dạng.")
+    w, h = im.size
+    if w < 80 or h < 80 or w > 4096 or h > 4096:
+        raise HTTPException(status_code=400, detail="Kích thước ảnh phải từ 80px đến 4096px.")
+
+    # Crop nicely to 16:10 restaurant menu ratio (640x420)
+    rgb = im.convert("RGB")
+    target_ratio = 640 / 420
+    cur_ratio = rgb.width / rgb.height
+    if cur_ratio > target_ratio:
+        new_w = int(rgb.height * target_ratio)
+        left = (rgb.width - new_w) // 2
+        rgb = rgb.crop((left, 0, left + new_w, rgb.height))
+    else:
+        new_h = int(rgb.width / target_ratio)
+        top = (rgb.height - new_h) // 2
+        rgb = rgb.crop((0, top, rgb.width, top + new_h))
+    rgb = rgb.resize((640, 420), Image.Resampling.LANCZOS)
+
+    PRODUCT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    fname = f"{uuid.uuid4().hex[:16]}.jpg"
+    rgb.save(PRODUCT_UPLOADS_DIR / fname, format="JPEG", quality=90)
+    return {
+        "image_url": f"/uploads/products/{fname}",
+        "width": 640,
+        "height": 420,
+        "size_bytes": len(raw),
+    }
+
+
+# --- Admin Full Menu & Product Management ---
+@router.get(
+    "/admin/products",
+    response_model=ProductsPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_list_all_products(
+    session: SessionDep,
+    store_id: uuid.UUID | None = Query(default=None),
+) -> Any:
+    stmt = select(Product)
+    if store_id is not None:
+        stmt = stmt.where(Product.store_id == store_id)
+    stmt = stmt.order_by(col(Product.created_at).desc())
+    rows = list(session.exec(stmt).all())
+    return ProductsPublic(
+        data=[_to_product_public(p) for p in rows],
+        count=len(rows),
+    )
+
+
+@router.post(
+    "/admin/stores/{store_id}/products",
+    response_model=ProductPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_create_product(
+    store_id: uuid.UUID,
+    payload: ProductCreate,
+    session: SessionDep,
+    background_tasks: BackgroundTasks,
+) -> Any:
+    store = session.get(Store, store_id)
+    if not store:
+        raise HTTPException(status_code=404, detail="Store not found")
+    if payload.fulfillment_type == FulfillmentType.STANDARD and payload.stock_quantity is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Sản phẩm DIY/Nguyên liệu cần nhập số lượng tồn kho.",
+        )
+    product = Product.model_validate(payload, update={"store_id": store.id})
+    session.add(product)
+    session.commit()
+    session.refresh(product)
+    background_tasks.add_task(reindex_product_embedding, product.id)
+    return _to_product_public(product)
+
+
+@router.delete(
+    "/admin/products/{product_id}",
+    response_model=Message,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_delete_product(
+    product_id: uuid.UUID,
+    session: SessionDep,
+) -> Message:
+    product = session.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    referenced = session.exec(
+        select(OrderItem.id).where(OrderItem.product_id == product.id)
+    ).first()
+    if referenced:
+        product.is_active = False
+        session.add(product)
+        session.commit()
+        return Message(message="Sản phẩm đã có trong đơn hàng nên đã chuyển sang tạm ẩn.")
+    session.delete(product)
+    session.commit()
+    return Message(message="Đã xóa món ăn thành công.")

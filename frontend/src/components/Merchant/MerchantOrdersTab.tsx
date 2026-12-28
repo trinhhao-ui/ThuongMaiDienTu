@@ -47,6 +47,7 @@ interface MerchantOrdersTabProps {
   subOrders: SubOrderPublic[]
   enableMockShipping: boolean
   pendingSubOrderId: string | null
+  isAdmin?: boolean
   onUpdateStatus: (id: string, status: OrderStatus, reason?: string) => void
   onDispatch3pl: (id: string) => void
   onSimulateWebhook: (id: string, eventStatus: CarrierStatus) => void
@@ -56,6 +57,7 @@ export function MerchantOrdersTab({
   subOrders,
   enableMockShipping,
   pendingSubOrderId,
+  isAdmin = false,
   onUpdateStatus,
   onDispatch3pl,
   onSimulateWebhook,
@@ -85,9 +87,11 @@ export function MerchantOrdersTab({
                 <TableHead className="w-[110px]">Đơn con</TableHead>
                 <TableHead className="w-[120px]">Luồng &amp; TT</TableHead>
                 <TableHead>Món đặt</TableHead>
-                <TableHead className="w-[100px] whitespace-nowrap">
-                  Thực nhận
-                </TableHead>
+                {isAdmin && (
+                  <TableHead className="w-[100px] whitespace-nowrap">
+                    Thực nhận
+                  </TableHead>
+                )}
                 <TableHead className="w-[170px]">
                   Trạng thái &amp; 3PL
                 </TableHead>
@@ -162,15 +166,17 @@ export function MerchantOrdersTab({
                         })
                         .join(", ")}
                     </TableCell>
-                    <TableCell
-                      className={`align-top whitespace-nowrap font-semibold ${
-                        so.status === "CANCELLED"
-                          ? "text-muted-foreground line-through"
-                          : "text-emerald-600"
-                      }`}
-                    >
-                      {formatVnd(so.merchant_payout)}
-                    </TableCell>
+                    {isAdmin && (
+                      <TableCell
+                        className={`align-top whitespace-nowrap font-semibold ${
+                          so.status === "CANCELLED"
+                            ? "text-muted-foreground line-through"
+                            : "text-emerald-600"
+                        }`}
+                      >
+                        {formatVnd(so.merchant_payout)}
+                      </TableCell>
+                    )}
                     <TableCell className="max-w-[180px] align-top whitespace-normal">
                       <div className="flex flex-col gap-1">
                         <Badge

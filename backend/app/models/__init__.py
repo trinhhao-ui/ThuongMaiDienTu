@@ -16,6 +16,7 @@ from app.models.cart import (
     CartItemUpdate,
     CartPublic,
     CartType,
+    CustomPizzaCartRequest,
 )
 from app.models.catalog import (
     FulfillmentType,
@@ -38,6 +39,15 @@ from app.models.catalog import (
     ProductsPublic,
     ProductUpdate,
     UserFavorite,
+)
+from app.models.ingredient import (
+    Ingredient,
+    IngredientBase,
+    IngredientCategory,
+    IngredientCreate,
+    IngredientPublic,
+    IngredientsPublic,
+    IngredientUpdate,
 )
 from app.models.order import (
     CheckoutIdempotency,
@@ -162,11 +172,19 @@ __all__ = [
     "CartItemUpdate",
     "CartPublic",
     "CartType",
+    "CustomPizzaCartRequest",
     "CheckoutIdempotency",
     "CheckoutRequest",
     "DeliveryMode",
     "DiscountType",
     "FulfillmentType",
+    "Ingredient",
+    "IngredientBase",
+    "IngredientCategory",
+    "IngredientCreate",
+    "IngredientPublic",
+    "IngredientsPublic",
+    "IngredientUpdate",
     "Message",
     "MockPaymentRequest",
     "Modifier",

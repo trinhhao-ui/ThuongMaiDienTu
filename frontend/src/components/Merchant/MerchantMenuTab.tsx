@@ -1,5 +1,21 @@
-import { Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { useMutation } from "@tanstack/react-query"
+import axios, { AxiosError } from "axios"
+import {
+  Loader2,
+  Pencil,
+  Plus,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+} from "lucide-react"
+import { useRef, useState } from "react"
+import { toast } from "sonner"
+
+const apiBase = import.meta.env.VITE_API_URL || ""
+function authHeaders() {
+  const token = localStorage.getItem("access_token")
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
 
 import type {
   FulfillmentType,
@@ -55,6 +71,9 @@ export function MerchantMenuTab({
   const [prodStock, setProdStock] = useState("20")
   const [prodWeight, setProdWeight] = useState("500")
   const [prodHalf, setProdHalf] = useState(true)
+  const [prodImage, setProdImage] = useState("")
+  const addFileRef = useRef<HTMLInputElement | null>(null)
+  const editFileRef = useRef<HTMLInputElement | null>(null)
 
   const [stockEdits, setStockEdits] = useState<Record<string, string>>({})
   const [editingProd, setEditingProd] = useState<ProductPublic | null>(null)
@@ -63,6 +82,44 @@ export function MerchantMenuTab({
   const [editDesc, setEditDesc] = useState("")
   const [editWeight, setEditWeight] = useState("500")
   const [editImage, setEditImage] = useState("")
+
+  const uploadPhotoMutation = useMutation({
+    mutationFn: async ({
+      file,
+      target,
+    }: {
+      file: File
+      target: "add" | "edit"
+    }) => {
+      const form = new FormData()
+      form.append("file", file)
+      const res = await axios.post<{ image_url: string }>(
+        `${apiBase}/api/v1/catalog/upload-product-image`,
+        form,
+        {
+          headers: { ...authHeaders(), "Content-Type": "multipart/form-data" },
+        },
+      )
+      return { image_url: res.data.image_url, target }
+    },
+    onSuccess: ({ image_url, target }) => {
+      if (target === "add") {
+        setProdImage(image_url)
+      } else {
+        setEditImage(image_url)
+      }
+      toast.success("Đã tải ảnh món ăn lên thành công!")
+    },
+    onError: (err) => {
+      const detail =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : undefined
+      toast.error(
+        detail || "Không thể tải ảnh món ăn (chỉ hỗ trợ JPG/PNG/WebP ≤ 5MB)",
+      )
+    },
+  })
 
   const openEditDialog = (p: ProductPublic) => {
     setEditingProd(p)
@@ -149,7 +206,53 @@ export function MerchantMenuTab({
               Cho phép ghép Half-and-Half
             </Label>
           )}
-          <div className="flex items-end">
+          <div className="md:col-span-2">
+            <Label>Ảnh món ăn (tải từ máy tính)</Label>
+            <div className="mt-1 flex flex-wrap items-center gap-3">
+              <input
+                ref={addFileRef}
+                type="file"
+                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  if (file) {
+                    uploadPhotoMutation.mutate({ file, target: "add" })
+                  }
+                  e.target.value = ""
+                }}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={uploadPhotoMutation.isPending}
+                onClick={() => addFileRef.current?.click()}
+              >
+                {uploadPhotoMutation.isPending ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Upload className="size-4" />
+                )}
+                {prodImage ? "Thay ảnh khác" : "Tải ảnh món ăn lên"}
+              </Button>
+              {prodImage && (
+                <img
+                  src={prodImage}
+                  alt="Xem trước ảnh món"
+                  className="h-11 w-16 rounded-md border object-cover"
+                />
+              )}
+              <Input
+                className="min-w-[200px] flex-1"
+                placeholder="Hoặc dán đường dẫn ảnh..."
+                value={prodImage}
+                onChange={(e) => setProdImage(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="flex items-end md:col-span-2">
             <Button
               className="w-full bg-orange-600 hover:bg-orange-700"
               disabled={!prodName.trim() || isCreating}
@@ -164,10 +267,12 @@ export function MerchantMenuTab({
                     prodType === "STANDARD"
                       ? Math.max(0, Number(prodStock) || 0)
                       : null,
+                  image_url: prodImage.trim() || null,
                   is_half_eligible: prodType === "INSTANT" ? prodHalf : false,
                 })
                 setProdName("")
                 setProdDesc("")
+                setProdImage("")
               }}
             >
               Lưu sản phẩm
@@ -197,12 +302,21 @@ export function MerchantMenuTab({
                 return (
                   <TableRow key={p.id}>
                     <TableCell className="font-medium">
-                      {p.name}
-                      {p.is_half_eligible && (
-                        <Badge variant="secondary" className="ml-2 text-xs">
-                          Half-and-Half
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-2.5">
+                        <img
+                          src={p.image_url || "/images/hero-pizza.jpg"}
+                          alt={p.name}
+                          className="h-10 w-14 shrink-0 rounded-md border object-cover"
+                        />
+                        <div>
+                          <div>{p.name}</div>
+                          {p.is_half_eligible && (
+                            <Badge variant="secondary" className="mt-0.5 text-[10px]">
+                              Half-and-Half
+                            </Badge>
+                          )}
+                        </div>
+                      </div>
                     </TableCell>
                     <TableCell>
                       <Badge variant="outline">{p.fulfillment_type}</Badge>
@@ -353,9 +467,47 @@ export function MerchantMenuTab({
               />
             </div>
             <div>
-              <Label>Đường dẫn ảnh (URL)</Label>
+              <Label>Ảnh món ăn</Label>
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <input
+                  ref={editFileRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) {
+                      uploadPhotoMutation.mutate({ file, target: "edit" })
+                    }
+                    e.target.value = ""
+                  }}
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="gap-1.5"
+                  disabled={uploadPhotoMutation.isPending}
+                  onClick={() => editFileRef.current?.click()}
+                >
+                  {uploadPhotoMutation.isPending ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="size-3.5" />
+                  )}
+                  Tải ảnh mới từ máy
+                </Button>
+                {editImage && (
+                  <img
+                    src={editImage}
+                    alt="Xem trước"
+                    className="h-10 w-14 rounded border object-cover"
+                  />
+                )}
+              </div>
               <Input
-                placeholder="/images/pizza-margherita.svg"
+                className="mt-2"
+                placeholder="/images/menu/pepperoni.jpg"
                 value={editImage}
                 onChange={(e) => setEditImage(e.target.value)}
               />

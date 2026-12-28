@@ -109,6 +109,7 @@ def _build_sub_orders_public_batch(
                 quantity=i.quantity,
                 line_total=i.line_total,
                 note=i.note,
+                custom_config=i.custom_config,
                 modifiers=mods_by_item[i.id],
             )
         )

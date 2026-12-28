@@ -22,6 +22,7 @@ import {
   Store as StoreIcon,
   TicketPercent,
   Users,
+  UtensilsCrossed,
   Video,
   MessageSquare,
 } from "lucide-react"
@@ -48,6 +49,7 @@ import {
 } from "@/components/Admin/AdminBomAndMediaTab"
 import { AdminBookingsManager } from "@/components/Admin/AdminBookingsManager"
 import { AdminHeroVideoManager } from "@/components/Admin/AdminHeroVideoManager"
+import { AdminIngredientsTab } from "@/components/Admin/AdminIngredientsTab"
 import { AdminMarketingTab } from "@/components/Admin/AdminMarketingTab"
 import { AdminOperationsTab } from "@/components/Admin/AdminOperationsTab"
 import { AdminOrdersTab } from "@/components/Admin/AdminOrdersTab"
@@ -434,6 +436,10 @@ function AdminDashboardPage() {
                 <BarChart3 className="size-4" />
                 Dashboard &amp; Đối soát
               </TabsTrigger>
+              <TabsTrigger value="INGREDIENTS" className="gap-1.5">
+                <UtensilsCrossed className="size-4" />
+                Nguyên liệu Builder
+              </TabsTrigger>
               <TabsTrigger value="PRODUCTS" className="gap-1.5">
                 <Pizza className="size-4" />
                 Sản phẩm
@@ -507,6 +513,12 @@ function AdminDashboardPage() {
               <AdminSupportTab />
             </TabsContent>
           </>
+        )}
+
+        {isAdmin && (
+          <TabsContent value="INGREDIENTS" className="mt-4">
+            <AdminIngredientsTab />
+          </TabsContent>
         )}
 
         {isAdmin && (

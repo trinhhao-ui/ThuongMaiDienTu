@@ -6,10 +6,12 @@ import {
   Heart,
   Home,
   Info,
+  Phone,
   Pizza,
   Radio,
   ReceiptText,
   ShieldCheck,
+  Sparkles,
   Store,
   Zap,
 } from "lucide-react"
@@ -42,14 +44,20 @@ export function AppSidebar() {
   const items: Item[] = [
     { icon: Home, title: "Trang chủ", path: "/" },
     { icon: Pizza, title: "Thực đơn & 3D Pizza", path: "/menu" },
+    { icon: Sparkles, title: "Tự tạo Pizza (Builder)", path: "/builder" },
     { icon: Zap, title: "Khuyến mãi & Flash Sale", path: "/promotions" },
     { icon: CalendarHeart, title: "Đặt bàn & Tiệc Sinh Nhật", path: "/booking" },
     { icon: Radio, title: "Pizza Tracker", path: "/track" },
     { icon: HeadphonesIcon, title: "Hỗ trợ & Khiếu nại", path: "/support" },
     { icon: Info, title: "Giới thiệu & Chính sách", path: "/about" },
+    { icon: Phone, title: "Liên hệ", path: "/contact" },
   ]
 
-  if (loggedIn) {
+  const role = currentUser?.role ?? ""
+  const isAdmin = Boolean(role === "ADMIN" || currentUser?.is_superuser)
+  const isStaff = Boolean(role === "MERCHANT" && !isAdmin)
+
+  if (loggedIn && !isAdmin && !isStaff) {
     items.push(
       { icon: Award, title: "Điểm thưởng & Hạng", path: "/loyalty" },
       { icon: Heart, title: "Món yêu thích", path: "/favorites" },
@@ -58,7 +66,6 @@ export function AppSidebar() {
     )
   }
 
-  const role = currentUser?.role ?? ""
   if (role === "MERCHANT" || role === "ADMIN" || currentUser?.is_superuser) {
     items.push({ icon: Store, title: "Kênh Người Bán", path: "/merchant" })
   }

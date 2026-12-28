@@ -22,6 +22,8 @@ from app.services.state_machine import expire_unpaid_online_orders
 
 logger = logging.getLogger(__name__)
 FRONTEND_DIR = Path(__file__).parent / "frontend"
+UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
+UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 _EXPIRY_POLL_SECONDS = 300
 
 
@@ -87,8 +89,6 @@ app.add_middleware(
 )
 
 app.include_router(api_router, prefix=settings.API_V1_STR)
-UPLOADS_DIR = Path(__file__).resolve().parent.parent / "uploads"
-UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=UPLOADS_DIR), name="uploads")
 if FRONTEND_DIR.is_dir():
     app.frontend("/", directory=FRONTEND_DIR)

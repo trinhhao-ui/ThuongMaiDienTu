@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import {
   ChefHat,
   DollarSign,
+  ImagePlus,
   Package,
   Power,
   Settings,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react"
 
 import { UsersService } from "@/client"
+import { AdminIngredientsTab } from "@/components/Admin/AdminIngredientsTab"
 import {
   CardGridSkeleton,
   QueryErrorState,
@@ -31,7 +33,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { useMerchantPortal } from "@/hooks/useMerchantPortal"
 import { formatVnd, STORE_STATUS_LABELS } from "@/lib/format"
 
@@ -56,6 +58,10 @@ export const Route = createFileRoute("/_layout/merchant")({
 })
 
 function MerchantPortal() {
+  const { user: currentUser } = useAuth()
+  const isAdmin = Boolean(
+    currentUser?.is_superuser || currentUser?.role === "ADMIN",
+  )
   const m = useMerchantPortal()
 
   if (m.storeQuery.isLoading) {
@@ -103,8 +109,10 @@ function MerchantPortal() {
             </Badge>
           </div>
           <p className="text-sm text-muted-foreground">
-            {store.address}, {store.district} · Hoa hồng sàn:{" "}
-            {Math.round((store.commission_rate ?? 0.15) * 100)}%
+            {store.address}, {store.district}
+            {isAdmin
+              ? ` · Hoa hồng sàn: ${Math.round((store.commission_rate ?? 0.15) * 100)}%`
+              : " · Cổng vận hành Nhân viên bếp & Thực đơn"}
           </p>
         </div>
 
@@ -157,7 +165,7 @@ function MerchantPortal() {
         )}
       </div>
 
-      {dash && (
+      {isAdmin && dash ? (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Card className="min-w-0">
             <CardHeader className="pb-2">
@@ -195,6 +203,33 @@ function MerchantPortal() {
             </CardHeader>
           </Card>
         </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Card className="min-w-0">
+            <CardHeader className="pb-2">
+              <CardDescription>Đơn hàng chi nhánh</CardDescription>
+              <CardTitle className="truncate text-2xl">
+                {m.subOrdersQuery.data?.count ?? 0} đơn
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card className="min-w-0">
+            <CardHeader className="pb-2">
+              <CardDescription>Món đang quản lý</CardDescription>
+              <CardTitle className="truncate text-2xl text-[#C83E2B]">
+                {m.productsQuery.data?.count ?? 0} món
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card className="min-w-0">
+            <CardHeader className="pb-2">
+              <CardDescription>Trạng thái bếp</CardDescription>
+              <CardTitle className="truncate text-2xl text-emerald-600">
+                {store.is_accepting_orders ? "Đang nhận đơn" : "Tạm ngưng"}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
       )}
 
       <Tabs defaultValue="ORDERS" className="w-full min-w-0">
@@ -207,14 +242,20 @@ function MerchantPortal() {
             <Package className="size-4" />
             Menu &amp; Tồn kho ({m.productsQuery.data?.count ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="PIZZA_IMAGES" className="gap-1.5">
+            <ImagePlus className="size-4" />
+            Quản lý Hình ảnh Pizza
+          </TabsTrigger>
           <TabsTrigger value="VOUCHERS" className="gap-1.5">
             <TicketPercent className="size-4" />
             Voucher Quán ({m.vouchersQuery.data?.count ?? 0})
           </TabsTrigger>
-          <TabsTrigger value="LEDGER" className="gap-1.5">
-            <DollarSign className="size-4" />
-            Lịch sử Đối soát
-          </TabsTrigger>
+          {isAdmin && (
+            <TabsTrigger value="LEDGER" className="gap-1.5">
+              <DollarSign className="size-4" />
+              Lịch sử Đối soát
+            </TabsTrigger>
+          )}
           <TabsTrigger value="SETTINGS" className="gap-1.5">
             <Settings className="size-4" />
             Cài đặt quán
@@ -226,6 +267,7 @@ function MerchantPortal() {
             subOrders={m.subOrdersQuery.data?.data ?? []}
             enableMockShipping={enableMockShipping}
             pendingSubOrderId={m.pendingSubOrderId}
+            isAdmin={isAdmin}
             onUpdateStatus={(id, status, reason) =>
               m.updateOrderStatusMutation.mutate({ id, status, reason })
             }
@@ -250,6 +292,10 @@ function MerchantPortal() {
             }
             onOpenModifiers={(p) => m.setModProduct(p)}
           />
+        </TabsContent>
+
+        <TabsContent value="PIZZA_IMAGES" className="mt-4 w-full min-w-0">
+          <AdminIngredientsTab />
         </TabsContent>
 
         <TabsContent value="VOUCHERS" className="mt-4 w-full min-w-0">

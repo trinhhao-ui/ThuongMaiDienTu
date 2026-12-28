@@ -73,7 +73,10 @@ function Login() {
 
   const onSubmit = (data: FormData) => {
     if (loginMutation.isPending) return
-    loginMutation.mutate(data)
+    loginMutation.mutate({
+      username: data.username.trim(),
+      password: data.password.trim(),
+    })
   }
 
   return (

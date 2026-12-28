@@ -12,12 +12,15 @@ from app.models.cart import (
     CartItemUpdate,
     CartPublic,
     CartType,
+    CustomPizzaCartRequest,
 )
 from app.models.catalog import FulfillmentType, Product
 from app.services.cart_service import (
+    add_custom_pizza_to_cart,
     add_item_to_cart,
     build_cart_public,
     get_or_create_cart,
+    update_custom_pizza_in_cart,
 )
 
 router = APIRouter(prefix="/carts", tags=["carts"])
@@ -40,6 +43,25 @@ def add_cart_item(
     current_user: CurrentUser,
 ) -> Any:
     return add_item_to_cart(session, current_user.id, payload)
+
+
+@router.post("/custom-pizza", response_model=CartPublic)
+def add_custom_pizza_item(
+    payload: CustomPizzaCartRequest,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    return add_custom_pizza_to_cart(session, current_user.id, payload)
+
+
+@router.put("/custom-pizza/{item_id}", response_model=CartPublic)
+def edit_custom_pizza_item(
+    item_id: uuid.UUID,
+    payload: CustomPizzaCartRequest,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    return update_custom_pizza_in_cart(session, current_user.id, item_id, payload)
 
 
 @router.patch("/items/{item_id}", response_model=CartPublic)

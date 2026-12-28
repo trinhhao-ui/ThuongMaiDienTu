@@ -18,7 +18,9 @@ import { Route as LayoutIndexRouteImport } from './routes/_layout/index'
 import { Route as LayoutAboutRouteImport } from './routes/_layout/about'
 import { Route as LayoutAdminRouteImport } from './routes/_layout/admin'
 import { Route as LayoutBookingRouteImport } from './routes/_layout/booking'
+import { Route as LayoutBuilderRouteImport } from './routes/_layout/builder'
 import { Route as LayoutCheckoutRouteImport } from './routes/_layout/checkout'
+import { Route as LayoutContactRouteImport } from './routes/_layout/contact'
 import { Route as LayoutFavoritesRouteImport } from './routes/_layout/favorites'
 import { Route as LayoutLoyaltyRouteImport } from './routes/_layout/loyalty'
 import { Route as LayoutMenuRouteImport } from './routes/_layout/menu'
@@ -76,9 +78,19 @@ const LayoutBookingRoute = LayoutBookingRouteImport.update({
   path: '/booking',
   getParentRoute: () => LayoutRoute,
 } as any)
+const LayoutBuilderRoute = LayoutBuilderRouteImport.update({
+  id: '/builder',
+  path: '/builder',
+  getParentRoute: () => LayoutRoute,
+} as any)
 const LayoutCheckoutRoute = LayoutCheckoutRouteImport.update({
   id: '/checkout',
   path: '/checkout',
+  getParentRoute: () => LayoutRoute,
+} as any)
+const LayoutContactRoute = LayoutContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutFavoritesRoute = LayoutFavoritesRouteImport.update({
@@ -152,7 +164,9 @@ export interface FileRoutesByFullPath {
   '/about': typeof LayoutAboutRoute
   '/admin': typeof LayoutAdminRoute
   '/booking': typeof LayoutBookingRoute
+  '/builder': typeof LayoutBuilderRoute
   '/checkout': typeof LayoutCheckoutRoute
+  '/contact': typeof LayoutContactRoute
   '/favorites': typeof LayoutFavoritesRoute
   '/loyalty': typeof LayoutLoyaltyRoute
   '/menu': typeof LayoutMenuRoute
@@ -174,7 +188,9 @@ export interface FileRoutesByTo {
   '/about': typeof LayoutAboutRoute
   '/admin': typeof LayoutAdminRoute
   '/booking': typeof LayoutBookingRoute
+  '/builder': typeof LayoutBuilderRoute
   '/checkout': typeof LayoutCheckoutRoute
+  '/contact': typeof LayoutContactRoute
   '/favorites': typeof LayoutFavoritesRoute
   '/loyalty': typeof LayoutLoyaltyRoute
   '/menu': typeof LayoutMenuRoute
@@ -199,7 +215,9 @@ export interface FileRoutesById {
   '/_layout/about': typeof LayoutAboutRoute
   '/_layout/admin': typeof LayoutAdminRoute
   '/_layout/booking': typeof LayoutBookingRoute
+  '/_layout/builder': typeof LayoutBuilderRoute
   '/_layout/checkout': typeof LayoutCheckoutRoute
+  '/_layout/contact': typeof LayoutContactRoute
   '/_layout/favorites': typeof LayoutFavoritesRoute
   '/_layout/loyalty': typeof LayoutLoyaltyRoute
   '/_layout/menu': typeof LayoutMenuRoute
@@ -225,7 +243,9 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/booking'
+    | '/builder'
     | '/checkout'
+    | '/contact'
     | '/favorites'
     | '/loyalty'
     | '/menu'
@@ -247,7 +267,9 @@ export interface FileRouteTypes {
     | '/about'
     | '/admin'
     | '/booking'
+    | '/builder'
     | '/checkout'
+    | '/contact'
     | '/favorites'
     | '/loyalty'
     | '/menu'
@@ -271,7 +293,9 @@ export interface FileRouteTypes {
     | '/_layout/about'
     | '/_layout/admin'
     | '/_layout/booking'
+    | '/_layout/builder'
     | '/_layout/checkout'
+    | '/_layout/contact'
     | '/_layout/favorites'
     | '/_layout/loyalty'
     | '/_layout/menu'
@@ -360,11 +384,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutBookingRouteImport
       parentRoute: typeof LayoutRoute
     }
+    '/_layout/builder': {
+      id: '/_layout/builder'
+      path: '/builder'
+      fullPath: '/builder'
+      preLoaderRoute: typeof LayoutBuilderRouteImport
+      parentRoute: typeof LayoutRoute
+    }
     '/_layout/checkout': {
       id: '/_layout/checkout'
       path: '/checkout'
       fullPath: '/checkout'
       preLoaderRoute: typeof LayoutCheckoutRouteImport
+      parentRoute: typeof LayoutRoute
+    }
+    '/_layout/contact': {
+      id: '/_layout/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof LayoutContactRouteImport
       parentRoute: typeof LayoutRoute
     }
     '/_layout/favorites': {
@@ -458,7 +496,9 @@ interface LayoutRouteChildren {
   LayoutAboutRoute: typeof LayoutAboutRoute
   LayoutAdminRoute: typeof LayoutAdminRoute
   LayoutBookingRoute: typeof LayoutBookingRoute
+  LayoutBuilderRoute: typeof LayoutBuilderRoute
   LayoutCheckoutRoute: typeof LayoutCheckoutRoute
+  LayoutContactRoute: typeof LayoutContactRoute
   LayoutFavoritesRoute: typeof LayoutFavoritesRoute
   LayoutLoyaltyRoute: typeof LayoutLoyaltyRoute
   LayoutMenuRoute: typeof LayoutMenuRoute
@@ -478,7 +518,9 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutAboutRoute: LayoutAboutRoute,
   LayoutAdminRoute: LayoutAdminRoute,
   LayoutBookingRoute: LayoutBookingRoute,
+  LayoutBuilderRoute: LayoutBuilderRoute,
   LayoutCheckoutRoute: LayoutCheckoutRoute,
+  LayoutContactRoute: LayoutContactRoute,
   LayoutFavoritesRoute: LayoutFavoritesRoute,
   LayoutLoyaltyRoute: LayoutLoyaltyRoute,
   LayoutMenuRoute: LayoutMenuRoute,

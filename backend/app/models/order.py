@@ -202,6 +202,10 @@ class OrderItem(SQLModel, table=True):
     quantity: int = Field(ge=1)
     line_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     note: str | None = Field(default=None, max_length=300)
+    custom_config: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
 
 
 class OrderStatusHistory(SQLModel, table=True):
@@ -290,6 +294,7 @@ class OrderItemPublic(SQLModel):
     quantity: int
     line_total: int
     note: str | None = None
+    custom_config: dict[str, Any] | None = None
     modifiers: list[OrderItemModifierPublic] = []
 
 
