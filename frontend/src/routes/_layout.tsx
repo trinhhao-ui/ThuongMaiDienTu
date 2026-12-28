@@ -238,23 +238,23 @@ function Layout() {
         {/* Flagship Sticky Woodfire Charcoal Header (High contrast, zero glare!) */}
         <header className="sticky top-0 z-30 border-b border-[#3A2B24] bg-[#1F1714]/96 text-[#FFF4E5] shadow-md backdrop-blur-md">
           <div className="mx-auto flex h-[72px] max-w-[1320px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-            <div className="flex min-w-0 items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2.5">
               <SidebarTrigger
-                className="-ml-1 rounded-full text-[#FFF4E5]/85 hover:bg-white/10 hover:text-[#F4B860]"
+                className="-ml-1 shrink-0 rounded-full text-[#FFF4E5]/85 hover:bg-white/10 hover:text-[#F4B860]"
                 title="Mở menu điều hướng"
               />
               <Link
                 to="/"
                 className="flex shrink-0 items-center gap-2 transition hover:opacity-90"
               >
-                <Logo variant="full" />
+                <Logo variant="full" asLink={false} />
               </Link>
             </div>
 
             {/* Center Brand Navigation */}
             <nav
               aria-label="Điều hướng chính"
-              className="hidden items-center gap-1 xl:flex"
+              className="hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex"
             >
               {navItems.map((item) => {
                 const Icon = item.icon

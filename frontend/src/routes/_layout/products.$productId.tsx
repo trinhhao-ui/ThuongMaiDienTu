@@ -22,6 +22,7 @@ import { CartsService, CatalogService, ReviewsService } from "@/client"
 import { ProductCard } from "@/components/Catalog/ProductCard"
 import { QueryErrorState } from "@/components/Common/QueryState"
 import {
+  inferPizzaBaseFromProduct,
   Pizza3DCanvas,
   type PizzaSauce3D,
   parseModifiersTo3D,
@@ -63,7 +64,7 @@ function ProductDetailPage() {
   const [storeConflictMsg, setStoreConflictMsg] = useState<string | null>(null)
   const [viewMode, setViewMode] = useState<"3d" | "photo">("3d")
   const [activePhotoIdx, setActivePhotoIdx] = useState(0)
-  const [sauceOverride, setSauceOverride] = useState<PizzaSauce3D | null>(null)
+  const [selectedSauces, setSelectedSauces] = useState<PizzaSauce3D[]>(["tomato"])
   const [bakingPulse, setBakingPulse] = useState(0)
   const [pantryStep, setPantryStep] = useState<
     "base" | "sauce" | "cheese" | "toppings"
@@ -119,11 +120,16 @@ function ProductDetailPage() {
   useEffect(() => {
     setQuantity(1)
     setNote("")
+    setPantryStep("base")
+    setActivePhotoIdx(0)
     setStoreConflictMsg(null)
     if (!product) {
+      setSelectedSauces(["tomato"])
       setSelectedModifiers({})
       return
     }
+    const inferred = inferPizzaBaseFromProduct(product.name, product.category)
+    setSelectedSauces([inferred.sauce])
     const defaults: Record<string, string[]> = {}
     for (const grp of product.modifier_groups ?? []) {
       if (grp.is_required && grp.modifiers && grp.modifiers.length > 0) {
@@ -195,17 +201,61 @@ function ProductDetailPage() {
     })
   }
 
+  const missingRequiredGroup = useMemo(() => {
+    for (const grp of product?.modifier_groups ?? []) {
+      const minNeed = grp.is_required ? Math.max(1, grp.min_select ?? 1) : 0
+      const pickedCount = (selectedModifiers[grp.id] ?? []).length
+      if (pickedCount < minNeed) return grp.name
+    }
+    return null
+  }, [product, selectedModifiers])
+
+  const SAUCE_LABELS: Record<PizzaSauce3D, string> = {
+    tomato: "Cà chua Ý",
+    pesto: "Pesto Húng Quế",
+    bbq: "BBQ Khói",
+    cream: "Kem Truffle",
+  }
+
+  const toggleSauce = (sauce: PizzaSauce3D) => {
+    setSelectedSauces((prev) => {
+      if (prev.includes(sauce)) {
+        if (prev.length <= 1) {
+          toast.info("Bánh cần giữ ít nhất 1 loại xốt")
+          return prev
+        }
+        return prev.filter((s) => s !== sauce)
+      }
+      return [...prev, sauce].slice(0, 4)
+    })
+  }
+
+  const sauceLayoutLabel =
+    selectedSauces.length === 1
+      ? "1 vị nguyên bánh"
+      : selectedSauces.length === 2
+        ? "2 vị (Half & Half)"
+        : selectedSauces.length === 3
+          ? "3 vị chia đều"
+          : "4 vị (4 góc)"
+
   const addMutation = useMutation({
-    mutationFn: (replaceCart: boolean) =>
-      CartsService.addCartItem({
+    mutationFn: (replaceCart: boolean) => {
+      const sauceTag =
+        isPizza && selectedSauces.length > 0
+          ? `[Xốt (${selectedSauces.length} vị): ${selectedSauces.map((s) => SAUCE_LABELS[s]).join(" + ")}]`
+          : ""
+      const combinedNote = [sauceTag, note.trim()].filter(Boolean).join(" · ")
+      return CartsService.addCartItem({
         body: {
           product_id: product!.id,
           quantity,
           selected_modifier_ids: allSelectedModifierIds,
-          note: note.trim() || undefined,
+          note: combinedNote || undefined,
           replace_cart: replaceCart,
         },
-      }),
+      })
+    },
     onSuccess: () => {
       toast.success("Đã thêm vào giỏ hàng!")
       setStoreConflictMsg(null)
@@ -328,14 +378,46 @@ function ProductDetailPage() {
                   onClick={() => setViewMode("photo")}
                 >
                   <Camera className="size-3.5" />
-                  Ảnh chụp sản phẩm (4 góc)
+                  Ảnh sản phẩm
                 </Button>
               </div>
-              <Badge variant="outline" className="text-[11px]">
-                {PIZZA_SIZE_SPECS[parsed3D.size].diameterCm}cm ·{" "}
-                {PIZZA_SIZE_SPECS[parsed3D.size].slices} miếng ·{" "}
-                {CRUST_SPECS[parsed3D.crust].rimThicknessMm}mm viền
-              </Badge>
+              {viewMode === "3d" && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mr-1 text-xs font-semibold text-muted-foreground">
+                    Xốt ({selectedSauces.length}/4):
+                  </span>
+                  {(
+                    [
+                      { key: "tomato", label: "Cà chua", dot: "bg-red-600" },
+                      { key: "pesto", label: "Pesto", dot: "bg-emerald-600" },
+                      { key: "bbq", label: "BBQ Khói", dot: "bg-amber-900" },
+                      { key: "cream", label: "Kem Truffle", dot: "bg-amber-200" },
+                    ] as const
+                  ).map((s) => {
+                    const active = selectedSauces.includes(s.key)
+                    return (
+                      <Button
+                        key={s.key}
+                        type="button"
+                        size="sm"
+                        variant={active ? "default" : "outline"}
+                        className={`h-7 gap-1.5 px-2.5 text-[11px] font-semibold ${
+                          active
+                            ? "bg-red-600 text-white hover:bg-red-700"
+                            : ""
+                        }`}
+                        onClick={() => toggleSauce(s.key)}
+                      >
+                        <span
+                          className={`size-2.5 rounded-full border border-white/40 ${s.dot}`}
+                        />
+                        {s.label}
+                        {active && <Check className="size-3" />}
+                      </Button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -346,7 +428,7 @@ function ProductDetailPage() {
               fallbackImageUrl={product.image_url}
               size={parsed3D.size}
               crust={parsed3D.crust}
-              sauceOverride={sauceOverride}
+              sauces={selectedSauces}
               toppings={parsed3D.extraToppings}
               bakingPulse={bakingPulse}
               heightClass="h-[400px] sm:h-[500px]"
@@ -399,53 +481,25 @@ function ProductDetailPage() {
           })()}
 
           {isPizza && (
-            <div className="space-y-2.5 rounded-xl border bg-amber-50/70 p-3.5 text-xs dark:bg-stone-900">
-              {viewMode === "3d" && (
-                <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b">
-                  <span className="mr-1 font-semibold text-foreground">
-                    Thử xốt trên mô hình 3D:
-                  </span>
-                  {(
-                    [
-                      { key: "tomato", label: "Cà chua Ý" },
-                      { key: "pesto", label: "Pesto Húng Quế" },
-                      { key: "bbq", label: "BBQ Khói" },
-                      { key: "cream", label: "Kem Truffle" },
-                    ] as const
-                  ).map((s) => (
-                    <Button
-                      key={s.key}
-                      type="button"
-                      size="sm"
-                      variant={sauceOverride === s.key ? "default" : "outline"}
-                      className={`h-6 px-2 text-[11px] ${sauceOverride === s.key ? "bg-red-600 text-white hover:bg-red-700" : ""}`}
-                      onClick={() => setSauceOverride(s.key)}
-                    >
-                      {s.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-
-              {/* Recipe Spec & Artisan Transparency Note */}
-              <div className="flex items-start gap-2 text-muted-foreground">
-                <Info className="mt-0.5 size-4 shrink-0 text-red-600" />
-                <div className="space-y-1">
-                  <p className="text-foreground">
-                    <strong>Thông số định lượng:</strong> Đường kính{" "}
-                    <strong>{PIZZA_SIZE_SPECS[parsed3D.size].diameterCm} cm</strong>{" "}
-                    ({PIZZA_SIZE_SPECS[parsed3D.size].slices} miếng · bột tươi{" "}
-                    {PIZZA_SIZE_SPECS[parsed3D.size].doughWeightGrams}g) ·{" "}
-                    <strong>{CRUST_SPECS[parsed3D.crust].label}</strong> (viền ~
-                    {CRUST_SPECS[parsed3D.crust].rimThicknessMm}mm).
-                  </p>
-                  <p className="text-[11px]">
-                    Hình ảnh và mô hình 3D mang tính đại diện theo quy chuẩn chế
-                    biến của UnoPizza. Do bánh được nhào tay &amp; nướng củi thủ
-                    công, sản phẩm thực tế có thể có khác biệt nhỏ tự nhiên.
-                  </p>
-                </div>
-              </div>
+            <div className="flex items-center gap-2 rounded-xl border bg-amber-50/70 px-3.5 py-2.5 text-xs text-muted-foreground dark:bg-stone-900">
+              <Info className="size-4 shrink-0 text-red-600" />
+              <p className="text-foreground">
+                <strong>Định lượng:</strong>{" "}
+                {PIZZA_SIZE_SPECS[parsed3D.size].diameterCm} cm (
+                {PIZZA_SIZE_SPECS[parsed3D.size].slices} miếng · bột tươi{" "}
+                {PIZZA_SIZE_SPECS[parsed3D.size].doughWeightGrams}g) ·{" "}
+                <strong>{CRUST_SPECS[parsed3D.crust].label}</strong> (viền ~
+                {CRUST_SPECS[parsed3D.crust].rimThicknessMm}mm)
+                {selectedSauces.length > 0 && (
+                  <>
+                    {" "}
+                    · Xốt ({sauceLayoutLabel}):{" "}
+                    <strong>
+                      {selectedSauces.map((s) => SAUCE_LABELS[s]).join(" + ")}
+                    </strong>
+                  </>
+                )}
+              </p>
             </div>
           )}
         </div>
@@ -601,7 +655,7 @@ function ProductDetailPage() {
                           {
                             id: "sauce",
                             label: "2. Xốt",
-                            badge: sauceOverride ? "✓" : "",
+                            badge: String(selectedSauces.length),
                           },
                           {
                             id: "cheese",
@@ -711,25 +765,26 @@ function ProductDetailPage() {
                       </div>
                     )}
 
-                    {/* Step 2: Sauce */}
+                    {/* Step 2: Sauce (multi-select 1-4 sauces) */}
                     {pantryStep === "sauce" && (
                       <div className="space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                            Chọn xốt nền (phết trực tiếp lên 3D)
+                            Chọn 1–4 loại xốt (chia vùng 3D)
                           </span>
-                          <span className="text-[11px] text-stone-400">
-                            Miễn phí đổi vị
+                          <span className="text-[11px] font-semibold text-amber-200">
+                            {sauceLayoutLabel}
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2">
                           {sauceChoices.map((s) => {
-                            const active = sauceOverride === s.id
+                            const active = selectedSauces.includes(s.id)
+                            const orderNum = selectedSauces.indexOf(s.id) + 1
                             return (
                               <button
                                 key={s.id}
                                 type="button"
-                                onClick={() => setSauceOverride(s.id)}
+                                onClick={() => toggleSauce(s.id)}
                                 className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition ${
                                   active
                                     ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_16px_rgba(220,38,38,0.28)]"
@@ -748,7 +803,13 @@ function ProductDetailPage() {
                                   </p>
                                 </div>
                                 {active && (
-                                  <Check className="size-4 shrink-0 text-red-400" />
+                                  <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-600 text-[10px] font-bold text-white">
+                                    {selectedSauces.length > 1 ? (
+                                      orderNum
+                                    ) : (
+                                      <Check className="size-3" />
+                                    )}
+                                  </span>
                                 )}
                               </button>
                             )
@@ -785,12 +846,17 @@ function ProductDetailPage() {
                                       grp.max_select ?? 3,
                                     )
                                   }
-                                  className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center transition ${
+                                  className={`relative flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center transition ${
                                     checked
                                       ? "border-amber-400 bg-amber-500/20 text-white shadow-[0_0_16px_rgba(245,158,11,0.28)]"
                                       : "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400/40"
                                   }`}
                                 >
+                                  {checked && (
+                                    <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow">
+                                      <Check className="size-2.5" />
+                                    </span>
+                                  )}
                                   <span className="flex size-10 items-center justify-center rounded-full bg-amber-200/20 text-lg">
                                     🧀
                                   </span>
@@ -815,8 +881,9 @@ function ProductDetailPage() {
                           <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
                             Chọn Topping thả lên bánh 3D
                           </span>
-                          <span className="text-[11px] text-stone-400">
-                            Bấm để thêm · Kéo trên bánh để đặt vị trí
+                          <span className="text-[11px] text-amber-200/80">
+                            Đã chọn {pickedToppingCount}/
+                            {toppingGroups[0]?.max_select ?? 5}
                           </span>
                         </div>
                         <div className="grid grid-cols-3 gap-2">
@@ -995,11 +1062,13 @@ function ProductDetailPage() {
             <Button
               size="lg"
               className="flex-1 gap-2 bg-red-600 text-base font-bold text-white shadow-md hover:bg-red-700"
-              disabled={addMutation.isPending}
+              disabled={addMutation.isPending || Boolean(missingRequiredGroup)}
               onClick={() => handleAddToCart(false)}
             >
               <ShoppingBag className="size-5" />
-              Thêm vào giỏ · {formatVnd(liveUnitPrice * quantity)}
+              {missingRequiredGroup
+                ? `Vui lòng chọn ${missingRequiredGroup}`
+                : `Thêm vào giỏ · ${formatVnd(liveUnitPrice * quantity)}`}
             </Button>
           </div>
         </div>

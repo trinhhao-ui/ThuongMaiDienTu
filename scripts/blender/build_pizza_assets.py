@@ -145,6 +145,30 @@ def finalize_mesh(
         obj.select_set(False)
         mesh = obj.data
 
+    # Generate clean top-down planar UVs (0..1) so Three.js can map real photo Albedo + Normal maps onto 3D meshes!
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    xs = [v.co.x for v in mesh.vertices]
+    ys = [v.co.y for v in mesh.vertices]
+    if xs and ys:
+        min_x, max_x = min(xs), max(xs)
+        min_y, max_y = min(ys), max(ys)
+        span = max(max_x - min_x, max_y - min_y, 0.001)
+        cx_uv = 0.5 * (min_x + max_x)
+        cy_uv = 0.5 * (min_y + max_y)
+        # Leave small 8% margin so alpha-cutout photo textures align cleanly inside silhouette
+        pad_span = span * 1.16
+        for poly in mesh.polygons:
+            is_side_wall = abs(poly.normal.z) < 0.45
+            for loop_idx in poly.loop_indices:
+                v = mesh.vertices[mesh.loops[loop_idx].vertex_index]
+                u = 0.5 + (v.co.x - cx_uv) / pad_span
+                v_coord = 0.5 + (v.co.y - cy_uv) / pad_span
+                if is_side_wall:
+                    # Pull side-wall UV slightly inward toward meat/crust body to avoid vertical border-pixel stretching
+                    u = 0.5 + (u - 0.5) * 0.86
+                    v_coord = 0.5 + (v_coord - 0.5) * 0.86
+                uv_layer.data[loop_idx].uv = (max(0.0, min(1.0, u)), max(0.0, min(1.0, v_coord)))
+
     # Smooth shading
     for poly in mesh.polygons:
         poly.use_smooth = True
@@ -161,111 +185,129 @@ def finalize_mesh(
 
 
 # ---------------------------------------------------------------------------
-# 1. Cupped Crispy Pepperoni Slice
+# 1. Cupped Crispy Pepperoni Slice (Quad-grid topology = ZERO center starburst!)
 # ---------------------------------------------------------------------------
 def build_pepperoni() -> bpy.types.Object:
     bm = bmesh.new()
-    radius = 0.27
-    rings = 10
-    segs = 32
-    thickness = 0.026
+    radius = 0.255
+    n = 18
+    thickness = 0.042
 
-    # Top and bottom concentric rings with natural cupping & wavy crispy rim
-    top_rings = []
-    bot_rings = []
-    for r_i in range(rings + 1):
-        t = r_i / rings
-        r = radius * t
-        ring_top = []
-        ring_bot = []
-        for s_i in range(segs):
-            ang = (s_i / segs) * math.tau
-            wobble = 1.0 + 0.035 * math.sin(ang * 3 + 0.5) + 0.02 * math.cos(ang * 5)
-            x = math.cos(ang) * r * wobble
-            y = math.sin(ang) * r * wobble
-            # Cupping profile: edges curl upward when baked in wood-fire oven
-            cup = (t ** 2.3) * 0.055 + 0.012 * math.sin(ang * 4 + t * 2.0) * t
-            n = noise.noise(Vector((x * 9.0, y * 9.0, 1.3))) * 0.008
-            z_bot = cup + n
-            z_top = z_bot + thickness * (1.0 - 0.18 * (t ** 2))
-            ring_bot.append(bm.verts.new((x, y, z_bot)))
-            ring_top.append(bm.verts.new((x, y, z_top)))
-        top_rings.append(ring_top)
-        bot_rings.append(ring_bot)
+    # Build a clean square quad grid projected onto a smooth organic circle (zero pole vertex!)
+    top_g: list[list[bmesh.types.BMVert]] = []
+    bot_g: list[list[bmesh.types.BMVert]] = []
+    for ix in range(n + 1):
+        u = (ix / n) * 2.0 - 1.0
+        t_row, b_row = [], []
+        for iy in range(n + 1):
+            v = (iy / n) * 2.0 - 1.0
+            # Elliptical square-to-disc mapping (uniform quad density, zero radial pinch!)
+            dx = u * math.sqrt(max(0.0, 1.0 - 0.5 * v * v))
+            dy = v * math.sqrt(max(0.0, 1.0 - 0.5 * u * u))
+            ang = math.atan2(dy, dx)
+            r_norm = math.hypot(dx, dy)
+            wobble = 1.0 + 0.03 * math.sin(ang * 3 + 0.5) + 0.02 * math.cos(ang * 5)
+            x = dx * radius * wobble
+            y = dy * radius * wobble
+            # Plump crispy curled cup profile
+            cup = (r_norm ** 2.4) * 0.068 + 0.012 * math.sin(ang * 4 + r_norm * 2.0) * r_norm
+            bump = noise.noise(Vector((x * 10.0, y * 10.0, 1.3))) * 0.01
+            z_bot = cup + bump
+            # Slightly rounded plump cross-section
+            edge_round = math.sqrt(max(0.15, 1.0 - (r_norm ** 6) * 0.65))
+            z_top = z_bot + thickness * edge_round
+            b_row.append(bm.verts.new((x, y, z_bot)))
+            t_row.append(bm.verts.new((x, y, z_top)))
+        top_g.append(t_row)
+        bot_g.append(b_row)
 
-    for r_i in range(rings):
-        for s_i in range(segs):
-            sn = (s_i + 1) % segs
-            bm.faces.new((top_rings[r_i][s_i], top_rings[r_i + 1][s_i],
-                          top_rings[r_i + 1][sn], top_rings[r_i][sn]))
-            bm.faces.new((bot_rings[r_i][s_i], bot_rings[r_i][sn],
-                          bot_rings[r_i + 1][sn], bot_rings[r_i + 1][s_i]))
+    for ix in range(n):
+        for iy in range(n):
+            bm.faces.new((top_g[ix][iy], top_g[ix + 1][iy], top_g[ix + 1][iy + 1], top_g[ix][iy + 1]))
+            bm.faces.new((bot_g[ix][iy], bot_g[ix][iy + 1], bot_g[ix + 1][iy + 1], bot_g[ix + 1][iy]))
 
-    # Outer rim wall
-    for s_i in range(segs):
-        sn = (s_i + 1) % segs
-        bm.faces.new((bot_rings[rings][s_i], bot_rings[rings][sn],
-                      top_rings[rings][sn], top_rings[rings][s_i]))
-
-    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0005)
+    # Perimeter rim walls
+    for ix in range(n):
+        bm.faces.new((bot_g[ix][0], bot_g[ix + 1][0], top_g[ix + 1][0], top_g[ix][0]))
+        bm.faces.new((bot_g[ix + 1][n], bot_g[ix][n], top_g[ix][n], top_g[ix + 1][n]))
+    for iy in range(n):
+        bm.faces.new((bot_g[0][iy + 1], bot_g[0][iy], top_g[0][iy], top_g[0][iy + 1]))
+        bm.faces.new((bot_g[n][iy], bot_g[n][iy + 1], top_g[n][iy + 1], top_g[n][iy]))
 
     def color_fn(co: Vector, _no: Vector):
         r_norm = math.hypot(co.x, co.y) / radius
-        base = (0.64, 0.12, 0.08)
-        charred_edge = (0.28, 0.04, 0.03)
-        fat_speck = (0.92, 0.72, 0.58)
-        c = lerp_rgb(base, charred_edge, max(0.0, (r_norm - 0.72) / 0.28) ** 1.4)
-        speck = noise.noise(Vector((co.x * 34.0, co.y * 34.0, 4.2)))
-        if speck > 0.34 and r_norm < 0.88:
-            c = lerp_rgb(c, fat_speck, min(1.0, (speck - 0.34) * 3.2))
+        base = (0.62, 0.11, 0.07)
+        charred_edge = (0.24, 0.04, 0.03)
+        fat_speck = (0.92, 0.72, 0.56)
+        c = lerp_rgb(base, charred_edge, max(0.0, (r_norm - 0.74) / 0.26) ** 1.4)
+        speck = noise.noise(Vector((co.x * 36.0, co.y * 36.0, 4.2)))
+        if speck > 0.35 and r_norm < 0.88:
+            c = lerp_rgb(c, fat_speck, min(1.0, (speck - 0.35) * 3.0))
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Pepperoni", roughness=0.28, coat=0.55, coat_roughness=0.22)
+    mat = make_vcol_material("Mat_Pepperoni", roughness=0.52, coat=0.14, coat_roughness=0.45)
     return finalize_mesh("Topping_pepperoni", bm, color_fn, mat, subsurf=1)
 
 
 # ---------------------------------------------------------------------------
-# 2. Angled Smoked German Sausage Slice
+# 2. Angled Smoked German Sausage Slice (Quad-grid = ZERO radial pie spokes!)
 # ---------------------------------------------------------------------------
 def build_sausage() -> bpy.types.Object:
     bm = bmesh.new()
-    bmesh.ops.create_cone(
-        bm,
-        cap_ends=True,
-        cap_tris=False,
-        segments=28,
-        radius1=0.20,
-        radius2=0.195,
-        depth=0.085,
-    )
-    # Elliptical diagonal cut look + subtle organic squash
-    for v in bm.verts:
-        v.co.x *= 1.32
-        v.co.y *= 0.88
-        v.co.z += 0.006 * noise.noise(v.co * 12.0)
+    rx, ry = 0.25, 0.175
+    n = 16
+    depth = 0.105
 
-    bmesh.ops.bevel(
-        bm,
-        geom=[e for e in bm.edges if abs(e.verts[0].co.z - e.verts[1].co.z) < 0.02],
-        offset=0.016,
-        segments=3,
-        affect="EDGES",
-    )
+    top_g: list[list[bmesh.types.BMVert]] = []
+    bot_g: list[list[bmesh.types.BMVert]] = []
+    for ix in range(n + 1):
+        u = (ix / n) * 2.0 - 1.0
+        t_row, b_row = [], []
+        for iy in range(n + 1):
+            v = (iy / n) * 2.0 - 1.0
+            dx = u * math.sqrt(max(0.0, 1.0 - 0.5 * v * v))
+            dy = v * math.sqrt(max(0.0, 1.0 - 0.5 * u * u))
+            r_norm = math.hypot(dx, dy)
+            x = dx * rx
+            y = dy * ry
+            # Soft dome bevel near outer rim so sausage looks plump and juicy
+            bevel_drop = (max(0.0, r_norm - 0.82) / 0.18) ** 2 * 0.022
+            n_z = noise.noise(Vector((x * 14.0, y * 14.0, 2.7))) * 0.006
+            b_row.append(bm.verts.new((x, y, bevel_drop)))
+            t_row.append(bm.verts.new((x, y, depth - bevel_drop + n_z)))
+        top_g.append(t_row)
+        bot_g.append(b_row)
+
+    for ix in range(n):
+        for iy in range(n):
+            bm.faces.new((top_g[ix][iy], top_g[ix + 1][iy], top_g[ix + 1][iy + 1], top_g[ix][iy + 1]))
+            bm.faces.new((bot_g[ix][iy], bot_g[ix][iy + 1], bot_g[ix + 1][iy + 1], bot_g[ix + 1][iy]))
+
+    for ix in range(n):
+        bm.faces.new((bot_g[ix][0], bot_g[ix + 1][0], top_g[ix + 1][0], top_g[ix][0]))
+        bm.faces.new((bot_g[ix + 1][n], bot_g[ix][n], top_g[ix][n], top_g[ix + 1][n]))
+    for iy in range(n):
+        bm.faces.new((bot_g[0][iy + 1], bot_g[0][iy], top_g[0][iy], top_g[0][iy + 1]))
+        bm.faces.new((bot_g[n][iy], bot_g[n][iy + 1], top_g[n][iy + 1], top_g[n][iy]))
 
     def color_fn(co: Vector, no: Vector):
-        # Side casing vs cut meat face
-        is_side = abs(no.z) < 0.55
+        is_side = abs(no.z) < 0.62
         if is_side:
-            n = noise.noise(co * 16.0) * 0.5 + 0.5
-            c = lerp_rgb((0.46, 0.20, 0.11), (0.68, 0.34, 0.19), n)
+            n_val = noise.noise(co * 16.0) * 0.5 + 0.5
+            c = lerp_rgb((0.44, 0.18, 0.09), (0.68, 0.34, 0.18), n_val)
             return rgb(*c)
-        meat = (0.76, 0.45, 0.39)
-        fat = (0.94, 0.82, 0.74)
-        n = noise.noise(co * 36.0 + Vector((2.1, 3.4, 0.0)))
-        c = lerp_rgb(meat, fat, max(0.0, (n - 0.22) * 2.5))
+        # Authentic smoked pork meat + organic white fat marbling
+        meat = (0.74, 0.43, 0.36)
+        dark_meat = (0.58, 0.31, 0.26)
+        fat = (0.94, 0.84, 0.76)
+        n_grain = noise.noise(co * 28.0 + Vector((2.1, 3.4, 0.0))) * 0.5 + 0.5
+        n_fat = noise.noise(co * 46.0 + Vector((5.7, 1.2, 0.0)))
+        c = lerp_rgb(dark_meat, meat, n_grain)
+        if n_fat > 0.28:
+            c = lerp_rgb(c, fat, min(1.0, (n_fat - 0.28) * 3.0))
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Sausage", roughness=0.40, coat=0.28, coat_roughness=0.32)
+    mat = make_vcol_material("Mat_Sausage", roughness=0.58, coat=0.10, coat_roughness=0.50)
     return finalize_mesh("Topping_sausage", bm, color_fn, mat, subsurf=1)
 
 
@@ -316,7 +358,7 @@ def build_mushroom() -> bpy.types.Object:
         c = lerp_rgb((0.86, 0.79, 0.69), (0.76, 0.67, 0.56), n)
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Mushroom", roughness=0.68, coat=0.08)
+    mat = make_vcol_material("Mat_Mushroom", roughness=0.82, coat=0.02)
     return finalize_mesh("Topping_mushroom", bm, color_fn, mat, subsurf=1)
 
 
@@ -371,7 +413,7 @@ def build_bell_pepper(name: str, is_red: bool) -> bpy.types.Object:
         c = lerp_rgb(skin if is_skin else flesh, flesh if is_skin else skin, n * 0.22)
         return rgb(*c)
 
-    mat = make_vcol_material(f"Mat_{name}", roughness=0.24, coat=0.55, coat_roughness=0.18)
+    mat = make_vcol_material(f"Mat_{name}", roughness=0.46, coat=0.16, coat_roughness=0.38)
     return finalize_mesh(name, bm, color_fn, mat, subsurf=1)
 
 
@@ -413,7 +455,7 @@ def build_olive() -> bpy.types.Object:
         c = outer if (r > 0.135 and abs(no.z) < 0.7) else flesh
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Olive", roughness=0.20, coat=0.68, coat_roughness=0.16)
+    mat = make_vcol_material("Mat_Olive", roughness=0.42, coat=0.18, coat_roughness=0.36)
     return finalize_mesh("Topping_olive", bm, color_fn, mat, subsurf=1)
 
 
@@ -459,7 +501,7 @@ def build_onion() -> bpy.types.Object:
         outer_purple = (0.48, 0.12, 0.34)
         return rgb(*lerp_rgb(inner_white, outer_purple, t ** 1.6))
 
-    mat = make_vcol_material("Mat_Onion", roughness=0.30, coat=0.40, subsurface=0.25)
+    mat = make_vcol_material("Mat_Onion", roughness=0.52, coat=0.12, subsurface=0.15)
     return finalize_mesh("Topping_onion", bm, color_fn, mat, subsurf=1)
 
 
@@ -479,7 +521,6 @@ def build_shrimp() -> bpy.types.Object:
         path_r = 0.165 - 0.03 * t
         cx = math.cos(ang) * path_r
         cy = math.sin(ang) * path_r
-        cz = 0.065 * math.sin(t * math.pi) + 0.02
 
         # Tangent & radial frame
         tx = -math.sin(ang)
@@ -492,7 +533,7 @@ def build_shrimp() -> bpy.types.Object:
         if t < 0.08:
             base_rad *= (t / 0.08) ** 0.4 + 0.15
         seg_rib = 1.0 + 0.09 * math.sin(t * math.pi * 11.0)
-        rad_h = base_rad * seg_rib * 0.82
+        rad_h = base_rad * seg_rib * 0.76
         rad_w = base_rad * seg_rib * 1.08
 
         # Tail fan flare
@@ -500,6 +541,9 @@ def build_shrimp() -> bpy.types.Object:
             ft = (t - 0.86) / 0.14
             rad_w *= 1.0 + ft * 1.4
             rad_h *= 1.0 - ft * 0.65
+
+        # Ground shrimp belly snugly onto z=0 so it never floats above the pizza!
+        cz = rad_h * 0.82 + 0.012 * math.sin(t * math.pi)
 
         ring = []
         for j in range(segs_radial):
@@ -533,7 +577,7 @@ def build_shrimp() -> bpy.types.Object:
             c = lerp_rgb(c, char_tip, 0.25)
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Shrimp", roughness=0.25, coat=0.58, coat_roughness=0.20, subsurface=0.2)
+    mat = make_vcol_material("Mat_Shrimp", roughness=0.48, coat=0.18, coat_roughness=0.38, subsurface=0.15)
     return finalize_mesh("Topping_shrimp", bm, color_fn, mat, subsurf=1)
 
 
@@ -588,7 +632,7 @@ def build_ham() -> bpy.types.Object:
             c = lerp_rgb(c, fat, min(1.0, (co.y - 0.11) / 0.04))
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Ham", roughness=0.44, coat=0.28, subsurface=0.15)
+    mat = make_vcol_material("Mat_Ham", roughness=0.62, coat=0.08, subsurface=0.10)
     return finalize_mesh("Topping_ham", bm, color_fn, mat, subsurf=1)
 
 
@@ -621,7 +665,7 @@ def build_pineapple() -> bpy.types.Object:
             c = lerp_rgb(c, caramel, 0.55)
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Pineapple", roughness=0.24, coat=0.62, coat_roughness=0.18, subsurface=0.25)
+    mat = make_vcol_material("Mat_Pineapple", roughness=0.44, coat=0.18, coat_roughness=0.36, subsurface=0.18)
     return finalize_mesh("Topping_pineapple", bm, color_fn, mat, subsurf=1)
 
 
@@ -671,7 +715,7 @@ def build_basil() -> bpy.types.Object:
         c = lerp_rgb(c, vein_col, vein_t * 0.45)
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_Basil", roughness=0.45, coat=0.22, subsurface=0.18)
+    mat = make_vcol_material("Mat_Basil", roughness=0.68, coat=0.06, subsurface=0.12)
     return finalize_mesh("Topping_basil", bm, color_fn, mat, subsurf=1)
 
 
@@ -705,7 +749,7 @@ def build_extra_cheese() -> bpy.types.Object:
             c = lerp_rgb(c, blister, min(1.0, (h_norm - 0.72) * 3.2))
         return rgb(*c)
 
-    mat = make_vcol_material("Mat_ExtraCheese", roughness=0.22, coat=0.62, coat_roughness=0.20, subsurface=0.25)
+    mat = make_vcol_material("Mat_ExtraCheese", roughness=0.46, coat=0.18, coat_roughness=0.38, subsurface=0.18)
     return finalize_mesh("Topping_extra_cheese", bm, color_fn, mat, subsurf=1)
 
 
