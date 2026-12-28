@@ -1,9 +1,11 @@
+import { Link } from "@tanstack/react-router"
 import {
   CheckCircle2,
   Clock,
   CreditCard,
   MapPin,
   Phone,
+  Radio,
   RotateCcw,
   Star,
   Truck,
@@ -68,11 +70,21 @@ export function OrderCard({
             <CardTitle className="text-base">
               Mã giao dịch: {order.payment_txn_ref}
             </CardTitle>
-            <CardDescription>
-              {new Date(order.created_at).toLocaleString("vi-VN")} ·{" "}
-              {order.fulfillment_type === "INSTANT"
-                ? "Pizza Giao Ngay (AhaMove)"
-                : "Nguyên Liệu & DIY (GHN)"}
+            <CardDescription className="flex flex-wrap items-center gap-1.5">
+              <span>{new Date(order.created_at).toLocaleString("vi-VN")}</span>
+              <span>·</span>
+              <span>
+                {order.delivery_mode === "PICKUP"
+                  ? "Nhận tại cửa hàng"
+                  : order.fulfillment_type === "INSTANT"
+                    ? "Pizza Giao Ngay (AhaMove)"
+                    : "Nguyên Liệu & DIY (GHN)"}
+              </span>
+              {order.scheduled_at && (
+                <Badge variant="outline" className="text-[10px]">
+                  Hẹn giờ: {new Date(order.scheduled_at).toLocaleString("vi-VN")}
+                </Badge>
+              )}
             </CardDescription>
             {addr?.address_line && (
               <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
@@ -83,6 +95,12 @@ export function OrderCard({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" asChild className="h-7 gap-1 text-xs">
+              <Link to="/track" search={{ code: order.payment_txn_ref }}>
+                <Radio className="size-3 text-red-600" />
+                Pizza Tracker
+              </Link>
+            </Button>
             <Badge variant="outline">{order.payment_method}</Badge>
             <Badge
               className={
@@ -192,7 +210,9 @@ export function OrderCard({
 
             <OrderStepper
               status={so.status}
+              trackerStage={so.tracker_stage}
               fulfillmentType={so.fulfillment_type ?? order.fulfillment_type}
+              statusHistory={so.status_history}
             />
 
             {so.status === "CANCELLED" && (

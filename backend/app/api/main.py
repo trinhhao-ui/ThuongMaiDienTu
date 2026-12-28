@@ -4,9 +4,13 @@ from app.api.routes import (
     addresses,
     ai_search,
     analytics,
+    bookings,
     carts,
     catalog,
+    engagement,
     login,
+    marketing,
+    operations,
     orders,
     payments,
     private,
@@ -14,6 +18,7 @@ from app.api.routes import (
     reviews,
     shipping,
     stores,
+    support_chat,
     users,
     utils,
     vouchers,
@@ -36,6 +41,11 @@ api_router.include_router(reviews.router)
 api_router.include_router(shipping.router)
 api_router.include_router(analytics.router)
 api_router.include_router(ai_search.router)
+api_router.include_router(marketing.router)
+api_router.include_router(engagement.router)
+api_router.include_router(operations.router)
+api_router.include_router(support_chat.router)
+api_router.include_router(bookings.router)
 
 
 if settings.FASTAPI_ENV == "development":

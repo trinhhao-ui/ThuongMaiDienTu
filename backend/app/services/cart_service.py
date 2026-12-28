@@ -165,6 +165,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 quantity=item.quantity,
                 selected_modifier_ids=selected_uuids,
                 selected_modifier_names=[m.name for m in selected_mods],
+                note=item.note,
                 unit_price=unit_price,
                 line_total=line_total,
                 weight_grams=primary.weight_grams,
@@ -258,11 +259,14 @@ def add_item_to_cart(
 
     normalized_mod_ids = sorted(str(m.id) for m in selected_mods)
 
+    clean_note = payload.note.strip() if payload.note and payload.note.strip() else None
+
     for existing in existing_items:
         if (
             existing.product_id == product.id
             and existing.second_half_product_id == payload.second_half_product_id
             and sorted(str(x) for x in existing.selected_modifier_ids) == normalized_mod_ids
+            and (existing.note or None) == clean_note
         ):
             existing.quantity += payload.quantity
             session.add(existing)
@@ -277,6 +281,7 @@ def add_item_to_cart(
         second_half_product_id=payload.second_half_product_id,
         quantity=payload.quantity,
         selected_modifier_ids=normalized_mod_ids,
+        note=clean_note,
     )
     session.add(new_item)
     cart.updated_at = get_datetime_utc()

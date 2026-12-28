@@ -5,15 +5,18 @@ from fastapi import HTTPException, status
 from sqlmodel import Session, col, select
 
 from app.models.catalog import FulfillmentType, Product
+from app.models.enterprise import LoyaltyTransaction, Notification
 from app.models.order import (
     Order,
     OrderItem,
     OrderStatus,
+    OrderStatusHistory,
     PaymentMethod,
     PaymentStatus,
     RefundRecord,
     RefundStatus,
     SubOrder,
+    TrackerStage,
 )
 from app.models.shipping import CarrierStatus, Shipment
 from app.models.store import Store
@@ -387,12 +390,77 @@ def maybe_settle_cod_order(
         session.add(order)
 
 
+TRACKER_STAGE_ORDER: dict[TrackerStage, int] = {
+    TrackerStage.PENDING: 0,
+    TrackerStage.CONFIRMED: 1,
+    TrackerStage.PREPPING: 2,
+    TrackerStage.MAKING: 3,
+    TrackerStage.BAKING: 4,
+    TrackerStage.READY: 5,
+    TrackerStage.DELIVERING: 6,
+    TrackerStage.COMPLETED: 7,
+    TrackerStage.CANCELLED: 99,
+}
+
+TRACKER_STAGE_LABELS: dict[TrackerStage, str] = {
+    TrackerStage.PENDING: "Chờ xác nhận",
+    TrackerStage.CONFIRMED: "Đã xác nhận đơn hàng",
+    TrackerStage.PREPPING: "Đang chuẩn bị nguyên liệu",
+    TrackerStage.MAKING: "Đang nhào bột & làm bánh",
+    TrackerStage.BAKING: "Đang nướng bánh trong lò",
+    TrackerStage.READY: "Bánh đã hoàn thành, sẵn sàng giao/nhận",
+    TrackerStage.DELIVERING: "Đang giao hàng đến bạn",
+    TrackerStage.COMPLETED: "Đã giao thành công",
+    TrackerStage.CANCELLED: "Đơn hàng đã hủy",
+}
+
+
+def map_tracker_stage_to_status(
+    stage: TrackerStage, fulfillment_type: FulfillmentType
+) -> OrderStatus:
+    if stage == TrackerStage.PENDING:
+        return OrderStatus.PENDING
+    if stage in {
+        TrackerStage.CONFIRMED,
+        TrackerStage.PREPPING,
+        TrackerStage.MAKING,
+        TrackerStage.BAKING,
+        TrackerStage.READY,
+    }:
+        return (
+            OrderStatus.PREPARING
+            if fulfillment_type == FulfillmentType.INSTANT
+            else OrderStatus.PACKING
+        )
+    if stage == TrackerStage.DELIVERING:
+        return OrderStatus.DELIVERING
+    if stage == TrackerStage.COMPLETED:
+        return OrderStatus.COMPLETED
+    return OrderStatus.CANCELLED
+
+
+def default_tracker_stage_for_status(target: OrderStatus) -> TrackerStage:
+    if target == OrderStatus.PENDING:
+        return TrackerStage.PENDING
+    if target in {OrderStatus.PREPARING, OrderStatus.PACKING}:
+        return TrackerStage.CONFIRMED
+    if target == OrderStatus.DISPATCHING:
+        return TrackerStage.READY
+    if target == OrderStatus.DELIVERING:
+        return TrackerStage.DELIVERING
+    if target == OrderStatus.COMPLETED:
+        return TrackerStage.COMPLETED
+    return TrackerStage.CANCELLED
+
+
 def transition_sub_order_status(
     session: Session,
     sub_order: SubOrder,
-    target: OrderStatus,
+    target: OrderStatus | None,
     actor: User,
     *,
+    tracker_stage: TrackerStage | None = None,
+    note: str | None = None,
     cancel_reason: str | None = None,
 ) -> SubOrder:
     try:
@@ -415,18 +483,53 @@ def transition_sub_order_status(
             raise HTTPException(status_code=404, detail="Sub-order not found")
         sub_order = locked_sub_order
 
+        if tracker_stage is not None and target is None:
+            target = map_tracker_stage_to_status(
+                tracker_stage, FulfillmentType(order.fulfillment_type)
+            )
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Either status or tracker_stage must be provided",
+            )
+        resolved_stage = tracker_stage or default_tracker_stage_for_status(target)
+
         store = session.get(Store, sub_order.store_id)
         is_admin = actor.is_superuser or actor.role == UserRole.ADMIN
+        is_staff = actor.role in {
+            UserRole.STAFF,
+            UserRole.STORE_MANAGER,
+            UserRole.KITCHEN_STAFF,
+            UserRole.DELIVERY_STAFF,
+        }
         is_merchant_owner = store is not None and store.owner_id == actor.id
         is_customer_owner = order.customer_id == actor.id
 
-        if not (is_admin or is_merchant_owner or is_customer_owner):
+        if not (is_admin or is_staff or is_merchant_owner or is_customer_owner):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized to modify this sub-order",
             )
 
-        if is_customer_owner and not (is_admin or is_merchant_owner):
+        # Enforce granular Kitchen Staff vs Delivery Staff permissions
+        if actor.role == UserRole.KITCHEN_STAFF and resolved_stage in {
+            TrackerStage.DELIVERING,
+            TrackerStage.COMPLETED,
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Nhân viên bếp chỉ được cập nhật các bước chế biến tới khi hoàn thành ra lò",
+            )
+        if actor.role == UserRole.DELIVERY_STAFF and resolved_stage not in {
+            TrackerStage.DELIVERING,
+            TrackerStage.COMPLETED,
+        }:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Nhân viên giao hàng chỉ được cập nhật trạng thái Đang giao / Giao thành công",
+            )
+
+        if is_customer_owner and not (is_admin or is_staff or is_merchant_owner):
             if target != OrderStatus.CANCELLED or sub_order.status != OrderStatus.PENDING:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -436,11 +539,28 @@ def transition_sub_order_status(
         allowed = ALLOWED_TRANSITIONS.get(
             (FulfillmentType(order.fulfillment_type), OrderStatus(sub_order.status)), set()
         )
+        # Allow advancing granular kitchen stages within PREPARING/PACKING
+        same_kitchen_progression = (
+            target == OrderStatus(sub_order.status)
+            and target in {OrderStatus.PREPARING, OrderStatus.PACKING}
+            and tracker_stage is not None
+            and TRACKER_STAGE_ORDER.get(resolved_stage, -1)
+            > TRACKER_STAGE_ORDER.get(
+                TrackerStage(sub_order.tracker_stage or "PENDING"), -1
+            )
+        )
+        # Allow PICKUP orders to complete directly from READY/PREPARING/PACKING
+        allow_pickup_complete = (
+            order.delivery_mode == "PICKUP"
+            and target == OrderStatus.COMPLETED
+            and OrderStatus(sub_order.status) in {OrderStatus.PREPARING, OrderStatus.PACKING}
+            and (is_admin or is_staff or is_merchant_owner)
+        )
         allow_failed_delivery_cancel = False
         if (
             OrderStatus(sub_order.status) == OrderStatus.DELIVERING
             and target == OrderStatus.CANCELLED
-            and (is_admin or is_merchant_owner)
+            and (is_admin or is_staff or is_merchant_owner)
         ):
             shipment = session.exec(
                 select(Shipment).where(Shipment.sub_order_id == sub_order.id)
@@ -452,7 +572,12 @@ def transition_sub_order_status(
             ):
                 allow_failed_delivery_cancel = True
 
-        if target not in allowed and not allow_failed_delivery_cancel:
+        if (
+            target not in allowed
+            and not same_kitchen_progression
+            and not allow_pickup_complete
+            and not allow_failed_delivery_cancel
+        ):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=(
@@ -466,10 +591,32 @@ def transition_sub_order_status(
             ensure_order_paid_for_fulfillment(order)
 
         sub_order.status = target
+        sub_order.tracker_stage = resolved_stage.value
         if target == OrderStatus.CANCELLED and cancel_reason and cancel_reason.strip():
             sub_order.cancel_reason = cancel_reason.strip()[:500]
-        sub_order.updated_at = get_datetime_utc()
+        now = get_datetime_utc()
+        sub_order.updated_at = now
         session.add(sub_order)
+
+        history_note = (
+            note.strip()[:500]
+            if note and note.strip()
+            else (
+                sub_order.cancel_reason
+                if target == OrderStatus.CANCELLED and sub_order.cancel_reason
+                else TRACKER_STAGE_LABELS.get(resolved_stage, resolved_stage.value)
+            )
+        )
+        session.add(
+            OrderStatusHistory(
+                sub_order_id=sub_order.id,
+                status=target.value,
+                tracker_stage=resolved_stage.value,
+                note=history_note,
+                changed_by_id=actor.id,
+                created_at=now,
+            )
+        )
 
         if target == OrderStatus.CANCELLED:
             restore_cancelled_sub_order_resources(session, order, sub_order)
@@ -479,6 +626,31 @@ def transition_sub_order_status(
 
         if target in {OrderStatus.COMPLETED, OrderStatus.CANCELLED}:
             maybe_settle_cod_order(session, order, sub_order)
+
+        # Auto-award Loyalty Points (1 pt / 10,000 VND) & notify customer on COMPLETED
+        if target == OrderStatus.COMPLETED:
+            earned_pts = max(5, int(sub_order.customer_paid) // 10_000)
+            cust = session.get(User, order.customer_id)
+            if cust is not None:
+                cust.loyalty_points = (cust.loyalty_points or 0) + earned_pts
+                session.add(cust)
+                session.add(
+                    LoyaltyTransaction(
+                        user_id=cust.id,
+                        order_id=order.id,
+                        points_delta=earned_pts,
+                        reason=f"Tích điểm hoàn thành đơn {order.payment_txn_ref}",
+                    )
+                )
+                session.add(
+                    Notification(
+                        user_id=cust.id,
+                        title=f"Đơn {order.payment_txn_ref} giao thành công! (+{earned_pts} điểm)",
+                        message=f"Cảm ơn bạn đã đặt hàng tại UnoPizza. Bạn vừa nhận được +{earned_pts} điểm thành viên!",
+                        notif_type="LOYALTY",
+                        link_url="/loyalty",
+                    )
+                )
 
         session.commit()
         session.refresh(sub_order)

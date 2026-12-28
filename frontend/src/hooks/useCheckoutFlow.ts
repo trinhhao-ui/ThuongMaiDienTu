@@ -42,6 +42,10 @@ export function useCheckoutFlow(initialType?: CartType) {
 
   const [cartType, setCartType] = useState<CartType>(initialType ?? "INSTANT")
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("VNPAY")
+  const [deliveryMode, setDeliveryMode] = useState<"DELIVERY" | "PICKUP">("DELIVERY")
+  const [scheduleType, setScheduleType] = useState<"ASAP" | "SCHEDULED">("ASAP")
+  const [scheduledAt, setScheduledAt] = useState("")
+  const [customerNote, setCustomerNote] = useState("")
   const [paymentInitialized, setPaymentInitialized] = useState(false)
   const [selectedAddressId, setSelectedAddressId] = useState<string | null>(
     null,
@@ -236,10 +240,14 @@ export function useCheckoutFlow(initialType?: CartType) {
     quotesByStore[storeId] = quoteQueries[idx]?.data
   })
 
-  const estShipping = storeEntries.reduce(
-    (sum, [storeId]) => sum + (quotesByStore[storeId]?.shipping_fee ?? 25_000),
-    0,
-  )
+  const estShipping =
+    deliveryMode === "PICKUP"
+      ? 0
+      : storeEntries.reduce(
+          (sum, [storeId]) =>
+            sum + (quotesByStore[storeId]?.shipping_fee ?? 25_000),
+          0,
+        )
   const storeItemDiscount = Object.values(storeDiscountPreviews).reduce(
     (s, i) => s + (i.discountType === "FREESHIP" ? 0 : i.discountAmount),
     0,
@@ -345,6 +353,12 @@ export function useCheckoutFlow(initialType?: CartType) {
         body: {
           fulfillment_type: cartType,
           payment_method: paymentMethod,
+          delivery_mode: deliveryMode,
+          scheduled_at:
+            scheduleType === "SCHEDULED" && scheduledAt
+              ? new Date(scheduledAt).toISOString()
+              : null,
+          customer_note: customerNote.trim() || null,
           address_id: selectedAddressId ?? null,
           shipping_address: selectedAddressId
             ? null
@@ -488,5 +502,13 @@ export function useCheckoutFlow(initialType?: CartType) {
     previewPlatformMutation,
     addressValidationError,
     checkoutMutation,
+    deliveryMode,
+    setDeliveryMode,
+    scheduleType,
+    setScheduleType,
+    scheduledAt,
+    setScheduledAt,
+    customerNote,
+    setCustomerNote,
   }
 }

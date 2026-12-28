@@ -1,0 +1,395 @@
+"""Customer Engagement APIs: Loyalty Points & Tiers, In-App Notifications, Support & Complaint Tickets."""
+
+import secrets
+import uuid
+from datetime import timedelta
+from typing import Annotated, Any
+
+import jwt
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.security import OAuth2PasswordBearer
+from jwt.exceptions import InvalidTokenError
+from pydantic import ValidationError
+from sqlmodel import col, func, select
+
+from app.api.deps import CurrentUser, SessionDep, require_roles
+from app.core import security
+from app.core.config import settings
+from app.models.enterprise import (
+    LoyaltyRedeemRequest,
+    LoyaltyRedeemResponse,
+    LoyaltySummaryPublic,
+    LoyaltyTransaction,
+    Notification,
+    NotificationsPublic,
+    SupportTicket,
+    SupportTicketCreate,
+    SupportTicketResolve,
+    SupportTicketsPublic,
+)
+from app.models.order import Order, OrderStatus, SubOrder
+from app.models.user import Message, TokenPayload, User, UserRole, get_datetime_utc
+from app.models.voucher import DiscountType, Voucher, VoucherScope
+
+router = APIRouter(tags=["engagement"])
+
+_optional_oauth2 = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.API_V1_STR}/login/access-token",
+    auto_error=False,
+)
+
+
+def _get_optional_current_user(
+    session: SessionDep,
+    token: Annotated[str | None, Depends(_optional_oauth2)] = None,
+) -> User | None:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
+        )
+        token_data = TokenPayload(**payload)
+    except (InvalidTokenError, ValidationError):
+        return None
+    if not token_data.sub:
+        return None
+    try:
+        user_id = uuid.UUID(token_data.sub)
+    except ValueError:
+        return None
+    user = session.get(User, user_id)
+    if not user or not user.is_active:
+        return None
+    return user
+
+
+OptionalCurrentUser = Annotated[User | None, Depends(_get_optional_current_user)]
+
+
+def _compute_tier(total_spend: int) -> tuple[str, str, int | None]:
+    if total_spend >= 5_000_000:
+        return ("DIAMOND", "Thành viên Kim Cương", None)
+    if total_spend >= 2_000_000:
+        return ("GOLD", "Thành viên Vàng", 5_000_000)
+    if total_spend >= 500_000:
+        return ("SILVER", "Thành viên Bạc", 2_000_000)
+    return ("NEW", "Thành viên Mới", 500_000)
+
+
+# --- Loyalty Points, Tiers & Referral ---
+@router.get("/loyalty/me", response_model=LoyaltySummaryPublic)
+def get_my_loyalty(session: SessionDep, current_user: CurrentUser) -> Any:
+    user = session.get(User, current_user.id)
+    assert user is not None
+    if not user.referral_code:
+        user.referral_code = f"UNO-{secrets.token_hex(3).upper()}"
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+    # Real SQL calculation of completed order spend
+    completed_spend = int(
+        session.exec(
+            select(func.coalesce(func.sum(col(SubOrder.customer_paid)), 0))
+            .join(Order, col(SubOrder.order_id) == col(Order.id))
+            .where(
+                Order.customer_id == user.id,
+                SubOrder.status == OrderStatus.COMPLETED,
+            )
+        ).one()
+    )
+    completed_count = int(
+        session.exec(
+            select(func.count())
+            .select_from(SubOrder)
+            .join(Order, col(SubOrder.order_id) == col(Order.id))
+            .where(
+                Order.customer_id == user.id,
+                SubOrder.status == OrderStatus.COMPLETED,
+            )
+        ).one()
+    )
+    tier, tier_label, next_spend = _compute_tier(completed_spend)
+    txns = list(
+        session.exec(
+            select(LoyaltyTransaction)
+            .where(LoyaltyTransaction.user_id == user.id)
+            .order_by(col(LoyaltyTransaction.created_at).desc())
+            .limit(30)
+        ).all()
+    )
+    return LoyaltySummaryPublic(
+        points_balance=user.loyalty_points,
+        total_completed_spend=completed_spend,
+        completed_orders_count=completed_count,
+        tier=tier,
+        tier_label=tier_label,
+        next_tier_spend=next_spend,
+        referral_code=user.referral_code,
+        transactions=txns,
+    )
+
+
+@router.post("/loyalty/redeem", response_model=LoyaltyRedeemResponse)
+def redeem_loyalty_points(
+    body: LoyaltyRedeemRequest,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    """Atomically redeem loyalty points (100 points = 10,000 VND) into a real personal Voucher."""
+    user = session.exec(
+        select(User)
+        .where(User.id == current_user.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.loyalty_points < body.points_to_redeem:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Không đủ điểm thưởng (hiện có {user.loyalty_points} điểm)",
+        )
+
+    discount_vnd = body.points_to_redeem * 100
+    code = f"LOYAL{secrets.token_hex(3).upper()}"
+    now = get_datetime_utc()
+
+    user.loyalty_points -= body.points_to_redeem
+    session.add(user)
+    session.add(
+        LoyaltyTransaction(
+            user_id=user.id,
+            points_delta=-body.points_to_redeem,
+            reason=f"Đổi {body.points_to_redeem} điểm lấy voucher {code} (-{discount_vnd:,}đ)",
+        )
+    )
+    session.add(
+        Voucher(
+            code=code,
+            scope=VoucherScope.PLATFORM,
+            discount_type=DiscountType.FIXED,
+            discount_value=discount_vnd,
+            min_order_amount=discount_vnd * 2,
+            usage_limit=1,
+            max_uses_per_user=1,
+            valid_from=now - timedelta(minutes=1),
+            valid_to=now + timedelta(days=30),
+            is_active=True,
+        )
+    )
+    session.add(
+        Notification(
+            user_id=user.id,
+            title="Đổi điểm thưởng thành công!",
+            message=f"Bạn đã đổi {body.points_to_redeem} điểm lấy mã giảm giá {code} trị giá {discount_vnd:,}đ (hạn 30 ngày).",
+            notif_type="LOYALTY",
+            link_url="/checkout",
+        )
+    )
+    session.commit()
+    return LoyaltyRedeemResponse(
+        voucher_code=code,
+        discount_amount=discount_vnd,
+        remaining_points=user.loyalty_points,
+    )
+
+
+# --- In-App Notifications ---
+@router.get("/notifications", response_model=NotificationsPublic)
+def list_my_notifications(session: SessionDep, current_user: CurrentUser) -> Any:
+    items = list(
+        session.exec(
+            select(Notification)
+            .where(Notification.user_id == current_user.id)
+            .order_by(col(Notification.created_at).desc())
+            .limit(40)
+        ).all()
+    )
+    unread = sum(1 for n in items if not n.is_read)
+    return NotificationsPublic(data=items, unread_count=unread, count=len(items))
+
+
+@router.patch("/notifications/{notif_id}/read", response_model=Message)
+def mark_notification_read(
+    notif_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    notif = session.get(Notification, notif_id)
+    if not notif or notif.user_id != current_user.id:
+        raise HTTPException(status_code=404, detail="Notification not found")
+    notif.is_read = True
+    session.add(notif)
+    session.commit()
+    return Message(message="Marked as read")
+
+
+@router.post("/notifications/read-all", response_model=Message)
+def mark_all_notifications_read(
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    items = session.exec(
+        select(Notification).where(
+            Notification.user_id == current_user.id,
+            Notification.is_read == False,  # noqa: E712
+        )
+    ).all()
+    for n in items:
+        n.is_read = True
+        session.add(n)
+    session.commit()
+    return Message(message="All notifications marked as read")
+
+
+# --- Support & Complaint Tickets ---
+@router.get("/support/tickets", response_model=SupportTicketsPublic)
+def list_support_tickets(session: SessionDep, current_user: CurrentUser) -> Any:
+    is_ops = current_user.is_superuser or current_user.role in {
+        UserRole.ADMIN,
+        UserRole.STAFF,
+        UserRole.STORE_MANAGER,
+    }
+    stmt = select(SupportTicket)
+    if not is_ops:
+        stmt = stmt.where(SupportTicket.user_id == current_user.id)
+    items = list(session.exec(stmt.order_by(col(SupportTicket.created_at).desc())).all())
+    return SupportTicketsPublic(data=items, count=len(items))
+
+
+@router.get("/support/tickets/lookup", response_model=SupportTicketsPublic)
+def lookup_guest_support_tickets(
+    session: SessionDep,
+    phone: str = Query(..., min_length=8, max_length=32),
+) -> Any:
+    """Allow guests / dine-in customers to check their own submitted support tickets by phone."""
+    clean_phone = "".join(ch for ch in phone.strip() if ch.isdigit() or ch == "+")
+    if len(clean_phone) < 8:
+        raise HTTPException(
+            status_code=422, detail="Vui lòng nhập số điện thoại hợp lệ (tối thiểu 8 chữ số)"
+        )
+    items = list(
+        session.exec(
+            select(SupportTicket)
+            .where(SupportTicket.guest_phone == clean_phone)
+            .order_by(col(SupportTicket.created_at).desc())
+            .limit(20)
+        ).all()
+    )
+    return SupportTicketsPublic(data=items, count=len(items))
+
+
+@router.post(
+    "/support/tickets",
+    response_model=SupportTicket,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_support_ticket(
+    body: SupportTicketCreate,
+    session: SessionDep,
+    current_user: OptionalCurrentUser = None,
+) -> Any:
+    clean_guest_name = body.guest_name.strip() if body.guest_name else None
+    clean_guest_phone = (
+        "".join(ch for ch in body.guest_phone.strip() if ch.isdigit() or ch == "+")
+        if body.guest_phone
+        else None
+    )
+    clean_guest_email = body.guest_email.strip() if body.guest_email else None
+    clean_channel = (body.channel or "DELIVERY").strip().upper()[:30]
+    clean_branch = body.branch_name.strip()[:160] if body.branch_name else None
+
+    if current_user is None:
+        if not clean_guest_name or len(clean_guest_name) < 2:
+            raise HTTPException(
+                status_code=422,
+                detail="Vui lòng nhập họ tên để bộ phận CSKH liên hệ hỗ trợ.",
+            )
+        if not clean_guest_phone or len(clean_guest_phone) < 8:
+            raise HTTPException(
+                status_code=422,
+                detail="Vui lòng nhập số điện thoại liên hệ hợp lệ (tối thiểu 8 chữ số).",
+            )
+    else:
+        if not clean_guest_name:
+            clean_guest_name = current_user.full_name or current_user.email
+        if not clean_guest_email:
+            clean_guest_email = current_user.email
+
+    order_id: uuid.UUID | None = None
+    clean_code = body.order_code.strip().upper() if body.order_code else None
+    if clean_code:
+        stmt = select(Order).where(func.upper(Order.payment_txn_ref) == clean_code)
+        if current_user is not None:
+            stmt = stmt.where(Order.customer_id == current_user.id)
+        order = session.exec(stmt).first()
+        if order:
+            order_id = order.id
+
+    ticket = SupportTicket(
+        user_id=current_user.id if current_user is not None else None,
+        guest_name=clean_guest_name,
+        guest_phone=clean_guest_phone,
+        guest_email=clean_guest_email,
+        channel=clean_channel,
+        branch_name=clean_branch,
+        order_id=order_id,
+        order_code=clean_code,
+        issue_type=body.issue_type.upper(),
+        description=body.description.strip(),
+        evidence_url=body.evidence_url.strip() if body.evidence_url else None,
+        status="OPEN",
+    )
+    session.add(ticket)
+    if current_user is not None:
+        session.add(
+            Notification(
+                user_id=current_user.id,
+                title="Đã tiếp nhận yêu cầu hỗ trợ",
+                message=f"Yêu cầu ({ticket.issue_type}) của bạn đã được ghi nhận. Bộ phận CSKH UnoPizza sẽ phản hồi sớm nhất.",
+                notif_type="SUPPORT",
+                link_url="/support",
+            )
+        )
+    session.commit()
+    session.refresh(ticket)
+    return ticket
+
+
+@router.patch(
+    "/admin/support/tickets/{ticket_id}",
+    response_model=SupportTicket,
+    dependencies=[
+        Depends(require_roles(UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER))
+    ],
+)
+def resolve_support_ticket(
+    ticket_id: uuid.UUID,
+    body: SupportTicketResolve,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    ticket = session.get(SupportTicket, ticket_id)
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Support ticket not found")
+    ticket.status = body.status
+    if body.resolution_note is not None:
+        ticket.resolution_note = body.resolution_note.strip()[:500]
+    ticket.resolved_by_id = current_user.id
+    ticket.updated_at = get_datetime_utc()
+    session.add(ticket)
+    if ticket.user_id is not None:
+        session.add(
+            Notification(
+                user_id=ticket.user_id,
+                title=f"Cập nhật yêu cầu hỗ trợ ({ticket.status})",
+                message=ticket.resolution_note or f"Trạng thái khiếu nại đã chuyển sang {ticket.status}.",
+                notif_type="SUPPORT",
+                link_url="/support",
+            )
+        )
+    session.commit()
+    session.refresh(ticket)
+    return ticket

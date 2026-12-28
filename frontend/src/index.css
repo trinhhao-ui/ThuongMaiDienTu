@@ -4,6 +4,18 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Barlow", "Be Vietnam Pro", system-ui, sans-serif;
+
+  /* UnoPizza Brand Palette Tokens */
+  --color-uno-tomato: #D9362B;
+  --color-uno-brick: #922820;
+  --color-uno-cream: #FFF4E5;
+  --color-uno-paper: #FFFBF5;
+  --color-uno-basil: #486846;
+  --color-uno-crust: #BB8050;
+  --color-uno-charcoal: #29211D;
+
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -41,84 +53,223 @@
   --color-sidebar-ring: var(--sidebar-ring);
 }
 
+html,
+body {
+  overflow-x: clip;
+  max-width: 100%;
+}
+
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.6 0.19 42);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.6 0.19 42);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.75rem;
+  /* Rich Toasted Biscuit Canvas (eliminates washed-out glare so food photos POP!) */
+  --background: #F2E7DA;
+  --foreground: #221915;
+  --card: #FFFFFF;
+  --card-foreground: #221915;
+  --popover: #FFFFFF;
+  --popover-foreground: #221915;
+  /* Signature Tomato Red */
+  --primary: #D9362B;
+  --primary-foreground: #FFFFFF;
+  /* Warm Mozzarella Cream Secondary */
+  --secondary: #E8D8C5;
+  --secondary-foreground: #221915;
+  --muted: #E6D6C3;
+  --muted-foreground: #5C4B42;
+  --accent: #F9E5CE;
+  --accent-foreground: #8E241C;
+  --destructive: #B91C1C;
+  --border: #DECBB5;
+  --input: #D8C2A8;
+  --ring: #D9362B;
+  --chart-1: #D9362B;
+  --chart-2: #3D6B47;
+  --chart-3: #BB8050;
+  --chart-4: #922820;
+  --chart-5: #E89B3C;
+  --sidebar: #1F1714;
+  --sidebar-foreground: #F8EFE4;
+  --sidebar-primary: #D9362B;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #31241F;
+  --sidebar-accent-foreground: #F4B860;
+  --sidebar-border: #362822;
+  --sidebar-ring: #D9362B;
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.68 0.18 44);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.68 0.18 44);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: #1C1613;
+  --foreground: #FAF3EB;
+  --card: #261E1A;
+  --card-foreground: #FAF3EB;
+  --popover: #261E1A;
+  --popover-foreground: #FAF3EB;
+  --primary: #E0473D;
+  --primary-foreground: #FFFFFF;
+  --secondary: #332822;
+  --secondary-foreground: #FAF3EB;
+  --muted: #302620;
+  --muted-foreground: #C0B0A4;
+  --accent: #3B2922;
+  --accent-foreground: #FFD8CC;
+  --destructive: #EF4444;
+  --border: #3D312B;
+  --input: #453730;
+  --ring: #E0473D;
+  --chart-1: #E0473D;
+  --chart-2: #689465;
+  --chart-3: #D49B6A;
+  --chart-4: #F59E0B;
+  --chart-5: #FB7185;
+  --sidebar: #221B17;
+  --sidebar-foreground: #FAF3EB;
+  --sidebar-primary: #E0473D;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #362821;
+  --sidebar-accent-foreground: #FFD8CC;
+  --sidebar-border: #3D312B;
+  --sidebar-ring: #E0473D;
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
   }
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
   body {
     @apply bg-background text-foreground;
+    font-size: 15.5px;
+    line-height: 1.6;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
   button,
   [role="button"] {
     cursor: pointer;
+    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 150ms ease, box-shadow 180ms ease;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: 2px solid #D9362B;
+    outline-offset: 2px;
+  }
+}
+
+/* =========================================================================
+   UnoPizza Editorial Pizzeria Typography & Design Language
+   ========================================================================= */
+
+.uno-hero-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.45rem, 5vw, 4rem); /* 39px mobile -> 64px desktop */
+  line-height: 1.04;
+  font-weight: 900;
+  letter-spacing: -0.028em;
+}
+
+.uno-section-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 3vw, 2.5rem); /* 28px mobile -> 40px desktop */
+  line-height: 1.15;
+  font-weight: 800;
+  letter-spacing: -0.022em;
+}
+
+.uno-product-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.2rem, 1.55vw, 1.45rem); /* 19.2px -> 23.2px */
+  line-height: 1.26;
+  font-weight: 800;
+}
+
+.uno-price {
+  font-family: var(--font-display);
+  font-size: clamp(1.45rem, 1.9vw, 1.85rem); /* 23.2px -> 29.6px */
+  line-height: 1.1;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.uno-body {
+  font-size: 0.96875rem; /* 15.5px */
+  line-height: 1.62;
+}
+
+.uno-caption {
+  font-size: 0.84375rem; /* 13.5px */
+  line-height: 1.45;
+}
+
+.uno-kicker {
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #D9362B;
+}
+
+/* Rich woodfire-charcoal editorial band with subtle warm oven glow */
+.uno-woodfire-band {
+  background-color: #1F1714;
+  background-image:
+    radial-gradient(circle at 18% 20%, rgba(217, 54, 43, 0.24), transparent 52%),
+    radial-gradient(circle at 85% 80%, rgba(232, 155, 60, 0.18), transparent 48%);
+  color: #FFF4E5;
+}
+
+/* Subtle artisan pizza-crust surface pattern for cream bands */
+.uno-cream-band {
+  background-color: #EADAC6;
+  background-image: radial-gradient(rgba(146, 40, 32, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .uno-cream-band {
+  background-color: #241C18;
+  background-image: radial-gradient(rgba(187, 128, 80, 0.08) 1px, transparent 1px);
+}
+
+/* Slow gentle rotation for the Freshly Baked artisan stamp */
+@keyframes uno-stamp-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.uno-stamp-spin {
+  animation: uno-stamp-spin 26s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .uno-stamp-spin {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

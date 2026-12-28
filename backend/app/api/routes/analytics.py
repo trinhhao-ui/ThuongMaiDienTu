@@ -9,9 +9,9 @@ from sqlalchemy import select as sa_select
 from sqlmodel import SQLModel, col, select
 
 from app.api.deps import MerchantStoreDep, SessionDep, require_roles
-from app.models.order import OrderStatus, SubOrder
+from app.models.order import OrderItem, OrderStatus, SubOrder
 from app.models.store import Store
-from app.models.user import UserRole
+from app.models.user import User, UserRole
 
 router = APIRouter(tags=["analytics"])
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -61,6 +61,19 @@ class CancelReasonStat(SQLModel):
     count: int
 
 
+class DailyRevenuePoint(SQLModel):
+    date: str
+    orders: int
+    revenue: int
+
+
+class TopProductMetric(SQLModel):
+    product_id: uuid.UUID
+    product_name: str
+    quantity_sold: int
+    revenue: int
+
+
 class AdminDashboardPublic(SQLModel):
     gmv: int
     total_platform_fee: int
@@ -70,10 +83,15 @@ class AdminDashboardPublic(SQLModel):
     total_merchant_payout: int
     reconciliation_diff: int
     total_sub_orders: int
+    pending_sub_orders: int = 0
+    processing_sub_orders: int = 0
     completed_sub_orders: int
     cancelled_sub_orders: int
+    total_customers: int = 0
     cancellation_rate: float
     top_stores: list[TopStoreMetric] = []
+    top_products: list[TopProductMetric] = []
+    daily_revenue: list[DailyRevenuePoint] = []
     cancel_reasons: list[CancelReasonStat] = []
 
 
@@ -313,6 +331,90 @@ def get_admin_dashboard(
         for row in session.execute(cancel_stmt).all()
     ]
 
+    # Pending & processing counts
+    pending_sub = int(
+        session.exec(
+            select(func.count())
+            .select_from(SubOrder)
+            .where(col(SubOrder.status) == OrderStatus.PENDING.value, *where_clauses)
+        ).one()
+    )
+    processing_sub = int(
+        session.exec(
+            select(func.count())
+            .select_from(SubOrder)
+            .where(
+                col(SubOrder.status).in_(
+                    [
+                        OrderStatus.PREPARING.value,
+                        OrderStatus.PACKING.value,
+                        OrderStatus.DISPATCHING.value,
+                        OrderStatus.DELIVERING.value,
+                    ]
+                ),
+                *where_clauses,
+            )
+        ).one()
+    )
+
+    total_customers = int(
+        session.exec(
+            select(func.count())
+            .select_from(User)
+            .where(User.role == UserRole.CUSTOMER, col(User.deleted_at).is_(None))
+        ).one()
+    )
+
+    # Top selling products from real order_items
+    top_prod_stmt: Any = (
+        sa_select(
+            col(OrderItem.product_id).label("product_id"),
+            col(OrderItem.product_name_snapshot).label("product_name"),
+            func.coalesce(func.sum(col(OrderItem.quantity)), 0).label("qty"),
+            func.coalesce(func.sum(col(OrderItem.line_total)), 0).label("rev"),
+        )
+        .join(SubOrder, col(OrderItem.sub_order_id) == col(SubOrder.id))
+        .where(col(SubOrder.status) != OrderStatus.CANCELLED.value, *where_clauses)
+        .group_by(col(OrderItem.product_id), col(OrderItem.product_name_snapshot))
+        .order_by(func.coalesce(func.sum(col(OrderItem.quantity)), 0).desc())
+        .limit(8)
+    )
+    top_products = [
+        TopProductMetric(
+            product_id=row.product_id,
+            product_name=str(row.product_name),
+            quantity_sold=int(row.qty),
+            revenue=int(row.rev),
+        )
+        for row in session.execute(top_prod_stmt).all()
+    ]
+
+    # Daily revenue chart points (Vietnam date)
+    day_expr = func.to_char(
+        func.timezone("Asia/Ho_Chi_Minh", col(SubOrder.created_at)), "YYYY-MM-DD"
+    ).label("day")
+    daily_stmt = (
+        sa_select(
+            day_expr,
+            func.count().label("orders"),
+            func.coalesce(func.sum(case((is_completed, net_expr), else_=0)), 0).label(
+                "revenue"
+            ),
+        )
+        .where(*where_clauses)
+        .group_by(day_expr)
+        .order_by(day_expr.asc())
+        .limit(30)
+    )
+    daily_revenue = [
+        DailyRevenuePoint(
+            date=str(row.day),
+            orders=int(row.orders),
+            revenue=int(row.revenue),
+        )
+        for row in session.execute(daily_stmt).all()
+    ]
+
     return AdminDashboardPublic(
         gmv=gmv,
         total_platform_fee=total_platform_fee,
@@ -322,9 +424,14 @@ def get_admin_dashboard(
         total_merchant_payout=total_merchant_payout,
         reconciliation_diff=reconciliation_diff,
         total_sub_orders=total_sub,
+        pending_sub_orders=pending_sub,
+        processing_sub_orders=processing_sub,
         completed_sub_orders=completed_sub,
         cancelled_sub_orders=cancelled_sub,
+        total_customers=total_customers,
         cancellation_rate=cancellation_rate,
         top_stores=top_stores,
+        top_products=top_products,
+        daily_revenue=daily_revenue,
         cancel_reasons=cancel_reasons,
     )

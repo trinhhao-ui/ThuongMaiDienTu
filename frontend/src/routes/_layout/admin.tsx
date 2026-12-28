@@ -8,12 +8,22 @@ import { createFileRoute, redirect } from "@tanstack/react-router"
 import {
   AlertTriangle,
   BarChart3,
+  CalendarDays,
   CheckCircle2,
+  ChefHat,
+  ClipboardList,
+  HeadphonesIcon,
+  ImageIcon,
+  Megaphone,
+  Package,
+  Pizza,
   RotateCcw,
   ShieldCheck,
   Store as StoreIcon,
   TicketPercent,
   Users,
+  Video,
+  MessageSquare,
 } from "lucide-react"
 import { Suspense, useState } from "react"
 import { toast } from "sonner"
@@ -32,7 +42,19 @@ import {
 } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
 import { AdminAnalyticsTab } from "@/components/Admin/AdminAnalyticsTab"
+import {
+  AdminBomTab,
+  AdminMediaGovernanceTab,
+} from "@/components/Admin/AdminBomAndMediaTab"
+import { AdminBookingsManager } from "@/components/Admin/AdminBookingsManager"
+import { AdminHeroVideoManager } from "@/components/Admin/AdminHeroVideoManager"
+import { AdminMarketingTab } from "@/components/Admin/AdminMarketingTab"
+import { AdminOperationsTab } from "@/components/Admin/AdminOperationsTab"
+import { AdminOrdersTab } from "@/components/Admin/AdminOrdersTab"
+import { AdminProductsTab } from "@/components/Admin/AdminProductsTab"
 import { AdminRefundsTab } from "@/components/Admin/AdminRefundsTab"
+import { AdminSupportInbox } from "@/components/Admin/AdminSupportInbox"
+import { AdminSupportTab } from "@/components/Admin/AdminSupportTab"
 import { AdminStoresTab } from "@/components/Admin/AdminStoresTab"
 import { AdminVouchersTab } from "@/components/Admin/AdminVouchersTab"
 import { columns, type UserTableData } from "@/components/Admin/columns"
@@ -67,7 +89,15 @@ export const Route = createFileRoute("/_layout/admin")({
       throw redirect({ to: "/login" })
     }
     const { data: user } = await UsersService.readUserMe()
-    if (!user.is_superuser && user.role !== "ADMIN") {
+    const allowedRoles = new Set([
+      "ADMIN",
+      "STAFF",
+      "MARKETING",
+      "STORE_MANAGER",
+      "KITCHEN_STAFF",
+      "DELIVERY_STAFF",
+    ])
+    if (!user.is_superuser && !allowedRoles.has(user.role)) {
       throw redirect({ to: "/" })
     }
   },
@@ -89,6 +119,19 @@ function UsersTableContent() {
 }
 
 function AdminDashboardPage() {
+  const { user: currentUser } = useAuth()
+  const role = currentUser?.role ?? "CUSTOMER"
+  const isAdmin = Boolean(currentUser?.is_superuser || role === "ADMIN")
+  const canOrders =
+    isAdmin ||
+    ["STAFF", "STORE_MANAGER", "KITCHEN_STAFF", "DELIVERY_STAFF"].includes(role)
+  const canMarketing = isAdmin || role === "MARKETING"
+  const canInventory =
+    isAdmin || ["STORE_MANAGER", "KITCHEN_STAFF", "STAFF"].includes(role)
+  const canDrivers =
+    isAdmin || ["STORE_MANAGER", "DELIVERY_STAFF", "STAFF"].includes(role)
+  const canSupport = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
+
   const queryClient = useQueryClient()
   const [dateFrom, setDateFrom] = useState("")
   const [dateTo, setDateTo] = useState("")
@@ -104,27 +147,32 @@ function AdminDashboardPage() {
           },
         })
       ).data,
+    enabled: isAdmin,
   })
 
   const storesQuery = useQuery({
     queryKey: ["admin-stores"],
     queryFn: async () => (await StoresService.adminListStores()).data,
+    enabled: isAdmin,
   })
 
   const vouchersQuery = useQuery({
     queryKey: ["admin-vouchers"],
     queryFn: async () =>
       (await VouchersService.adminListPlatformVouchers()).data,
+    enabled: isAdmin,
   })
 
   const adminOrdersQuery = useQuery({
     queryKey: ["admin-orders"],
     queryFn: async () => (await OrdersService.adminListOrders()).data,
+    enabled: canOrders,
   })
 
   const refundsQuery = useQuery({
     queryKey: ["admin-refunds"],
     queryFn: async () => (await RefundsService.adminListRefunds()).data,
+    enabled: isAdmin,
   })
 
   const updateStoreStatusMutation = useMutation({
@@ -328,79 +376,196 @@ function AdminDashboardPage() {
         </div>
       )}
 
-      <Tabs defaultValue="ANALYTICS">
+      <Tabs defaultValue={isAdmin ? "ANALYTICS" : canOrders ? "ORDERS" : "MARKETING"}>
         <TabsList className="flex h-auto w-full flex-wrap justify-start">
-          <TabsTrigger value="ANALYTICS" className="gap-1.5">
-            <BarChart3 className="size-4" />
-            Top Cửa hàng &amp; Đối soát
-          </TabsTrigger>
-          <TabsTrigger value="STORES" className="gap-1.5">
-            <StoreIcon className="size-4" />
-            Duyệt Gian hàng ({storesQuery.data?.count ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="VOUCHERS" className="gap-1.5">
-            <TicketPercent className="size-4" />
-            Voucher Sàn ({vouchersQuery.data?.count ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="REFUNDS" className="gap-1.5">
-            <RotateCcw className="size-4" />
-            Hoàn tiền ({refundsQuery.data?.count ?? 0})
-          </TabsTrigger>
-          <TabsTrigger value="USERS" className="gap-1.5">
-            <Users className="size-4" />
-            Tài khoản
-          </TabsTrigger>
+          {canOrders && (
+            <TabsTrigger value="ORDERS" className="gap-1.5">
+              <ClipboardList className="size-4" />
+              Đơn hàng ({adminOrdersQuery.data?.count ?? 0})
+            </TabsTrigger>
+          )}
+          {(canInventory || canDrivers) && (
+            <>
+              <TabsTrigger value="OPERATIONS" className="gap-1.5">
+                <Package className="size-4" />
+                Kho &amp; Tài xế
+              </TabsTrigger>
+              <TabsTrigger value="BOM" className="gap-1.5">
+                <ChefHat className="size-4" />
+                Định lượng BOM
+              </TabsTrigger>
+            </>
+          )}
+          {canMarketing && (
+            <>
+              <TabsTrigger value="MARKETING" className="gap-1.5">
+                <Megaphone className="size-4" />
+                Marketing &amp; Flash Sale
+              </TabsTrigger>
+              <TabsTrigger value="HERO_VIDEO" className="gap-1.5">
+                <Video className="size-4" />
+                Video Trang Chủ
+              </TabsTrigger>
+              <TabsTrigger value="MEDIA_GOV" className="gap-1.5">
+                <ImageIcon className="size-4" />
+                Ảnh Sản Phẩm
+              </TabsTrigger>
+            </>
+          )}
+          {canSupport && (
+            <>
+              <TabsTrigger value="LIVE_CHAT" className="gap-1.5">
+                <MessageSquare className="size-4" />
+                Chat CSKH Trực tuyến
+              </TabsTrigger>
+              <TabsTrigger value="BOOKINGS" className="gap-1.5">
+                <CalendarDays className="size-4" />
+                Đặt bàn &amp; Tiệc
+              </TabsTrigger>
+              <TabsTrigger value="SUPPORT" className="gap-1.5">
+                <HeadphonesIcon className="size-4" />
+                Khiếu nại CSKH
+              </TabsTrigger>
+            </>
+          )}
+          {isAdmin && (
+            <>
+              <TabsTrigger value="ANALYTICS" className="gap-1.5">
+                <BarChart3 className="size-4" />
+                Dashboard &amp; Đối soát
+              </TabsTrigger>
+              <TabsTrigger value="PRODUCTS" className="gap-1.5">
+                <Pizza className="size-4" />
+                Sản phẩm
+              </TabsTrigger>
+              <TabsTrigger value="STORES" className="gap-1.5">
+                <StoreIcon className="size-4" />
+                Gian hàng ({storesQuery.data?.count ?? 0})
+              </TabsTrigger>
+              <TabsTrigger value="VOUCHERS" className="gap-1.5">
+                <TicketPercent className="size-4" />
+                Voucher ({vouchersQuery.data?.count ?? 0})
+              </TabsTrigger>
+              <TabsTrigger value="REFUNDS" className="gap-1.5">
+                <RotateCcw className="size-4" />
+                Hoàn tiền ({refundsQuery.data?.count ?? 0})
+              </TabsTrigger>
+              <TabsTrigger value="USERS" className="gap-1.5">
+                <Users className="size-4" />
+                Tài khoản
+              </TabsTrigger>
+            </>
+          )}
         </TabsList>
 
-        <TabsContent value="ANALYTICS" className="mt-4">
-          <AdminAnalyticsTab
-            dash={dash}
-            orders={adminOrdersQuery.data?.data ?? []}
-            isExpiring={expireUnpaidMutation.isPending}
-            onExpireUnpaid={() => expireUnpaidMutation.mutate()}
-          />
-        </TabsContent>
+        {canOrders && (
+          <TabsContent value="ORDERS" className="mt-4">
+            <AdminOrdersTab
+              orders={adminOrdersQuery.data?.data ?? []}
+              isLoading={adminOrdersQuery.isLoading}
+            />
+          </TabsContent>
+        )}
 
-        <TabsContent value="STORES" className="mt-4">
-          <AdminStoresTab
-            stores={storesQuery.data?.data ?? []}
-            isPending={updateStoreStatusMutation.isPending}
-            onUpdateStore={(payload) =>
-              updateStoreStatusMutation.mutate(payload)
-            }
-          />
-        </TabsContent>
+        {(canInventory || canDrivers) && (
+          <>
+            <TabsContent value="OPERATIONS" className="mt-4">
+              <AdminOperationsTab
+                canManageInventory={canInventory}
+                canManageDrivers={canDrivers}
+              />
+            </TabsContent>
+            <TabsContent value="BOM" className="mt-4">
+              <AdminBomTab />
+            </TabsContent>
+          </>
+        )}
 
-        <TabsContent value="VOUCHERS" className="mt-4">
-          <AdminVouchersTab
-            vouchers={vouchersQuery.data?.data ?? []}
-            isCreating={createPlatformVoucherMutation.isPending}
-            isUpdating={togglePlatformVoucherMutation.isPending}
-            onCreateVoucher={(body) =>
-              createPlatformVoucherMutation.mutate(body)
-            }
-            onToggleActive={(id, isActive) =>
-              togglePlatformVoucherMutation.mutate({ id, isActive })
-            }
-          />
-        </TabsContent>
+        {canMarketing && (
+          <>
+            <TabsContent value="MARKETING" className="mt-4">
+              <AdminMarketingTab />
+            </TabsContent>
+            <TabsContent value="HERO_VIDEO" className="mt-4">
+              <AdminHeroVideoManager />
+            </TabsContent>
+            <TabsContent value="MEDIA_GOV" className="mt-4">
+              <AdminMediaGovernanceTab />
+            </TabsContent>
+          </>
+        )}
 
-        <TabsContent value="REFUNDS" className="mt-4">
-          <AdminRefundsTab
-            refunds={refundsQuery.data?.data ?? []}
-            isResolving={resolveRefundMutation.isPending}
-            onResolve={(payload) => resolveRefundMutation.mutate(payload)}
-          />
-        </TabsContent>
+        {canSupport && (
+          <>
+            <TabsContent value="LIVE_CHAT" className="mt-4">
+              <AdminSupportInbox />
+            </TabsContent>
+            <TabsContent value="BOOKINGS" className="mt-4">
+              <AdminBookingsManager />
+            </TabsContent>
+            <TabsContent value="SUPPORT" className="mt-4">
+              <AdminSupportTab />
+            </TabsContent>
+          </>
+        )}
 
-        <TabsContent value="USERS" className="mt-4 space-y-4">
-          <div className="flex justify-end">
-            <AddUser />
-          </div>
-          <Suspense fallback={<PendingUsers />}>
-            <UsersTableContent />
-          </Suspense>
-        </TabsContent>
+        {isAdmin && (
+          <>
+            <TabsContent value="ANALYTICS" className="mt-4">
+              <AdminAnalyticsTab
+                dash={dash}
+                orders={adminOrdersQuery.data?.data ?? []}
+                isExpiring={expireUnpaidMutation.isPending}
+                onExpireUnpaid={() => expireUnpaidMutation.mutate()}
+              />
+            </TabsContent>
+
+            <TabsContent value="PRODUCTS" className="mt-4">
+              <AdminProductsTab />
+            </TabsContent>
+
+            <TabsContent value="STORES" className="mt-4">
+              <AdminStoresTab
+                stores={storesQuery.data?.data ?? []}
+                isPending={updateStoreStatusMutation.isPending}
+                onUpdateStore={(payload) =>
+                  updateStoreStatusMutation.mutate(payload)
+                }
+              />
+            </TabsContent>
+
+            <TabsContent value="VOUCHERS" className="mt-4">
+              <AdminVouchersTab
+                vouchers={vouchersQuery.data?.data ?? []}
+                isCreating={createPlatformVoucherMutation.isPending}
+                isUpdating={togglePlatformVoucherMutation.isPending}
+                onCreateVoucher={(body) =>
+                  createPlatformVoucherMutation.mutate(body)
+                }
+                onToggleActive={(id, isActive) =>
+                  togglePlatformVoucherMutation.mutate({ id, isActive })
+                }
+              />
+            </TabsContent>
+
+            <TabsContent value="REFUNDS" className="mt-4">
+              <AdminRefundsTab
+                refunds={refundsQuery.data?.data ?? []}
+                isResolving={resolveRefundMutation.isPending}
+                onResolve={(payload) => resolveRefundMutation.mutate(payload)}
+              />
+            </TabsContent>
+
+            <TabsContent value="USERS" className="mt-4 space-y-4">
+              <div className="flex justify-end">
+                <AddUser />
+              </div>
+              <Suspense fallback={<PendingUsers />}>
+                <UsersTableContent />
+              </Suspense>
+            </TabsContent>
+          </>
+        )}
       </Tabs>
     </div>
   )

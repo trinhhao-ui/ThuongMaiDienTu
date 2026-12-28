@@ -1,4 +1,18 @@
-import { CreditCard, Home, ReceiptText, ShieldCheck, Store } from "lucide-react"
+import {
+  Award,
+  CalendarHeart,
+  CreditCard,
+  HeadphonesIcon,
+  Heart,
+  Home,
+  Info,
+  Pizza,
+  Radio,
+  ReceiptText,
+  ShieldCheck,
+  Store,
+  Zap,
+} from "lucide-react"
 
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -12,27 +26,51 @@ import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { type Item, Main } from "./Main"
 import { User } from "./User"
 
+const OPS_ROLES = new Set([
+  "ADMIN",
+  "STAFF",
+  "MARKETING",
+  "STORE_MANAGER",
+  "KITCHEN_STAFF",
+  "DELIVERY_STAFF",
+])
+
 export function AppSidebar() {
   const { user: currentUser } = useAuth()
   const loggedIn = isLoggedIn()
 
   const items: Item[] = [
-    { icon: Home, title: "Khám phá & Tìm kiếm AI", path: "/" },
+    { icon: Home, title: "Trang chủ", path: "/" },
+    { icon: Pizza, title: "Thực đơn & 3D Pizza", path: "/menu" },
+    { icon: Zap, title: "Khuyến mãi & Flash Sale", path: "/promotions" },
+    { icon: CalendarHeart, title: "Đặt bàn & Tiệc Sinh Nhật", path: "/booking" },
+    { icon: Radio, title: "Pizza Tracker", path: "/track" },
+    { icon: HeadphonesIcon, title: "Hỗ trợ & Khiếu nại", path: "/support" },
+    { icon: Info, title: "Giới thiệu & Chính sách", path: "/about" },
   ]
 
   if (loggedIn) {
     items.push(
+      { icon: Award, title: "Điểm thưởng & Hạng", path: "/loyalty" },
+      { icon: Heart, title: "Món yêu thích", path: "/favorites" },
       { icon: CreditCard, title: "Thanh toán", path: "/checkout" },
       { icon: ReceiptText, title: "Đơn hàng của tôi", path: "/orders" },
     )
   }
 
-  const role = currentUser?.role
+  const role = currentUser?.role ?? ""
   if (role === "MERCHANT" || role === "ADMIN" || currentUser?.is_superuser) {
     items.push({ icon: Store, title: "Kênh Người Bán", path: "/merchant" })
   }
-  if (role === "ADMIN" || currentUser?.is_superuser) {
-    items.push({ icon: ShieldCheck, title: "Quản trị Sàn", path: "/admin" })
+  if (OPS_ROLES.has(role) || currentUser?.is_superuser) {
+    items.push({
+      icon: ShieldCheck,
+      title:
+        role === "ADMIN" || currentUser?.is_superuser
+          ? "Quản trị Sàn"
+          : `Cổng Vận hành (${role})`,
+      path: "/admin",
+    })
   }
 
   return (

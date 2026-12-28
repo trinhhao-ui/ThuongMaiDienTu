@@ -1,4 +1,4 @@
-import { Clock, Truck, XCircle } from "lucide-react"
+import { BarChart3, Clock, Flame, Truck, Users, XCircle } from "lucide-react"
 
 import type { AdminDashboardPublic, OrderPublic } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -47,8 +47,157 @@ export function AdminAnalyticsTab({
     )
     .slice(0, 15)
 
+  const maxDailyRev = Math.max(
+    1,
+    ...(dash?.daily_revenue ?? []).map((d) => d.revenue),
+  )
+
   return (
     <div className="space-y-6">
+      {/* Operational KPI Strip from real DB */}
+      {dash && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1 text-xs">
+                <Users className="size-3.5 text-red-600" />
+                Khách hàng đăng ký
+              </CardDescription>
+              <CardTitle className="text-2xl font-extrabold">
+                {dash.total_customers ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs">
+                Đơn mới (Chờ xác nhận)
+              </CardDescription>
+              <CardTitle className="text-2xl font-extrabold text-amber-600">
+                {dash.pending_sub_orders ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs">
+                Đơn đang xử lý / giao
+              </CardDescription>
+              <CardTitle className="text-2xl font-extrabold text-blue-600">
+                {dash.processing_sub_orders ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs">
+                Đơn hoàn thành
+              </CardDescription>
+              <CardTitle className="text-2xl font-extrabold text-emerald-600">
+                {dash.completed_sub_orders ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+        </div>
+      )}
+
+      {/* Daily Revenue Chart & Top Selling Products (Real SQL Data) */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <BarChart3 className="size-4 text-red-600" />
+              Biểu đồ Doanh thu theo ngày
+            </CardTitle>
+            <CardDescription>
+              Tổng hợp trực tiếp từ bảng đơn hàng trong PostgreSQL
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {(dash?.daily_revenue ?? []).length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Chưa có dữ liệu doanh thu theo ngày.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {(dash?.daily_revenue ?? []).map((pt) => {
+                  const pct = Math.max(
+                    6,
+                    Math.round((pt.revenue / maxDailyRev) * 100),
+                  )
+                  return (
+                    <div key={pt.date} className="space-y-1 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono font-semibold">
+                          {pt.date}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {pt.orders} đơn ·{" "}
+                          <strong className="text-foreground">
+                            {formatVnd(pt.revenue)}
+                          </strong>
+                        </span>
+                      </div>
+                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-red-600 to-orange-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Flame className="size-4 text-orange-600" />
+              Sản phẩm bán chạy nhất
+            </CardTitle>
+            <CardDescription>
+              Thống kê số lượng bán thực tế từ đơn hàng không bị hủy
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {(dash?.top_products ?? []).length === 0 ? (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                Chưa có dữ liệu món bán chạy.
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {(dash?.top_products ?? []).map((prod, idx) => (
+                  <div
+                    key={prod.product_id}
+                    className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-red-100 font-bold text-red-700">
+                        {idx + 1}
+                      </span>
+                      <span className="truncate font-semibold">
+                        {prod.product_name}
+                      </span>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <span className="font-bold text-red-600">
+                        {prod.quantity_sold} phần
+                      </span>
+                      <p className="text-[11px] text-muted-foreground">
+                        {formatVnd(prod.revenue)}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-3">
         <Card className="min-w-0 lg:col-span-2">
           <CardHeader>

@@ -36,7 +36,11 @@ export function Main({ items }: MainProps) {
       <SidebarGroupContent>
         <SidebarMenu>
           {items.map((item) => {
-            const isActive = currentPath === item.path
+            const isActive =
+              item.path === "/"
+                ? currentPath === "/"
+                : currentPath === item.path ||
+                  currentPath.startsWith(`${item.path}/`)
 
             return (
               <SidebarMenuItem key={item.title}>
@@ -44,9 +48,16 @@ export function Main({ items }: MainProps) {
                   tooltip={item.title}
                   isActive={isActive}
                   asChild
+                  className={
+                    isActive
+                      ? "bg-red-50 font-bold text-red-700 hover:bg-red-100 hover:text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                      : "text-[14.5px] font-medium hover:text-red-600"
+                  }
                 >
                   <RouterLink to={item.path} onClick={handleMenuClick}>
-                    <item.icon />
+                    <item.icon
+                      className={isActive ? "text-red-600 dark:text-red-400" : ""}
+                    />
                     <span>{item.title}</span>
                   </RouterLink>
                 </SidebarMenuButton>

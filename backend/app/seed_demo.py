@@ -16,7 +16,20 @@ from app import crud
 from app.core.config import settings
 from app.core.db import engine, init_db
 from app.models.cart import CartItemAdd
-from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
+from app.models.catalog import (
+    FulfillmentType,
+    Modifier,
+    ModifierGroup,
+    Product,
+    ProductCategory,
+)
+from app.models.enterprise import (
+    Driver,
+    FlashSale,
+    Ingredient,
+    MarketingCampaign,
+    ProductVideo,
+)
 from app.models.order import (
     CheckoutRequest,
     Order,
@@ -122,30 +135,50 @@ def _get_or_create_store(
     return store
 
 
+PIZZA_CATEGORIES = {
+    ProductCategory.PIZZA_SEAFOOD.value,
+    ProductCategory.PIZZA_BEEF.value,
+    ProductCategory.PIZZA_SAUSAGE.value,
+    ProductCategory.PIZZA_CHICKEN.value,
+    ProductCategory.PIZZA_CHEESE.value,
+    ProductCategory.PIZZA_VEGGIE.value,
+    ProductCategory.PIZZA_SPECIAL.value,
+}
+
+
 def _ensure_pizza_modifiers(session: Session, product: Product) -> None:
+    if product.category not in PIZZA_CATEGORIES:
+        return
     if session.exec(select(ModifierGroup).where(ModifierGroup.product_id == product.id)).first():
         return
     size_group = ModifierGroup(
         product_id=product.id, name="Kích cỡ bánh (Size)", is_required=True, min_select=1, max_select=1
     )
     crust_group = ModifierGroup(
-        product_id=product.id, name="Đế & Viền bánh", is_required=True, min_select=1, max_select=1
+        product_id=product.id, name="Loại đế bánh", is_required=True, min_select=1, max_select=1
     )
     topping_group = ModifierGroup(
-        product_id=product.id, name="Topping thêm", is_required=False, min_select=0, max_select=3
+        product_id=product.id, name="Topping tùy chọn", is_required=False, min_select=0, max_select=6
     )
     session.add_all([size_group, crust_group, topping_group])
     session.flush()
     session.add_all(
         [
-            Modifier(group_id=size_group.id, name="Size M (9 inch)", price_delta=0),
-            Modifier(group_id=size_group.id, name="Size L (12 inch)", price_delta=45_000),
+            Modifier(group_id=size_group.id, name="Size S (20cm · 6 miếng)", price_delta=0),
+            Modifier(group_id=size_group.id, name="Size M (26cm · 8 miếng)", price_delta=45_000),
+            Modifier(group_id=size_group.id, name="Size L (32cm · 10 miếng)", price_delta=90_000),
             Modifier(group_id=crust_group.id, name="Đế mỏng giòn Ý", price_delta=0),
-            Modifier(group_id=crust_group.id, name="Đế tươi truyền thống", price_delta=0),
-            Modifier(group_id=crust_group.id, name="Viền phô mai kéo sợi", price_delta=35_000),
+            Modifier(group_id=crust_group.id, name="Đế dày truyền thống", price_delta=15_000),
+            Modifier(group_id=crust_group.id, name="Đế viền phô mai Mozzarella", price_delta=35_000),
+            Modifier(group_id=crust_group.id, name="Đế viền xúc xích phô mai", price_delta=45_000),
             Modifier(group_id=topping_group.id, name="Thêm phô mai Mozzarella", price_delta=25_000),
-            Modifier(group_id=topping_group.id, name="Xúc xích Pepperoni", price_delta=30_000),
-            Modifier(group_id=topping_group.id, name="Nấm hương tươi", price_delta=20_000),
+            Modifier(group_id=topping_group.id, name="Thêm xúc xích Pepperoni", price_delta=30_000),
+            Modifier(group_id=topping_group.id, name="Thêm xúc xích Đức", price_delta=28_000),
+            Modifier(group_id=topping_group.id, name="Thêm nấm tươi", price_delta=18_000),
+            Modifier(group_id=topping_group.id, name="Thêm ớt chuông", price_delta=15_000),
+            Modifier(group_id=topping_group.id, name="Thêm hành tây tím", price_delta=12_000),
+            Modifier(group_id=topping_group.id, name="Thêm tôm sú tươi", price_delta=40_000),
+            Modifier(group_id=topping_group.id, name="Thêm ô liu đen", price_delta=15_000),
         ]
     )
     session.commit()
@@ -163,6 +196,12 @@ def _get_or_create_product(
     is_half_eligible: bool = False,
     image_url: str | None = None,
     weight_grams: int = 500,
+    category: str = ProductCategory.PIZZA_SPECIAL.value,
+    compare_at_price: int | None = None,
+    is_featured: bool = False,
+    is_new: bool = False,
+    is_combo: bool = False,
+    sold_count: int = 0,
     reindex: bool = False,
 ) -> Product:
     existing = session.exec(
@@ -170,11 +209,29 @@ def _get_or_create_product(
     ).first()
     if existing:
         changed = False
-        if image_url and not existing.image_url:
+        if image_url and existing.image_url != image_url:
             existing.image_url = image_url
             changed = True
         if existing.weight_grams != weight_grams:
             existing.weight_grams = weight_grams
+            changed = True
+        if existing.category != category:
+            existing.category = category
+            changed = True
+        if existing.compare_at_price != compare_at_price:
+            existing.compare_at_price = compare_at_price
+            changed = True
+        if existing.is_featured != is_featured:
+            existing.is_featured = is_featured
+            changed = True
+        if existing.is_new != is_new:
+            existing.is_new = is_new
+            changed = True
+        if existing.is_combo != is_combo:
+            existing.is_combo = is_combo
+            changed = True
+        if existing.sold_count < sold_count:
+            existing.sold_count = sold_count
             changed = True
         if reindex or existing.embedding is None or existing.embedding_provider is None:
             vec, provider = embed_text_with_provider(
@@ -194,11 +251,17 @@ def _get_or_create_product(
         name=name,
         description=description,
         image_url=image_url,
+        category=category,
         fulfillment_type=fulfillment_type,
         base_price=base_price,
+        compare_at_price=compare_at_price,
         stock_quantity=stock_quantity,
         weight_grams=weight_grams,
         is_half_eligible=is_half_eligible,
+        is_featured=is_featured,
+        is_new=is_new,
+        is_combo=is_combo,
+        sold_count=sold_count,
         is_active=True,
     )
     vec, provider = embed_text_with_provider(
@@ -395,6 +458,46 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             session, email="romeartisan@unopizza.vn", password="Password123!",
             full_name="Chef Linh (Rome Artisan)", role=UserRole.MERCHANT, phone="0901110003",
         )
+        _get_or_create_user(
+            session,
+            email="staff@unopizza.vn",
+            password="Password123!",
+            full_name="Trần Quốc Bảo (Nhân viên Điều phối)",
+            role=UserRole.STAFF,
+            phone="0900000002",
+        )
+        _get_or_create_user(
+            session,
+            email="marketing@unopizza.vn",
+            password="Password123!",
+            full_name="Lê Thảo Vy (Marketing)",
+            role=UserRole.MARKETING,
+            phone="0900000003",
+        )
+        _get_or_create_user(
+            session,
+            email="manager@unopizza.vn",
+            password="Password123!",
+            full_name="Phạm Đức Huy (Quản lý Chi nhánh)",
+            role=UserRole.STORE_MANAGER,
+            phone="0900000004",
+        )
+        _get_or_create_user(
+            session,
+            email="kitchen@unopizza.vn",
+            password="Password123!",
+            full_name="Nguyễn Văn Bếp (Nhân viên Bếp)",
+            role=UserRole.KITCHEN_STAFF,
+            phone="0900000005",
+        )
+        _get_or_create_user(
+            session,
+            email="driver@unopizza.vn",
+            password="Password123!",
+            full_name="Nguyễn Minh Tuấn (Tài xế Nội bộ)",
+            role=UserRole.DELIVERY_STAFF,
+            phone="0900000006",
+        )
         customer = _get_or_create_user(
             session, email="customer@unopizza.vn", password="Password123!",
             full_name="Nguyễn Minh Anh", role=UserRole.CUSTOMER, phone="0908889999",
@@ -438,17 +541,41 @@ def seed_demo_data(*, reindex: bool = False) -> None:
 
         stores_by_key = {"napoli": store_napoli, "craft": store_craft, "rome": store_rome}
         products_by_name: dict[str, Product] = {}
-        for skey, pname, pdesc, ftype, price, stock, half_ok, img_url, weight_g in DEMO_CATALOG_SPECS:
-            products_by_name[pname] = _get_or_create_product(
-                session, store=stores_by_key[skey], name=pname, description=pdesc,
-                fulfillment_type=ftype, base_price=price, stock_quantity=stock,
-                is_half_eligible=half_ok, image_url=img_url, weight_grams=weight_g, reindex=reindex,
+        for spec in DEMO_CATALOG_SPECS:
+            products_by_name[spec.name] = _get_or_create_product(
+                session,
+                store=stores_by_key[spec.store_key],
+                name=spec.name,
+                description=spec.description,
+                fulfillment_type=spec.fulfillment_type,
+                base_price=spec.base_price,
+                stock_quantity=spec.stock_quantity,
+                is_half_eligible=spec.is_half_eligible,
+                image_url=spec.image_url,
+                weight_grams=spec.weight_grams,
+                category=spec.category.value,
+                compare_at_price=spec.compare_at_price,
+                is_featured=spec.is_featured,
+                is_new=spec.is_new,
+                is_combo=spec.is_combo,
+                sold_count=spec.sold_count,
+                reindex=reindex,
             )
 
         _get_or_create_voucher(
             session, code="UNOPIZZA30K", scope=VoucherScope.PLATFORM,
             discount_type=DiscountType.FIXED, discount_value=30_000,
             min_order_amount=150_000, max_discount=None, usage_limit=500,
+        )
+        _get_or_create_voucher(
+            session, code="PIZZA2GIAM50", scope=VoucherScope.PLATFORM,
+            discount_type=DiscountType.PERCENT, discount_value=25,
+            min_order_amount=300_000, max_discount=100_000, usage_limit=300,
+        )
+        _get_or_create_voucher(
+            session, code="UNOPIZZA20", scope=VoucherScope.PLATFORM,
+            discount_type=DiscountType.PERCENT, discount_value=20,
+            min_order_amount=200_000, max_discount=60_000, usage_limit=400,
         )
         _get_or_create_voucher(
             session, code="UNOFREESHIP", scope=VoucherScope.PLATFORM,
@@ -465,6 +592,196 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             discount_type=DiscountType.FIXED, discount_value=20_000,
             min_order_amount=120_000, max_discount=None, usage_limit=200,
         )
+        if not session.exec(select(Voucher).where(Voucher.code == "NEWUSER50K")).first():
+            now_v = datetime.now(UTC)
+            session.add(
+                Voucher(
+                    code="NEWUSER50K",
+                    scope=VoucherScope.PLATFORM,
+                    discount_type=DiscountType.FIXED,
+                    discount_value=50_000,
+                    min_order_amount=150_000,
+                    usage_limit=500,
+                    max_uses_per_user=1,
+                    first_order_only=True,
+                    valid_from=now_v - timedelta(days=1),
+                    valid_to=now_v + timedelta(days=180),
+                    is_active=True,
+                )
+            )
+            session.commit()
+
+        # Seed Marketing Campaigns, Flash Sales, Short Videos, Kitchen Ingredients & Drivers
+        now_e = datetime.now(UTC)
+        p_pep = products_by_name["Pizza Pepperoni Cổ Điển"]
+        p_sea = products_by_name["Pizza Hải Sản Xốt Pesto"]
+        p_mar = products_by_name["Pizza Margherita Phô Mai Tươi"]
+        p_chk = products_by_name["Cánh Gà Nướng Xốt BBQ Mật Ong (6 Miếng)"]
+        p_com = products_by_name["Combo Gia Đình 4 Người Siêu No"]
+
+        if not session.exec(select(MarketingCampaign)).first():
+            session.add_all(
+                [
+                    MarketingCampaign(
+                        name="Chiến dịch Cuối tuần Siêu Hời",
+                        title="Mua 2 Pizza Giảm 50% Bánh Thứ 2 — Giao Nóng 25 Phút",
+                        subtitle="Áp dụng mã PIZZA2GIAM50 cho đơn từ 300.000đ. Đế bánh ủ lạnh 48 giờ, phô mai Mozzarella kéo sợi!",
+                        badge_text="ƯU ĐÃI CUỐI TUẦN",
+                        banner_image_url="https://images.unsplash.com/photo-1513104890138-7c749659a591?auto=format&fit=crop&w=1600&q=80",
+                        link_url="/promotions",
+                        placement="HERO",
+                        product_id=p_pep.id,
+                        budget_vnd=15_000_000,
+                        starts_at=now_e - timedelta(days=2),
+                        ends_at=now_e + timedelta(days=60),
+                    ),
+                    MarketingCampaign(
+                        name="Chào Khách Hàng Mới",
+                        title="Tặng Ngay 50.000đ Cho Đơn Hàng Đầu Tiên",
+                        subtitle="Nhập mã NEWUSER50K khi thanh toán. Hệ thống tự động kiểm tra điều kiện khách mới.",
+                        badge_text="KHÁCH HÀNG MỚI",
+                        banner_image_url="https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=1600&q=80",
+                        link_url="/menu",
+                        placement="HERO",
+                        product_id=p_mar.id,
+                        budget_vnd=10_000_000,
+                        starts_at=now_e - timedelta(days=2),
+                        ends_at=now_e + timedelta(days=90),
+                    ),
+                    MarketingCampaign(
+                        name="Combo Gia Đình 4 Người",
+                        title="Combo Gia Đình Siêu No — Tiết Kiệm Đến 111.000đ",
+                        subtitle="2 Pizza Size M + 1 Mì Ý Bò Bằm + 4 Cánh Gà BBQ + 1 Coca 1.5L chỉ 469.000đ.",
+                        badge_text="COMBO HOT",
+                        banner_image_url="https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?auto=format&fit=crop&w=1600&q=80",
+                        link_url=f"/products/{p_com.id}",
+                        placement="HERO",
+                        product_id=p_com.id,
+                        budget_vnd=8_000_000,
+                        is_sponsored=True,
+                        starts_at=now_e - timedelta(days=1),
+                        ends_at=now_e + timedelta(days=60),
+                    ),
+                ]
+            )
+            session.commit()
+
+        if not session.exec(select(FlashSale)).first():
+            session.add_all(
+                [
+                    FlashSale(
+                        title="Flash Sale Giờ Vàng — Pepperoni Cổ Điển",
+                        product_id=p_pep.id,
+                        flash_price=149_000,
+                        stock_limit=30,
+                        sold_count=18,
+                        allow_voucher_stack=False,
+                        starts_at=now_e - timedelta(hours=1),
+                        ends_at=now_e + timedelta(hours=6),
+                    ),
+                    FlashSale(
+                        title="Flash Sale — Hải Sản Xốt Pesto",
+                        product_id=p_sea.id,
+                        flash_price=189_000,
+                        stock_limit=20,
+                        sold_count=11,
+                        allow_voucher_stack=False,
+                        starts_at=now_e - timedelta(hours=1),
+                        ends_at=now_e + timedelta(hours=6),
+                    ),
+                    FlashSale(
+                        title="Flash Sale — Margherita Phô Mai Tươi",
+                        product_id=p_mar.id,
+                        flash_price=125_000,
+                        stock_limit=40,
+                        sold_count=26,
+                        allow_voucher_stack=True,
+                        starts_at=now_e - timedelta(hours=1),
+                        ends_at=now_e + timedelta(hours=6),
+                    ),
+                    FlashSale(
+                        title="Flash Sale — Cánh Gà Nướng BBQ 6 Miếng",
+                        product_id=p_chk.id,
+                        flash_price=85_000,
+                        stock_limit=25,
+                        sold_count=19,
+                        allow_voucher_stack=True,
+                        starts_at=now_e - timedelta(hours=1),
+                        ends_at=now_e + timedelta(hours=6),
+                    ),
+                ]
+            )
+            session.commit()
+
+        if not session.exec(select(ProductVideo)).first():
+            session.add_all(
+                [
+                    ProductVideo(
+                        title="Kéo phô mai Mozzarella nóng hổi từ lò củi 400°C",
+                        caption="Bột ủ lạnh 48 giờ, viền bánh giòn rụm bên ngoài, phô mai kéo sợi béo thơm.",
+                        video_url=f"/products/{p_mar.id}",
+                        thumbnail_url="https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=600&q=80",
+                        product_id=p_mar.id,
+                        category="CHEESE_PULL",
+                        view_count=1420,
+                    ),
+                    ProductVideo(
+                        title="Cận cảnh nướng Pizza Pepperoni viền cháy cạnh",
+                        caption="Từng lát Pepperoni Ý uốn mép giòn rụm cùng xốt cà chua San Marzano.",
+                        video_url=f"/products/{p_pep.id}",
+                        thumbnail_url="https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=600&q=80",
+                        product_id=p_pep.id,
+                        category="BAKING",
+                        view_count=2180,
+                    ),
+                    ProductVideo(
+                        title="Xốt Pesto húng quế tươi & Tôm sú tuyển chọn",
+                        caption="Hải sản tươi mỗi sáng kết hợp xốt Pesto xay thủ công thơm lừng.",
+                        video_url=f"/products/{p_sea.id}",
+                        thumbnail_url="https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80",
+                        product_id=p_sea.id,
+                        category="INGREDIENTS",
+                        view_count=980,
+                    ),
+                    ProductVideo(
+                        title="Đập hộp Combo Gia Đình 4 Người Siêu No",
+                        caption="Tiết kiệm ngay 111.000đ cho bữa tiệc cuối tuần trọn vẹn.",
+                        video_url=f"/products/{p_com.id}",
+                        thumbnail_url="https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?auto=format&fit=crop&w=600&q=80",
+                        product_id=p_com.id,
+                        category="COMBO",
+                        view_count=1650,
+                    ),
+                ]
+            )
+            session.commit()
+
+        if not session.exec(select(Ingredient)).first():
+            session.add_all(
+                [
+                    Ingredient(store_id=store_napoli.id, name="Bột mì Ý Caputo Tipo 00", category="DOUGH", unit="kg", stock_qty=42.0, min_threshold=15.0, cost_per_unit=65_000),
+                    Ingredient(store_id=store_napoli.id, name="Phô mai Mozzarella tươi", category="CHEESE", unit="kg", stock_qty=18.5, min_threshold=10.0, cost_per_unit=210_000),
+                    Ingredient(store_id=store_napoli.id, name="Xốt cà chua San Marzano", category="SAUCE", unit="lít", stock_qty=24.0, min_threshold=8.0, cost_per_unit=95_000),
+                    Ingredient(store_id=store_napoli.id, name="Xúc xích Pepperoni Ý", category="MEAT", unit="kg", stock_qty=9.5, min_threshold=5.0, cost_per_unit=340_000),
+                    Ingredient(store_id=store_napoli.id, name="Thịt nguội hun khói", category="MEAT", unit="kg", stock_qty=7.0, min_threshold=4.0, cost_per_unit=260_000),
+                    Ingredient(store_id=store_napoli.id, name="Tôm sú & Mực tươi", category="SEAFOOD", unit="kg", stock_qty=2.5, min_threshold=4.0, cost_per_unit=390_000),
+                    Ingredient(store_id=store_napoli.id, name="Nấm mỡ & Nấm đông cô tươi", category="VEGGIE", unit="kg", stock_qty=1.8, min_threshold=3.5, cost_per_unit=120_000),
+                    Ingredient(store_id=store_napoli.id, name="Ớt chuông & Hành tây tím", category="VEGGIE", unit="kg", stock_qty=11.0, min_threshold=4.0, cost_per_unit=55_000),
+                    Ingredient(store_id=store_napoli.id, name="Coca-Cola lon 320ml", category="DRINK", unit="lon", stock_qty=120.0, min_threshold=30.0, cost_per_unit=8_500),
+                    Ingredient(store_id=store_napoli.id, name="Hộp giấy Pizza giữ nhiệt (26/32cm)", category="PACKAGING", unit="hộp", stock_qty=280.0, min_threshold=80.0, cost_per_unit=4_500),
+                ]
+            )
+            session.commit()
+
+        if not session.exec(select(Driver)).first():
+            session.add_all(
+                [
+                    Driver(store_id=store_napoli.id, full_name="Nguyễn Minh Tuấn", phone="0909111222", vehicle_plate="59X1-889.12", status="AVAILABLE", completed_deliveries=48),
+                    Driver(store_id=store_craft.id, full_name="Lê Hoàng Phúc", phone="0909333444", vehicle_plate="59C2-456.78", status="AVAILABLE", completed_deliveries=35),
+                    Driver(store_id=store_rome.id, full_name="Phạm Gia Huy", phone="0909555666", vehicle_plate="59D1-102.99", status="OFFLINE", completed_deliveries=22),
+                ]
+            )
+            session.commit()
 
         prev_mock_ship = settings.ENABLE_MOCK_SHIPPING
         try:

@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import { AxiosError } from "axios"
-import { ReceiptText } from "lucide-react"
+import { Headphones, ReceiptText } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -14,6 +14,8 @@ import {
 import { CancelOrderDialog } from "@/components/Orders/CancelOrderDialog"
 import { OrderCard } from "@/components/Orders/OrderCard"
 import { ReviewOrderDialog } from "@/components/Orders/ReviewOrderDialog"
+import { openSupportChat } from "@/components/Support/SupportChatWidget"
+import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { isLoggedIn } from "@/hooks/useAuth"
 
@@ -209,17 +211,63 @@ function OrdersPage() {
       ) : (
         <div className="space-y-4">
           {orders.map((order) => (
-            <OrderCard
-              key={order.id}
-              order={order}
-              isRetryVnpayPending={retryVnpayMutation.isPending}
-              isCancelPending={cancelMutation.isPending}
-              isReorderPending={reorderMutation.isPending}
-              onRetryVnpay={(id) => retryVnpayMutation.mutate(id)}
-              onRequestCancel={(id) => setCancelSubOrderId(id)}
-              onReorder={(id) => reorderMutation.mutate(id)}
-              onRequestReview={(id) => setReviewSubOrderId(id)}
-            />
+            <div key={order.id} className="space-y-2">
+              <OrderCard
+                order={order}
+                isRetryVnpayPending={retryVnpayMutation.isPending}
+                isCancelPending={cancelMutation.isPending}
+                isReorderPending={reorderMutation.isPending}
+                onRetryVnpay={(id) => retryVnpayMutation.mutate(id)}
+                onRequestCancel={(id) => setCancelSubOrderId(id)}
+                onReorder={(id) => reorderMutation.mutate(id)}
+                onRequestReview={(id) => setReviewSubOrderId(id)}
+              />
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stone-200 bg-muted/30 px-3.5 py-2 dark:border-stone-800">
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground">
+                  <Headphones className="size-3.5 text-red-600" />
+                  Hỗ trợ nhanh đơn #{order.id.slice(0, 8).toUpperCase()}:
+                </span>
+                {[
+                  {
+                    label: "Cần hỗ trợ đơn hàng này",
+                    msg: `Tôi cần hỗ trợ về đơn hàng #${order.id.slice(0, 8).toUpperCase()}.`,
+                  },
+                  {
+                    label: "Báo giao hàng chậm",
+                    msg: `Đơn hàng #${order.id.slice(0, 8).toUpperCase()} đang giao chậm hơn dự kiến, nhờ nhân viên kiểm tra giúp.`,
+                  },
+                  {
+                    label: "Báo thiếu món",
+                    msg: `Đơn hàng #${order.id.slice(0, 8).toUpperCase()} bị thiếu món so với đơn đặt.`,
+                  },
+                  {
+                    label: "Báo sản phẩm không đúng",
+                    msg: `Đơn hàng #${order.id.slice(0, 8).toUpperCase()} bị giao sai sản phẩm.`,
+                  },
+                  {
+                    label: "Liên hệ nhân viên",
+                    msg: `Cho tôi kết nối nhân viên CSKH về đơn #${order.id.slice(0, 8).toUpperCase()}.`,
+                  },
+                ].map((action) => (
+                  <Button
+                    key={action.label}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 rounded-lg border-red-200 bg-background text-[12.5px] font-medium hover:border-red-500 hover:bg-red-50 hover:text-red-700"
+                    onClick={() =>
+                      openSupportChat({
+                        mode: "STAFF",
+                        orderId: order.id,
+                        initialMessage: action.msg,
+                      })
+                    }
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
           ))}
         </div>
       )}

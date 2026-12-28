@@ -46,6 +46,11 @@ class _StrEnumType(TypeDecorator[StrEnum]):
 class UserRole(StrEnum):
     CUSTOMER = "CUSTOMER"
     MERCHANT = "MERCHANT"
+    STAFF = "STAFF"
+    MARKETING = "MARKETING"
+    STORE_MANAGER = "STORE_MANAGER"
+    KITCHEN_STAFF = "KITCHEN_STAFF"
+    DELIVERY_STAFF = "DELIVERY_STAFF"
     ADMIN = "ADMIN"
 
 
@@ -70,6 +75,7 @@ class UserCreate(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=20)
     role: UserRole = UserRole.CUSTOMER
+    managed_store_id: uuid.UUID | None = None
 
 
 class UserRegister(SQLModel):
@@ -87,6 +93,7 @@ class UserUpdate(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=20)
     role: UserRole | None = None
+    managed_store_id: uuid.UUID | None = None
     password: str | None = Field(default=None, min_length=8, max_length=128)
 
 
@@ -110,6 +117,19 @@ class User(UserBase, table=True):
         default=0,
         sa_column=Column(Integer, nullable=False, server_default="0"),
     )
+    loyalty_points: int = Field(
+        default=0,
+        sa_column=Column(Integer, nullable=False, server_default="0"),
+    )
+    managed_store_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="stores.id",
+        nullable=True,
+        index=True,
+        ondelete="SET NULL",
+    )
+    referral_code: str | None = Field(default=None, max_length=32, unique=True, index=True)
+    referred_by_id: uuid.UUID | None = Field(default=None)
     created_at: datetime | None = Field(default_factory=get_datetime_utc)
     deleted_at: datetime | None = Field(default=None)
 
@@ -122,6 +142,9 @@ class UserPublic(SQLModel):
     full_name: str | None = None
     phone: str | None = None
     role: UserRole
+    managed_store_id: uuid.UUID | None = None
+    loyalty_points: int = 0
+    referral_code: str | None = None
     created_at: datetime | None = None
 
 
@@ -198,6 +221,24 @@ class TokenPayload(SQLModel):
     sub: str | None = None
     tv: int | None = None
     purpose: str | None = None
+    jti: str | None = None
+    exp: int | None = None
+
+
+class LogoutRequest(SQLModel):
+    all_sessions: bool = False
+
+
+class RevokedToken(SQLModel, table=True):
+    __tablename__ = "revoked_tokens"
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    jti: str = Field(max_length=64, unique=True, index=True)
+    user_id: uuid.UUID = Field(
+        foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
+    )
+    expires_at: datetime = Field(index=True)
+    revoked_at: datetime = Field(default_factory=get_datetime_utc)
 
 
 class NewPassword(SQLModel):

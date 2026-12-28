@@ -12,7 +12,7 @@ from sqlmodel import Session, col, func, select
 from app.core.config import settings
 from app.models.cart import CartItem
 from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
-from app.models.order import CheckoutRequest
+from app.models.order import CheckoutRequest, DeliveryMode, Order, OrderStatus, SubOrder
 from app.models.store import Store
 from app.models.user import User, UserAddress
 from app.models.voucher import DiscountType, Voucher, VoucherScope, VoucherUsage
@@ -81,6 +81,23 @@ def resolve_shipping_snapshot(
 def check_voucher_per_user_limit(
     session: Session, voucher: Voucher, user_id: uuid.UUID
 ) -> None:
+    if voucher.first_order_only:
+        prior_orders = int(
+            session.exec(
+                select(func.count())
+                .select_from(SubOrder)
+                .join(Order, col(SubOrder.order_id) == col(Order.id))
+                .where(
+                    Order.customer_id == user_id,
+                    col(SubOrder.status) != OrderStatus.CANCELLED.value,
+                )
+            ).one()
+        )
+        if prior_orders > 0:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Voucher '{voucher.code}' chỉ áp dụng cho đơn hàng đầu tiên",
+            )
     if voucher.max_uses_per_user is None:
         return
     used_by_user = session.exec(
@@ -166,6 +183,7 @@ def compute_sub_order_calculation(
     fulfillment_type: FulfillmentType,
     to_district: str,
     to_city: str = "TP.HCM",
+    delivery_mode: DeliveryMode = DeliveryMode.DELIVERY,
     store_voucher_code: str | None,
     voucher_by_code: dict[str, Voucher],
 ) -> dict[str, Any]:
@@ -177,14 +195,17 @@ def compute_sub_order_calculation(
             for ci, primary, _, _, _ in store_lines
         ),
     )
-    quote = quote_shipping_fee(
-        store=store,
-        to_district=to_district,
-        fulfillment_type=fulfillment_type,
-        weight_grams=store_weight,
-        to_city=to_city,
-    )
-    original_shipping_fee = quote.shipping_fee
+    if delivery_mode == DeliveryMode.PICKUP:
+        original_shipping_fee = 0
+    else:
+        quote = quote_shipping_fee(
+            store=store,
+            to_district=to_district,
+            fulfillment_type=fulfillment_type,
+            weight_grams=store_weight,
+            to_city=to_city,
+        )
+        original_shipping_fee = quote.shipping_fee
     shipping_fee = original_shipping_fee
     store_shipping_subsidy = 0
 

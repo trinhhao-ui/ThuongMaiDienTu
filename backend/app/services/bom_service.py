@@ -1,0 +1,205 @@
+"""Transactional Bill of Materials (BOM) ingredient deduction & wastage service."""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+
+from fastapi import HTTPException
+from sqlmodel import Session, select
+
+from app.models.bom import OrderIngredientDeduction, ProductRecipe
+from app.models.enterprise import Ingredient, IngredientLog
+from app.models.order import OrderItem, OrderItemModifier, SubOrder
+from app.models.user import get_datetime_utc
+
+
+def _extract_item_size_and_crust(
+    session: Session, order_item_id: uuid.UUID
+) -> tuple[str | None, str | None]:
+    mods = session.exec(
+        select(OrderItemModifier).where(
+            OrderItemModifier.order_item_id == order_item_id
+        )
+    ).all()
+    size_code: str | None = None
+    crust_code: str | None = None
+    for m in mods:
+        name = (m.modifier_name_snapshot or "").lower()
+        if "size s" in name or "20cm" in name:
+            size_code = "S"
+        elif "size l" in name or "32cm" in name:
+            size_code = "L"
+        elif "size m" in name or "26cm" in name:
+            size_code = "M"
+
+        if "viền xúc xích" in name:
+            crust_code = "sausage"
+        elif "viền phô mai" in name:
+            crust_code = "cheese"
+        elif "đế dày" in name or "truyền thống" in name:
+            crust_code = "thick"
+        elif "đế mỏng" in name:
+            crust_code = "thin"
+    return size_code, crust_code
+
+
+def compute_sub_order_bom_requirements(
+    session: Session, sub_order: SubOrder
+) -> dict[uuid.UUID, float]:
+    """Compute exact required ingredient quantities for a SubOrder based on configured BOM recipes."""
+    items = session.exec(
+        select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
+    ).all()
+    required: dict[uuid.UUID, float] = defaultdict(float)
+
+    for item in items:
+        if item.product_id is None:
+            continue
+        recipes = session.exec(
+            select(ProductRecipe).where(ProductRecipe.product_id == item.product_id)
+        ).all()
+        if not recipes:
+            continue
+        item_size, item_crust = _extract_item_size_and_crust(session, item.id)
+        for rec in recipes:
+            if rec.size_code and item_size and rec.size_code.upper() != item_size:
+                continue
+            if rec.crust_code and item_crust and rec.crust_code.lower() != item_crust:
+                continue
+            # Effective quantity including configured wastage_pct
+            effective_qty = rec.qty_per_unit * (1.0 + (rec.wastage_pct / 100.0)) * item.quantity
+            required[rec.ingredient_id] = round(
+                required[rec.ingredient_id] + effective_qty, 4
+            )
+
+    return dict(required)
+
+
+def deduct_bom_for_sub_order(
+    session: Session,
+    sub_order: SubOrder,
+    actor_id: uuid.UUID,
+) -> list[OrderIngredientDeduction]:
+    """Atomically deduct BOM ingredients when a SubOrder enters PREPARING.
+
+    Idempotent: if deductions already exist for this sub_order_id, returns existing rows
+    without double-deducting. Uses SELECT ... FOR UPDATE to prevent negative stock under concurrency.
+    """
+    existing = list(
+        session.exec(
+            select(OrderIngredientDeduction).where(
+                OrderIngredientDeduction.sub_order_id == sub_order.id
+            )
+        ).all()
+    )
+    if existing:
+        # Already deducted for this sub-order -> strict idempotency guard!
+        return existing
+
+    required = compute_sub_order_bom_requirements(session, sub_order)
+    if not required:
+        return []
+
+    now = get_datetime_utc()
+    locked_ingredients: dict[uuid.UUID, Ingredient] = {}
+
+    # Lock ingredients in deterministic UUID order to avoid deadlocks
+    for ing_id in sorted(required.keys()):
+        ing = session.exec(
+            select(Ingredient)
+            .where(Ingredient.id == ing_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+        if not ing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Nguyên liệu BOM không tồn tại (id={ing_id})",
+            )
+        need_qty = required[ing_id]
+        if ing.stock_qty < need_qty:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Không đủ tồn kho nguyên liệu '{ing.name}' để chế biến đơn "
+                    f"(còn {ing.stock_qty} {ing.unit}, cần {need_qty} {ing.unit})."
+                ),
+            )
+        locked_ingredients[ing_id] = ing
+
+    deductions: list[OrderIngredientDeduction] = []
+    for ing_id, need_qty in required.items():
+        ing = locked_ingredients[ing_id]
+        new_qty = round(ing.stock_qty - need_qty, 4)
+        ing.stock_qty = new_qty
+        ing.updated_at = now
+        session.add(ing)
+
+        ded = OrderIngredientDeduction(
+            sub_order_id=sub_order.id,
+            ingredient_id=ing_id,
+            qty_deducted=need_qty,
+            status="DEDUCTED",
+            created_at=now,
+            updated_at=now,
+        )
+        session.add(ded)
+        session.add(
+            IngredientLog(
+                ingredient_id=ing_id,
+                action="OUT",
+                qty_delta=-need_qty,
+                resulting_qty=new_qty,
+                note=f"BOM auto-deduct for sub_order {sub_order.id}",
+                actor_id=actor_id,
+                created_at=now,
+            )
+        )
+        deductions.append(ded)
+
+    return deductions
+
+
+def handle_bom_on_cancel(
+    session: Session,
+    sub_order: SubOrder,
+    actor_id: uuid.UUID,
+    was_already_preparing: bool,
+) -> None:
+    """When a SubOrder is cancelled:
+    - If cancelled AFTER preparation started (deductions already exist), mark as WASTED
+      and log wastage instead of blindly returning spoiled ingredients to stock.
+    - If cancelled BEFORE preparation, no stock was deducted (or any RESERVED rows are RELEASED).
+    """
+    deductions = list(
+        session.exec(
+            select(OrderIngredientDeduction).where(
+                OrderIngredientDeduction.sub_order_id == sub_order.id
+            )
+        ).all()
+    )
+    if not deductions:
+        return
+
+    now = get_datetime_utc()
+    for ded in deductions:
+        if ded.status != "DEDUCTED":
+            continue
+        if was_already_preparing:
+            ded.status = "WASTED"
+            ded.updated_at = now
+            session.add(ded)
+            ing = session.get(Ingredient, ded.ingredient_id)
+            if ing:
+                session.add(
+                    IngredientLog(
+                        ingredient_id=ded.ingredient_id,
+                        action="ADJUST",
+                        qty_delta=0.0,
+                        resulting_qty=ing.stock_qty,
+                        note=f"BOM wastage recorded (cancelled after prep) sub_order {sub_order.id}",
+                        actor_id=actor_id,
+                        created_at=now,
+                    )
+                )

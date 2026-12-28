@@ -1,11 +1,18 @@
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
 
-from app.api.deps import ApprovedMerchantStoreDep, MerchantStoreDep, SessionDep
+from app.api.deps import (
+    ApprovedMerchantStoreDep,
+    CurrentUser,
+    MerchantStoreDep,
+    SessionDep,
+    require_roles,
+)
 from app.models.catalog import (
     FulfillmentType,
     Modifier,
@@ -22,27 +29,45 @@ from app.models.catalog import (
     ProductPublic,
     ProductsPublic,
     ProductUpdate,
+    UserFavorite,
 )
 from app.models.order import OrderItem
 from app.models.store import Store, StoreStatus
-from app.models.user import Message
+from app.models.user import Message, UserRole
 from app.services.embedding_service import reindex_product_embedding
 
 router = APIRouter(tags=["catalog"])
 
 
-def _to_product_public(product: Product) -> ProductPublic:
+def _to_product_public(
+    product: Product,
+    *,
+    store_name: str | None = None,
+    store_district: str | None = None,
+) -> ProductPublic:
     return ProductPublic(
         id=product.id,
         store_id=product.store_id,
+        store_name=store_name,
+        store_district=store_district,
         name=product.name,
         description=product.description,
         image_url=product.image_url,
+        category=product.category,
         fulfillment_type=product.fulfillment_type,
         base_price=product.base_price,
+        compare_at_price=product.compare_at_price,
         stock_quantity=product.stock_quantity,
         weight_grams=product.weight_grams,
         is_half_eligible=product.is_half_eligible,
+        is_featured=product.is_featured,
+        is_new=product.is_new,
+        is_combo=product.is_combo,
+        is_sponsored=product.is_sponsored,
+        image_verified=product.image_verified,
+        spicy_level=product.spicy_level,
+        allergens=product.allergens,
+        sold_count=product.sold_count,
         is_active=product.is_active,
         created_at=product.created_at,
     )
@@ -79,6 +104,178 @@ def _load_product_detail(session: SessionDep, product: Product) -> ProductDetail
     return ProductDetailPublic(
         **_to_product_public(product).model_dump(),
         modifier_groups=groups_with_mods,
+    )
+
+
+# --- Public Marketplace Menu (Cross-Store) ---
+@router.get("/products", response_model=ProductsPublic)
+def list_public_products(
+    session: SessionDep,
+    q: str | None = Query(default=None, description="Search by product name or description"),
+    category: str | None = Query(default=None),
+    fulfillment_type: FulfillmentType | None = None,
+    min_price: int | None = Query(default=None, ge=0),
+    max_price: int | None = Query(default=None, ge=0),
+    is_featured: bool | None = None,
+    is_new: bool | None = None,
+    is_combo: bool | None = None,
+    sort: str = Query(default="featured", pattern="^(featured|bestseller|price_asc|price_desc|newest)$"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=60, ge=1, le=200),
+) -> Any:
+    stmt = (
+        select(Product, Store)
+        .join(Store, col(Product.store_id) == col(Store.id))
+        .where(
+            Product.is_active == True,  # noqa: E712
+            Store.status == StoreStatus.APPROVED,
+        )
+    )
+    if q and q.strip():
+        pat = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                col(Product.name).ilike(pat),
+                col(Product.description).ilike(pat),
+            )
+        )
+    if category and category.strip():
+        stmt = stmt.where(Product.category == category.strip().upper())
+    if fulfillment_type is not None:
+        stmt = stmt.where(Product.fulfillment_type == fulfillment_type)
+    if min_price is not None:
+        stmt = stmt.where(col(Product.base_price) >= min_price)
+    if max_price is not None:
+        stmt = stmt.where(col(Product.base_price) <= max_price)
+    if is_featured is not None:
+        stmt = stmt.where(Product.is_featured == is_featured)
+    if is_new is not None:
+        stmt = stmt.where(Product.is_new == is_new)
+    if is_combo is not None:
+        stmt = stmt.where(Product.is_combo == is_combo)
+
+    if sort == "bestseller":
+        stmt = stmt.order_by(col(Product.sold_count).desc(), col(Product.created_at).desc())
+    elif sort == "price_asc":
+        stmt = stmt.order_by(col(Product.base_price).asc())
+    elif sort == "price_desc":
+        stmt = stmt.order_by(col(Product.base_price).desc())
+    elif sort == "newest":
+        stmt = stmt.order_by(col(Product.is_new).desc(), col(Product.created_at).desc())
+    else:
+        stmt = stmt.order_by(
+            col(Product.is_featured).desc(),
+            col(Product.sold_count).desc(),
+            col(Product.created_at).desc(),
+        )
+
+    rows = session.exec(stmt).all()
+    public_items = [
+        _to_product_public(p, store_name=s.name, store_district=s.district)
+        for p, s in rows
+    ]
+    return ProductsPublic(
+        data=public_items[skip : skip + limit],
+        count=len(public_items),
+    )
+
+
+# --- User Favorites (Wishlist) ---
+@router.get("/favorites", response_model=ProductsPublic)
+def list_my_favorites(session: SessionDep, current_user: CurrentUser) -> Any:
+    rows = session.exec(
+        select(Product, Store)
+        .join(UserFavorite, col(UserFavorite.product_id) == col(Product.id))
+        .join(Store, col(Product.store_id) == col(Store.id))
+        .where(
+            UserFavorite.user_id == current_user.id,
+            Product.is_active == True,  # noqa: E712
+            Store.status == StoreStatus.APPROVED,
+        )
+        .order_by(col(UserFavorite.created_at).desc())
+    ).all()
+    items = [
+        _to_product_public(p, store_name=s.name, store_district=s.district)
+        for p, s in rows
+    ]
+    return ProductsPublic(data=items, count=len(items))
+
+
+@router.post("/favorites/{product_id}")
+def toggle_favorite(
+    product_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> dict[str, bool]:
+    product = session.get(Product, product_id)
+    if not product or not product.is_active:
+        raise HTTPException(status_code=404, detail="Product not found")
+    existing = session.exec(
+        select(UserFavorite).where(
+            UserFavorite.user_id == current_user.id,
+            UserFavorite.product_id == product_id,
+        )
+    ).first()
+    if existing:
+        session.delete(existing)
+        session.commit()
+        return {"favorited": False}
+    session.add(UserFavorite(user_id=current_user.id, product_id=product_id))
+    session.commit()
+    return {"favorited": True}
+
+
+# --- Admin Product Management ---
+@router.get(
+    "/admin/products",
+    response_model=ProductsPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_list_products(
+    session: SessionDep,
+    q: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> Any:
+    stmt = select(Product, Store).join(Store, col(Product.store_id) == col(Store.id))
+    if q and q.strip():
+        stmt = stmt.where(col(Product.name).ilike(f"%{q.strip()}%"))
+    if category and category.strip():
+        stmt = stmt.where(Product.category == category.strip().upper())
+    rows = session.exec(stmt.order_by(col(Product.created_at).desc())).all()
+    items = [
+        _to_product_public(p, store_name=s.name, store_district=s.district)
+        for p, s in rows
+    ]
+    return ProductsPublic(data=items[skip : skip + limit], count=len(items))
+
+
+@router.patch(
+    "/admin/products/{product_id}",
+    response_model=ProductPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_update_product(
+    product_id: uuid.UUID,
+    body: ProductUpdate,
+    session: SessionDep,
+    background_tasks: BackgroundTasks,
+) -> Any:
+    product = session.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found")
+    update_data = body.model_dump(exclude_unset=True)
+    product.sqlmodel_update(update_data)
+    session.add(product)
+    session.commit()
+    session.refresh(product)
+    background_tasks.add_task(reindex_product_embedding, product.id)
+    store = session.get(Store, product.store_id)
+    return _to_product_public(
+        product,
+        store_name=store.name if store else None,
+        store_district=store.district if store else None,
     )
 
 
@@ -119,7 +316,10 @@ def get_product_detail(product_id: uuid.UUID, session: SessionDep) -> Any:
     store = session.get(Store, product.store_id)
     if not store or store.status != StoreStatus.APPROVED:
         raise HTTPException(status_code=404, detail="Product not found")
-    return _load_product_detail(session, product)
+    detail = _load_product_detail(session, product)
+    detail.store_name = store.name
+    detail.store_district = store.district
+    return detail
 
 
 # --- Merchant Catalog CRUD ---

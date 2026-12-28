@@ -131,8 +131,11 @@ class RequestIdAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; "
-            "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; "
-            "connect-src 'self'; frame-ancestors 'none'"
+            "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src 'self' https://fonts.gstatic.com data:; "
+            "img-src 'self' data: https: blob:; "
+            "media-src 'self' https: blob:; "
+            "connect-src 'self' ws: wss:; frame-ancestors 'none'"
         )
         if settings.FASTAPI_ENV != "development":
             response.headers["Strict-Transport-Security"] = (

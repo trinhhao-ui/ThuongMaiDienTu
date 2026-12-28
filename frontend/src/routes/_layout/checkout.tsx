@@ -1,6 +1,18 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
-import { AlertTriangle, Flame, Package, ShieldCheck } from "lucide-react"
+import {
+  AlertTriangle,
+  Clock,
+  Flame,
+  Package,
+  ShieldCheck,
+  Store,
+  Truck,
+} from "lucide-react"
 import { useState } from "react"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
 import type { CartType } from "@/client"
 import { AddAddressDialog } from "@/components/Checkout/AddAddressDialog"
@@ -76,6 +88,103 @@ function CheckoutPage() {
           </TabsList>
         </Tabs>
       </div>
+
+      {/* Step 1 & 3: Delivery vs Pickup + Time Schedule + Customer Note */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">
+            1. Phương thức &amp; Thời gian nhận hàng
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4 md:grid-cols-3">
+          <div className="space-y-2">
+            <Label className="text-xs font-semibold">Phương thức nhận</Label>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={flow.deliveryMode === "DELIVERY" ? "default" : "outline"}
+                className={
+                  flow.deliveryMode === "DELIVERY"
+                    ? "gap-1.5 bg-red-600 text-white hover:bg-red-700"
+                    : "gap-1.5"
+                }
+                onClick={() => flow.setDeliveryMode("DELIVERY")}
+              >
+                <Truck className="size-3.5" />
+                Giao tận nơi
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={flow.deliveryMode === "PICKUP" ? "default" : "outline"}
+                className={
+                  flow.deliveryMode === "PICKUP"
+                    ? "gap-1.5 bg-red-600 text-white hover:bg-red-700"
+                    : "gap-1.5"
+                }
+                onClick={() => flow.setDeliveryMode("PICKUP")}
+              >
+                <Store className="size-3.5" />
+                Đến quán lấy (0đ ship)
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <Label className="text-xs font-semibold">Thời gian nhận hàng</Label>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={flow.scheduleType === "ASAP" ? "default" : "outline"}
+                className={
+                  flow.scheduleType === "ASAP"
+                    ? "gap-1 bg-red-600 text-white hover:bg-red-700"
+                    : "gap-1"
+                }
+                onClick={() => flow.setScheduleType("ASAP")}
+              >
+                <Clock className="size-3.5" />
+                Sớm nhất
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={flow.scheduleType === "SCHEDULED" ? "default" : "outline"}
+                className={
+                  flow.scheduleType === "SCHEDULED"
+                    ? "gap-1 bg-red-600 text-white hover:bg-red-700"
+                    : "gap-1"
+                }
+                onClick={() => flow.setScheduleType("SCHEDULED")}
+              >
+                Hẹn giờ
+              </Button>
+            </div>
+            {flow.scheduleType === "SCHEDULED" && (
+              <Input
+                type="datetime-local"
+                value={flow.scheduledAt}
+                onChange={(e) => flow.setScheduledAt(e.target.value)}
+              />
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="customer-note" className="text-xs font-semibold">
+              Ghi chú giao hàng / cửa hàng
+            </Label>
+            <Input
+              id="customer-note"
+              maxLength={500}
+              placeholder="Vd: Gọi trước khi giao, xin thêm tương ớt..."
+              value={flow.customerNote}
+              onChange={(e) => flow.setCustomerNote(e.target.value)}
+            />
+          </div>
+        </CardContent>
+      </Card>
 
       <AddressBookSection
         savedAddresses={flow.addressesQuery.data?.data ?? []}

@@ -17,3 +17,10 @@ __pycache__/
 .coverage
 htmlcov/
 .superpowers/
+reports/
+tests/
+frontend/test-results/
+frontend/tests/complete-system-qa.spec.ts
+frontend/tests/qa.playwright.config.ts
+backend/uploads/chat/
+backend/uploads/products/
