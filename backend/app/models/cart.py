@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Column, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
@@ -46,6 +46,10 @@ class CartItem(SQLModel, table=True):
         default_factory=list,
         sa_column=Column(JSONB, nullable=False, server_default="[]"),
     )
+    custom_config: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
@@ -61,6 +65,14 @@ class CartItemUpdate(SQLModel):
     quantity: int = Field(ge=1)
 
 
+class CustomPizzaCartRequest(SQLModel):
+    pizza_name: str = Field(default="UnoPizza Tự Tạo", min_length=1, max_length=120)
+    size: Literal["S", "M", "L"] = "M"
+    ingredient_ids: list[uuid.UUID] = Field(default_factory=list)
+    quantity: int = Field(default=1, ge=1)
+    replace_cart: bool = False
+
+
 class CartItemPublic(SQLModel):
     id: uuid.UUID
     product_id: uuid.UUID
@@ -72,6 +84,7 @@ class CartItemPublic(SQLModel):
     quantity: int
     selected_modifier_ids: list[uuid.UUID] = []
     selected_modifier_names: list[str] = []
+    custom_config: dict[str, Any] | None = None
     unit_price: int
     line_total: int
     weight_grams: int = 500

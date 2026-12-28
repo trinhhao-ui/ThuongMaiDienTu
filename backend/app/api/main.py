@@ -6,6 +6,7 @@ from app.api.routes import (
     analytics,
     carts,
     catalog,
+    ingredients,
     login,
     orders,
     payments,
@@ -27,6 +28,7 @@ api_router.include_router(utils.router)
 api_router.include_router(addresses.router)
 api_router.include_router(stores.router)
 api_router.include_router(catalog.router)
+api_router.include_router(ingredients.router)
 api_router.include_router(carts.router)
 api_router.include_router(vouchers.router)
 api_router.include_router(orders.router)

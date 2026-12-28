@@ -1,106 +1,115 @@
-import { useState } from "react"
-
-import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
+import { Link } from "@tanstack/react-router"
+import { Clock, Mail, MapPin, Phone, Pizza } from "lucide-react"
 
 export function Footer() {
-  const currentYear = new Date().getFullYear()
-  const [legalOpen, setLegalOpen] = useState(false)
-
   return (
-    <footer className="border-t py-4 px-6">
-      <div className="flex flex-col items-center justify-between gap-2 text-center sm:flex-row sm:text-left">
-        <p className="text-muted-foreground text-sm">
-          Unopizza — Hybrid O2O &amp; E-Commerce Pizza Marketplace ©{" "}
-          {currentYear}
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3 text-xs text-muted-foreground">
-          <span>
-            Môi trường học thuật &amp; Thanh toán Sandbox — Không phát sinh giao
-            dịch thật.
-          </span>
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto p-0 text-xs underline"
-            onClick={() => setLegalOpen(true)}
-          >
-            Điều khoản, Đổi trả &amp; Bảo vệ Dữ liệu
-          </Button>
+    <footer className="mt-12 border-t border-[#E6D8C5] bg-[#2F1E16] text-[#EFE4D6]">
+      <div className="mx-auto grid max-w-7xl gap-8 px-6 py-10 md:grid-cols-4">
+        <div className="space-y-3">
+          <div className="flex items-center gap-2 font-serif text-xl font-extrabold text-white">
+            <span className="flex size-8 items-center justify-center rounded-full bg-[#C83E2B]">
+              <Pizza className="size-4 text-white" />
+            </span>
+            <span>
+              Uno<span className="text-[#E8922D]">Pizza</span>
+            </span>
+          </div>
+          <p className="text-xs leading-relaxed text-[#CDBBA8]">
+            Nền tảng Thương mại Điện tử Pizza nướng củi thủ công 450°C — tự tay
+            sáng tạo chiếc pizza theo khẩu vị riêng và giao nóng hỏa tốc trong
+            20–35 phút.
+          </p>
+        </div>
+
+        <div>
+          <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#E8922D]">
+            Khám phá
+          </h4>
+          <ul className="space-y-2 text-xs text-[#DFD0BF]">
+            <li>
+              <Link to="/" className="hover:text-white">
+                Trang chủ
+              </Link>
+            </li>
+            <li>
+              <Link to="/menu" className="hover:text-white">
+                Thực đơn Pizza
+              </Link>
+            </li>
+            <li>
+              <Link
+                to="/builder"
+                search={{ editItemId: undefined }}
+                className="hover:text-white"
+              >
+                Tự tạo Pizza (Live Builder)
+              </Link>
+            </li>
+            <li>
+              <Link to="/promotions" className="hover:text-white">
+                Khuyến mãi &amp; Mã giảm giá
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#E8922D]">
+            Về UnoPizza
+          </h4>
+          <ul className="space-y-2 text-xs text-[#DFD0BF]">
+            <li>
+              <Link to="/about" className="hover:text-white">
+                Câu chuyện thương hiệu
+              </Link>
+            </li>
+            <li>
+              <Link to="/contact" className="hover:text-white">
+                Liên hệ &amp; Chi nhánh
+              </Link>
+            </li>
+            <li>
+              <Link to="/orders" className="hover:text-white">
+                Theo dõi đơn hàng
+              </Link>
+            </li>
+            <li>
+              <Link to="/settings" className="hover:text-white">
+                Tài khoản cá nhân
+              </Link>
+            </li>
+          </ul>
+        </div>
+
+        <div>
+          <h4 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#E8922D]">
+            Thông tin cửa hàng
+          </h4>
+          <ul className="space-y-2 text-xs text-[#DFD0BF]">
+            <li className="flex items-start gap-2">
+              <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#E8922D]" />
+              <span>88 Pasteur, Bến Nghé, Quận 1, TP.HCM</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <Phone className="size-3.5 shrink-0 text-[#E8922D]" />
+              <span>Hotline: 0936 019 096 (08:00 – 23:00)</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <Mail className="size-3.5 shrink-0 text-[#E8922D]" />
+              <span>hello@unopizza.vn</span>
+            </li>
+            <li className="flex items-center gap-2">
+              <Clock className="size-3.5 shrink-0 text-[#E8922D]" />
+              <span>Mở cửa hàng ngày: 09:00 – 23:00</span>
+            </li>
+          </ul>
         </div>
       </div>
 
-      <Dialog open={legalOpen} onOpenChange={setLegalOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>
-              Điều khoản Giao dịch, Đổi trả &amp; Bảo vệ Dữ liệu Cá nhân
-            </DialogTitle>
-            <DialogDescription>
-              Công khai thông tin theo Nghị định 52/2013/NĐ-CP (TMĐT) &amp; Nghị
-              định 13/2023/NĐ-CP (Bảo vệ dữ liệu cá nhân).
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 text-sm text-foreground">
-            <section className="space-y-1">
-              <h3 className="font-semibold">1. Chủ thể vận hành (Sandbox)</h3>
-              <p className="text-muted-foreground">
-                Nền tảng Unopizza là hệ thống mô phỏng thương mại điện tử đa
-                gian hàng (Hybrid O2O &amp; DIY Pizza) phục vụ mục đích học
-                thuật, vận hành trong khu vực TP.HCM. Liên hệ hỗ trợ:
-                support@unopizza.local.
-              </p>
-            </section>
-            <section className="space-y-1">
-              <h3 className="font-semibold">
-                2. Chính sách Vận chuyển &amp; Thanh toán
-              </h3>
-              <p className="text-muted-foreground">
-                Đơn <strong>Pizza Giao Ngay (INSTANT)</strong> giao nội thành
-                TP.HCM qua AhaMove (SGN-BIKE). Đơn{" "}
-                <strong>Nguyên Liệu &amp; DIY (STANDARD)</strong> giao qua Giao
-                Hàng Nhanh (GHN) và tự tách vận đơn theo từng gian hàng. Hỗ trợ
-                COD và thanh toán trực tuyến VNPay Sandbox (tự động hủy nếu quá
-                15 phút chưa thanh toán).
-              </p>
-            </section>
-            <section className="space-y-1">
-              <h3 className="font-semibold">
-                3. Chính sách Hủy đơn, Đổi trả &amp; Hoàn tiền
-              </h3>
-              <p className="text-muted-foreground">
-                Khách hàng được tự hủy đơn khi trạng thái còn{" "}
-                <strong>Chờ xác nhận (PENDING)</strong>. Với đơn thanh toán
-                online đã bị hủy một phần hoặc toàn bộ, hệ thống tự động lập
-                phiếu hoàn tiền (RefundRecord) để Quản trị viên xử lý đối soát
-                hoàn trả. Thực phẩm chế biến nóng (INSTANT) không áp dụng hoàn
-                trả sau khi đã giao thành công trừ trường hợp lỗi chất lượng từ
-                cửa hàng.
-              </p>
-            </section>
-            <section className="space-y-1">
-              <h3 className="font-semibold">
-                4. Bảo vệ Dữ liệu Cá nhân (NĐ 13/2023/NĐ-CP)
-              </h3>
-              <p className="text-muted-foreground">
-                Dữ liệu cá nhân (họ tên, email, số điện thoại, địa chỉ giao
-                nhận) chỉ được thu thập khi có sự đồng ý rõ ràng của bạn nhằm xử
-                lý đơn hàng và giao vận qua 3PL. Hệ thống ẩn danh PII trong log
-                vận hành. Bạn có quyền xóa tài khoản tại{" "}
-                <strong>Cài đặt → Xóa tài khoản</strong> để xóa toàn bộ sổ địa
-                chỉ và ẩn danh thông tin cá nhân trên đơn hàng lịch sử.
-              </p>
-            </section>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <div className="border-t border-white/10 px-6 py-4 text-center text-[11px] text-[#A89480]">
+        © {new Date().getFullYear()} UnoPizza Artisan E-Commerce. Đồ án Thương
+        mại Điện tử — Giao hàng nóng hỏa tốc &amp; Tự tạo Pizza trực tuyến.
+      </div>
     </footer>
   )
 }

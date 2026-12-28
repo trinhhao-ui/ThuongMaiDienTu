@@ -1,4 +1,5 @@
-import { PackagePlus, Pizza } from "lucide-react"
+import { Link } from "@tanstack/react-router"
+import { PackagePlus, Pencil, Pizza } from "lucide-react"
 
 import type { ProductPublic } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -16,10 +17,14 @@ export function InstantProductCard({
   product,
   storeOpen,
   onConfigure,
+  isInternalRole = false,
+  managePath = "/merchant",
 }: {
   product: ProductPublic
   storeOpen: boolean
   onConfigure: (p: ProductPublic) => void
+  isInternalRole?: boolean
+  managePath?: "/admin" | "/merchant"
 }) {
   return (
     <Card className="flex flex-col justify-between overflow-hidden pt-0">
@@ -54,15 +59,28 @@ export function InstantProductCard({
         <span className="text-lg font-bold text-orange-600">
           {formatVnd(product.base_price)}
         </span>
-        <Button
-          size="sm"
-          disabled={!storeOpen}
-          className="gap-1.5 bg-orange-600 hover:bg-orange-700"
-          onClick={() => onConfigure(product)}
-        >
-          <Pizza className="size-4" />
-          {storeOpen ? "Tùy biến & Đặt" : "Bếp đóng cửa"}
-        </Button>
+        {isInternalRole ? (
+          <Button
+            size="sm"
+            asChild
+            className="gap-1.5 bg-[#3B261D] text-white hover:bg-[#2F1E16]"
+          >
+            <Link to={managePath}>
+              <Pencil className="size-3.5" />
+              Sửa / Đổi giá
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            disabled={!storeOpen}
+            className="gap-1.5 bg-orange-600 hover:bg-orange-700"
+            onClick={() => onConfigure(product)}
+          >
+            <Pizza className="size-4" />
+            {storeOpen ? "Tùy biến & Đặt" : "Bếp đóng cửa"}
+          </Button>
+        )}
       </CardContent>
     </Card>
   )
@@ -72,10 +90,14 @@ export function StandardProductCard({
   product,
   isAdding,
   onAdd,
+  isInternalRole = false,
+  managePath = "/merchant",
 }: {
   product: ProductPublic
   isAdding: boolean
   onAdd: (id: string) => void
+  isInternalRole?: boolean
+  managePath?: "/admin" | "/merchant"
 }) {
   const outOfStock = (product.stock_quantity ?? 0) <= 0
   return (
@@ -112,16 +134,29 @@ export function StandardProductCard({
         <span className="text-lg font-bold text-blue-600">
           {formatVnd(product.base_price)}
         </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="gap-1.5"
-          disabled={outOfStock || isAdding}
-          onClick={() => onAdd(product.id)}
-        >
-          <PackagePlus className="size-4" />
-          Thêm Giỏ Nguyên Liệu
-        </Button>
+        {isInternalRole ? (
+          <Button
+            size="sm"
+            asChild
+            className="gap-1.5 bg-[#3B261D] text-white hover:bg-[#2F1E16]"
+          >
+            <Link to={managePath}>
+              <Pencil className="size-3.5" />
+              Sửa / Đổi giá
+            </Link>
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            variant="secondary"
+            className="gap-1.5"
+            disabled={outOfStock || isAdding}
+            onClick={() => onAdd(product.id)}
+          >
+            <PackagePlus className="size-4" />
+            Thêm Giỏ Nguyên Liệu
+          </Button>
+        )}
       </CardContent>
     </Card>
   )

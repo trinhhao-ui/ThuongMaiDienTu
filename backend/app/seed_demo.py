@@ -17,6 +17,7 @@ from app.core.config import settings
 from app.core.db import engine, init_db
 from app.models.cart import CartItemAdd
 from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
+from app.models.ingredient import Ingredient, IngredientCategory
 from app.models.order import (
     CheckoutRequest,
     Order,
@@ -170,8 +171,11 @@ def _get_or_create_product(
     ).first()
     if existing:
         changed = False
-        if image_url and not existing.image_url:
+        if image_url and existing.image_url != image_url:
             existing.image_url = image_url
+            changed = True
+        if existing.description != description:
+            existing.description = description
             changed = True
         if existing.weight_grams != weight_grams:
             existing.weight_grams = weight_grams
@@ -209,7 +213,7 @@ def _get_or_create_product(
     session.add(prod)
     session.commit()
     session.refresh(prod)
-    if fulfillment_type == FulfillmentType.INSTANT:
+    if fulfillment_type == FulfillmentType.INSTANT and is_half_eligible:
         _ensure_pizza_modifiers(session, prod)
     return prod
 
@@ -445,6 +449,27 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                 is_half_eligible=half_ok, image_url=img_url, weight_grams=weight_g, reindex=reindex,
             )
 
+        _get_or_create_product(
+            session,
+            store=store_napoli,
+            name="Pizza Tự Tạo UnoPizza",
+            description="Pizza thủ công tự chọn đế, sốt, phô mai và topping theo sở thích tại UnoPizza Builder.",
+            fulfillment_type=FulfillmentType.INSTANT,
+            base_price=89_000,
+            stock_quantity=None,
+            is_half_eligible=False,
+            image_url="/images/hero-pizza.jpg",
+            weight_grams=550,
+            reindex=reindex,
+        )
+
+        _seed_pizza_builder_ingredients(session)
+
+        _get_or_create_voucher(
+            session, code="UNOPIZZA30", scope=VoucherScope.PLATFORM,
+            discount_type=DiscountType.PERCENT, discount_value=30,
+            min_order_amount=100_000, max_discount=100_000, usage_limit=1000,
+        )
         _get_or_create_voucher(
             session, code="UNOPIZZA30K", scope=VoucherScope.PLATFORM,
             discount_type=DiscountType.FIXED, discount_value=30_000,
@@ -474,6 +499,91 @@ def seed_demo_data(*, reindex: bool = False) -> None:
         finally:
             settings.ENABLE_MOCK_SHIPPING = prev_mock_ship
         logger.info("Unopizza demo data seeded successfully (reindex=%s).", reindex)
+
+
+def _seed_pizza_builder_ingredients(session: Session) -> None:
+    specs: list[tuple[str, IngredientCategory, int, str, str, str, int]] = [
+        # Step 1: Đế bánh (CRUST)
+        ("Thin Crust (Đế mỏng giòn)", IngredientCategory.CRUST, 0, "thin_crust", "#E8C99B", "Đế mỏng kiểu Roma giòn rụm, nướng lửa 450°C", 1),
+        ("Original Crust (Đế truyền thống)", IngredientCategory.CRUST, 10_000, "original_crust", "#DFB780", "Đế thủ công ủ lạnh 48 giờ, viền phồng xốp kiểu Napoli", 2),
+        ("Thick Crust (Đế dày mềm)", IngredientCategory.CRUST, 15_000, "thick_crust", "#D6A86C", "Đế dày mềm xốp kiểu Pan, thơm bơ tỏi", 3),
+        ("Cheese Burst (Đế viền phô mai)", IngredientCategory.CRUST, 35_000, "cheese_burst", "#F2C14E", "Viền bánh nhồi phô mai Mozzarella kéo sợi béo ngậy", 4),
+        # Step 2: Sốt (SAUCE)
+        ("Tomato Sauce (Sốt cà chua Ý)", IngredientCategory.SAUCE, 0, "tomato_sauce", "#C83424", "Sốt cà chua San Marzano nghiền tươi cùng lá oregano", 10),
+        ("BBQ Sauce (Sốt BBQ khói)", IngredientCategory.SAUCE, 12_000, "bbq_sauce", "#6E2C1B", "Sốt BBQ hun khói đậm đà, hậu ngọt dịu", 11),
+        ("Pesto Sauce (Sốt Pesto húng quế)", IngredientCategory.SAUCE, 18_000, "pesto_sauce", "#4E7F34", "Sốt húng quế tươi xay dầu ô liu nguyên chất & hạt thông", 12),
+        ("Cream Sauce (Sốt kem tỏi)", IngredientCategory.SAUCE, 15_000, "cream_sauce", "#F5EED8", "Sốt kem tươi béo mịn quyện hương tỏi nướng", 13),
+        ("Spicy Sauce (Sốt cay đặc biệt)", IngredientCategory.SAUCE, 12_000, "spicy_sauce", "#B91C1C", "Sốt ớt Calabrian cay nồng kích thích vị giác", 14),
+        # Step 3: Phô mai (CHEESE)
+        ("Mozzarella (Phô mai Mozzarella)", IngredientCategory.CHEESE, 15_000, "mozzarella", "#FFF5D6", "Phô mai Mozzarella tươi Ý kéo sợi mịn màng", 20),
+        ("Cheddar (Phô mai Cheddar)", IngredientCategory.CHEESE, 18_000, "cheddar", "#F5A623", "Phô mai Cheddar ủ vàng óng, đậm vị béo bùi", 21),
+        ("Parmesan (Phô mai Parmesan)", IngredientCategory.CHEESE, 22_000, "parmesan", "#F2DFB6", "Phô mai Parmigiano-Reggiano bào lát thơm nức", 22),
+        ("Four Cheese (4 loại phô mai)", IngredientCategory.CHEESE, 32_000, "four_cheese", "#F6D57A", "Hòa quyện Mozzarella, Cheddar, Parmesan và Gorgonzola", 23),
+        # Step 4a: Topping Thịt (MEAT)
+        ("Pepperoni (Xúc xích Pepperoni)", IngredientCategory.MEAT, 28_000, "pepperoni", "#B82925", "Xúc xích Pepperoni Ý cắt lát mỏng, nướng xém cạnh", 30),
+        ("Ham (Thịt nguội)", IngredientCategory.MEAT, 25_000, "ham", "#E08B8B", "Thịt nguội hun khói cắt vuông mềm ngọt", 31),
+        ("Bacon (Ba chỉ xông khói)", IngredientCategory.MEAT, 28_000, "bacon", "#9E3B2B", "Ba chỉ xông khói giòn thơm mùi gỗ sồi", 32),
+        ("Sausage (Xúc xích Ý)", IngredientCategory.MEAT, 26_000, "sausage", "#8F4A32", "Xúc xích Ý tẩm thảo mộc nướng vàng", 33),
+        ("Chicken (Gà nướng)", IngredientCategory.MEAT, 26_000, "chicken", "#D9A46B", "Ức gà ướp thảo mộc nướng mềm mọng", 34),
+        ("Beef (Thịt bò bằm)", IngredientCategory.MEAT, 32_000, "beef", "#6B3E26", "Thịt bò Úc xào tiêu đen đậm vị", 35),
+        ("Seafood (Hải sản tôm mực)", IngredientCategory.MEAT, 38_000, "seafood", "#E87A5D", "Tôm sú tươi và mực khoanh ngọt giòn", 36),
+        # Step 4b: Topping Rau củ (VEGGIE)
+        ("Mushroom (Nấm mỡ)", IngredientCategory.VEGGIE, 15_000, "mushroom", "#B9A590", "Nấm mỡ tươi thái lát thơm dịu", 40),
+        ("Onion (Hành tây tím)", IngredientCategory.VEGGIE, 10_000, "onion", "#8E4A84", "Khoanh hành tây tím giòn ngọt thanh", 41),
+        ("Green Bell Pepper (Ớt chuông xanh)", IngredientCategory.VEGGIE, 12_000, "green_bell_pepper", "#3D8B40", "Ớt chuông xanh Đà Lạt giòn tươi", 42),
+        ("Red Bell Pepper (Ớt chuông đỏ)", IngredientCategory.VEGGIE, 12_000, "red_bell_pepper", "#D93829", "Ớt chuông đỏ ngọt dịu, giàu sắc màu", 43),
+        ("Black Olive (Ô liu đen)", IngredientCategory.VEGGIE, 16_000, "black_olive", "#2D2926", "Ô liu đen Địa Trung Hải cắt khoanh", 44),
+        ("Corn (Ngô ngọt)", IngredientCategory.VEGGIE, 10_000, "corn", "#F4C430", "Hạt ngô Mỹ vàng ươm ngọt tự nhiên", 45),
+        ("Tomato (Cà chua bi)", IngredientCategory.VEGGIE, 12_000, "tomato", "#E03C31", "Cà chua bi mọng nước cắt đôi", 46),
+        ("Fresh Basil (Lá húng quế tươi)", IngredientCategory.VEGGIE, 10_000, "fresh_basil", "#2E7D32", "Lá húng quế Ý thơm mát phủ sau khi nướng", 47),
+        ("Pineapple (Dứa tươi)", IngredientCategory.VEGGIE, 12_000, "pineapple", "#F6D04D", "Miếng dứa vàng chua ngọt thanh mát", 48),
+    ]
+    existing_rows = {
+        ing.visual_key: ing for ing in session.exec(select(Ingredient)).all()
+    }
+    added = 0
+    updated = 0
+    for name, cat, price, vkey, color, desc, order in specs:
+        img_path = f"/images/ingredients/{vkey}.jpg"
+        layer_path = f"/images/layers/{vkey}.png"
+        existing = existing_rows.get(vkey)
+        if existing:
+            changed = False
+            if existing.name != name:
+                existing.name = name
+                changed = True
+            if not existing.image_url:
+                existing.image_url = img_path
+                changed = True
+            if not existing.layer_image_url:
+                existing.layer_image_url = layer_path
+                changed = True
+            if changed:
+                session.add(existing)
+                updated += 1
+            continue
+        session.add(
+            Ingredient(
+                name=name,
+                category=cat,
+                price=price,
+                visual_key=vkey,
+                color_hex=color,
+                image_url=img_path,
+                layer_image_url=layer_path,
+                description=desc,
+                is_available=True,
+                sort_order=order,
+            )
+        )
+        added += 1
+    if added or updated:
+        session.commit()
+        logger.info(
+            "Seeded %d and updated %d Pizza Builder ingredients with real photo URLs.",
+            added,
+            updated,
+        )
 
 
 def main() -> None:

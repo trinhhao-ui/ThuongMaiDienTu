@@ -9,11 +9,13 @@ import {
   AlertTriangle,
   BarChart3,
   CheckCircle2,
+  Pizza,
   RotateCcw,
   ShieldCheck,
   Store as StoreIcon,
   TicketPercent,
   Users,
+  UtensilsCrossed,
 } from "lucide-react"
 import { Suspense, useState } from "react"
 import { toast } from "sonner"
@@ -32,6 +34,8 @@ import {
 } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
 import { AdminAnalyticsTab } from "@/components/Admin/AdminAnalyticsTab"
+import { AdminIngredientsTab } from "@/components/Admin/AdminIngredientsTab"
+import { AdminProductsTab } from "@/components/Admin/AdminProductsTab"
 import { AdminRefundsTab } from "@/components/Admin/AdminRefundsTab"
 import { AdminStoresTab } from "@/components/Admin/AdminStoresTab"
 import { AdminVouchersTab } from "@/components/Admin/AdminVouchersTab"
@@ -342,6 +346,14 @@ function AdminDashboardPage() {
             <TicketPercent className="size-4" />
             Voucher Sàn ({vouchersQuery.data?.count ?? 0})
           </TabsTrigger>
+          <TabsTrigger value="INGREDIENTS" className="gap-1.5">
+            <Pizza className="size-4" />
+            Quản lý Hình ảnh Pizza
+          </TabsTrigger>
+          <TabsTrigger value="PRODUCTS" className="gap-1.5">
+            <UtensilsCrossed className="size-4" />
+            Quản lý Thực đơn &amp; Món ăn
+          </TabsTrigger>
           <TabsTrigger value="REFUNDS" className="gap-1.5">
             <RotateCcw className="size-4" />
             Hoàn tiền ({refundsQuery.data?.count ?? 0})
@@ -383,6 +395,14 @@ function AdminDashboardPage() {
               togglePlatformVoucherMutation.mutate({ id, isActive })
             }
           />
+        </TabsContent>
+
+        <TabsContent value="INGREDIENTS" className="mt-4">
+          <AdminIngredientsTab />
+        </TabsContent>
+
+        <TabsContent value="PRODUCTS" className="mt-4">
+          <AdminProductsTab stores={storesQuery.data?.data ?? []} />
         </TabsContent>
 
         <TabsContent value="REFUNDS" className="mt-4">

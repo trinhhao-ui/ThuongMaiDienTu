@@ -387,28 +387,48 @@ def execute_checkout(
                 )
 
             for ci, primary, second_half, selected_mods, unit_price in calc["lines"]:
+                is_custom = bool(
+                    ci.custom_config and ci.custom_config.get("is_custom_builder")
+                )
+                snap_name = (
+                    f"{ci.custom_config.get('pizza_name', primary.name)} (Size {ci.custom_config.get('size', 'M')})"
+                    if is_custom and ci.custom_config
+                    else primary.name
+                )
                 oi = OrderItem(
                     sub_order_id=sub_order.id,
                     product_id=primary.id,
                     second_half_product_id=second_half.id if second_half else None,
-                    product_name_snapshot=primary.name,
+                    product_name_snapshot=snap_name,
                     second_half_name_snapshot=second_half.name if second_half else None,
                     unit_price_snapshot=unit_price,
                     quantity=ci.quantity,
                     line_total=unit_price * ci.quantity,
+                    custom_config=ci.custom_config if is_custom else None,
                 )
                 session.add(oi)
                 session.flush()
 
-                for mod in selected_mods:
-                    session.add(
-                        OrderItemModifier(
-                            order_item_id=oi.id,
-                            modifier_id=mod.id,
-                            modifier_name_snapshot=mod.name,
-                            price_delta_snapshot=mod.price_delta,
+                if is_custom and ci.custom_config:
+                    for ing in ci.custom_config.get("ingredients", []):
+                        session.add(
+                            OrderItemModifier(
+                                order_item_id=oi.id,
+                                modifier_id=None,
+                                modifier_name_snapshot=str(ing.get("name", ""))[:120],
+                                price_delta_snapshot=max(0, int(ing.get("price", 0))),
+                            )
                         )
-                    )
+                else:
+                    for mod in selected_mods:
+                        session.add(
+                            OrderItemModifier(
+                                order_item_id=oi.id,
+                                modifier_id=mod.id,
+                                modifier_name_snapshot=mod.name,
+                                price_delta_snapshot=mod.price_delta,
+                            )
+                        )
 
         # 10. Clear checked-out cart items
         session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))

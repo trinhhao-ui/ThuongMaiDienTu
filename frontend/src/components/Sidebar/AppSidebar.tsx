@@ -1,4 +1,15 @@
-import { CreditCard, Home, ReceiptText, ShieldCheck, Store } from "lucide-react"
+import {
+  BookOpen,
+  CreditCard,
+  Home,
+  Info,
+  Phone,
+  Pizza,
+  ReceiptText,
+  ShieldCheck,
+  Store,
+  TicketPercent,
+} from "lucide-react"
 
 import { SidebarAppearance } from "@/components/Common/Appearance"
 import { Logo } from "@/components/Common/Logo"
@@ -17,21 +28,29 @@ export function AppSidebar() {
   const loggedIn = isLoggedIn()
 
   const items: Item[] = [
-    { icon: Home, title: "Khám phá & Tìm kiếm AI", path: "/" },
+    { icon: Home, title: "Trang chủ", path: "/" },
+    { icon: BookOpen, title: "Thực đơn Pizza", path: "/menu" },
+    { icon: Pizza, title: "Tự tạo Pizza", path: "/builder" },
+    { icon: TicketPercent, title: "Khuyến mãi", path: "/promotions" },
+    { icon: Info, title: "Giới thiệu", path: "/about" },
+    { icon: Phone, title: "Liên hệ", path: "/contact" },
   ]
 
-  if (loggedIn) {
+  const role = currentUser?.role
+  const isAdmin = Boolean(role === "ADMIN" || currentUser?.is_superuser)
+  const isStaff = Boolean(role === "MERCHANT" && !isAdmin)
+
+  if (loggedIn && !isAdmin && !isStaff) {
     items.push(
       { icon: CreditCard, title: "Thanh toán", path: "/checkout" },
       { icon: ReceiptText, title: "Đơn hàng của tôi", path: "/orders" },
     )
   }
 
-  const role = currentUser?.role
-  if (role === "MERCHANT" || role === "ADMIN" || currentUser?.is_superuser) {
-    items.push({ icon: Store, title: "Kênh Người Bán", path: "/merchant" })
+  if (isStaff) {
+    items.push({ icon: Store, title: "Kênh Nhân viên", path: "/merchant" })
   }
-  if (role === "ADMIN" || currentUser?.is_superuser) {
+  if (isAdmin) {
     items.push({ icon: ShieldCheck, title: "Quản trị Sàn", path: "/admin" })
   }
 

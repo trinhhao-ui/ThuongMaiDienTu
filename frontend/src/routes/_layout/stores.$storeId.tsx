@@ -45,7 +45,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/stores/$storeId")({
@@ -108,6 +108,11 @@ function StoreMenuPage() {
     (p) => p.fulfillment_type === "STANDARD",
   )
 
+  const { user } = useAuth()
+  const isAdmin = Boolean(user?.is_superuser || user?.role === "ADMIN")
+  const isInternalRole = Boolean(isAdmin || user?.role === "MERCHANT")
+  const managePath: "/admin" | "/merchant" = isAdmin ? "/admin" : "/merchant"
+
   useEffect(() => {
     if (!productId || autoOpenedId === productId || allProducts.length === 0) {
       return
@@ -117,11 +122,13 @@ function StoreMenuPage() {
     setAutoOpenedId(productId)
     if (found.fulfillment_type === "INSTANT") {
       setActiveTab("INSTANT")
-      setConfiguringProduct(found)
+      if (!isInternalRole) {
+        setConfiguringProduct(found)
+      }
     } else {
       setActiveTab("STANDARD")
     }
-  }, [productId, autoOpenedId, allProducts])
+  }, [productId, autoOpenedId, allProducts, isInternalRole])
 
   const addStandardMutation = useMutation({
     mutationFn: (id: string) =>
@@ -142,6 +149,12 @@ function StoreMenuPage() {
   })
 
   const handleAddStandard = (id: string) => {
+    if (isInternalRole) {
+      toast.info(
+        "Tài khoản Admin / Nhân viên không dùng để đặt hàng. Hãy đăng nhập tài khoản Khách hàng để đặt món.",
+      )
+      return
+    }
     if (!isLoggedIn()) {
       toast.info("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng")
       const next = `${window.location.pathname}${window.location.search}`
@@ -297,7 +310,17 @@ function StoreMenuPage() {
                   key={p.id}
                   product={p}
                   storeOpen={storeOpen}
-                  onConfigure={setConfiguringProduct}
+                  isInternalRole={isInternalRole}
+                  managePath={managePath}
+                  onConfigure={(prod) => {
+                    if (isInternalRole) {
+                      toast.info(
+                        "Tài khoản Admin / Nhân viên không dùng để đặt hàng.",
+                      )
+                      return
+                    }
+                    setConfiguringProduct(prod)
+                  }}
                 />
               ))}
             </div>
@@ -339,16 +362,26 @@ function StoreMenuPage() {
                         <span className="text-sm font-bold text-blue-600">
                           {formatVnd(item.base_price)}
                         </span>
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="gap-1 text-xs"
-                          disabled={addStandardMutation.isPending}
-                          onClick={() => handleAddStandard(item.id)}
-                        >
-                          <PackagePlus className="size-3.5" />
-                          Thêm vào Giỏ Nguyên Liệu
-                        </Button>
+                        {isInternalRole ? (
+                          <Button
+                            size="sm"
+                            asChild
+                            className="bg-[#3B261D] text-xs text-white hover:bg-[#2F1E16]"
+                          >
+                            <Link to={managePath}>Sửa / Đổi giá</Link>
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            className="gap-1 text-xs"
+                            disabled={addStandardMutation.isPending}
+                            onClick={() => handleAddStandard(item.id)}
+                          >
+                            <PackagePlus className="size-3.5" />
+                            Thêm vào Giỏ Nguyên Liệu
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -372,6 +405,8 @@ function StoreMenuPage() {
                   key={p.id}
                   product={p}
                   isAdding={addStandardMutation.isPending}
+                  isInternalRole={isInternalRole}
+                  managePath={managePath}
                   onAdd={handleAddStandard}
                 />
               ))}

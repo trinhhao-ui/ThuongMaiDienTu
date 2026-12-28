@@ -174,6 +174,10 @@ class OrderItem(SQLModel, table=True):
     unit_price_snapshot: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
     quantity: int = Field(ge=1)
     line_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
+    custom_config: dict[str, Any] | None = Field(
+        default=None,
+        sa_column=Column(JSONB, nullable=True),
+    )
 
 
 class OrderItemModifier(SQLModel, table=True):
@@ -231,6 +235,7 @@ class OrderItemPublic(SQLModel):
     unit_price_snapshot: int
     quantity: int
     line_total: int
+    custom_config: dict[str, Any] | None = None
     modifiers: list[OrderItemModifierPublic] = []
 
 

@@ -139,6 +139,13 @@ def build_configured_lines_by_store(
             raise HTTPException(
                 status_code=400, detail="Second half product is no longer available"
             )
+        if ci.custom_config and ci.custom_config.get("is_custom_builder"):
+            unit_price = int(ci.custom_config.get("unit_price", primary.base_price))
+            items_by_store[primary.store_id].append(
+                (ci, primary, None, [], unit_price)
+            )
+            continue
+
         groups = groups_by_prod.get(primary.id, [])
         selected_uuids = [uuid.UUID(str(mid)) for mid in ci.selected_modifier_ids]
         try:

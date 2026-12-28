@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { AxiosError } from "axios"
-import { Flame, Minus, Package, Plus, ShoppingCart, Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Flame, Minus, Package, Pencil, Plus, ShoppingCart, Trash2 } from "lucide-react"
+import { useEffect, useState } from "react"
 import { toast } from "sonner"
 
 import { type CartPublic, CartsService, type CartType } from "@/client"
 import { QueryErrorState } from "@/components/Common/QueryState"
+import { LivePizzaCanvas } from "@/components/PizzaBuilder/LivePizzaCanvas"
+import type { CustomPizzaConfig } from "@/lib/pizzaBuilderApi"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,6 +27,15 @@ export function DualCartDrawer() {
   const [activeTab, setActiveTab] = useState<CartType>("INSTANT")
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+
+  useEffect(() => {
+    const onOpenCart = () => {
+      setActiveTab("INSTANT")
+      setOpen(true)
+    }
+    window.addEventListener("unopizza:open-cart", onOpenCart)
+    return () => window.removeEventListener("unopizza:open-cart", onOpenCart)
+  }, [])
 
   const instantQuery = useQuery({
     queryKey: ["cart", "INSTANT"],
@@ -135,87 +146,142 @@ export function DualCartDrawer() {
     return (
       <div className="flex flex-col gap-4">
         <div className="flex max-h-[55vh] flex-col gap-3 overflow-y-auto pr-1">
-          {items.map((item) => (
-            <div
-              key={item.id}
-              className="rounded-lg border bg-card p-3 shadow-xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {item.store_name}
-                  </p>
-                  <p className="font-semibold leading-tight">
-                    {item.product_name}
-                    {item.second_half_product_name
-                      ? ` / ½ ${item.second_half_product_name}`
-                      : ""}
-                  </p>
-                  {item.is_available === false && (
-                    <Badge variant="destructive" className="mt-1 text-[10px]">
-                      Ngưng bán / Hết hàng — hãy xóa trước khi thanh toán
-                    </Badge>
+          {items.map((item) => {
+            const customCfg = (
+              item as { custom_config?: CustomPizzaConfig | null }
+            ).custom_config
+            const isCustomPizza = Boolean(customCfg?.is_custom_builder)
+            const crust = customCfg?.ingredients.find(
+              (i) => i.category === "CRUST",
+            )
+            const sauce = customCfg?.ingredients.find(
+              (i) => i.category === "SAUCE",
+            )
+            const cheese = customCfg?.ingredients.find(
+              (i) => i.category === "CHEESE",
+            )
+            const toppings =
+              customCfg?.ingredients.filter(
+                (i) => i.category === "MEAT" || i.category === "VEGGIE",
+              ) ?? []
+
+            return (
+              <div
+                key={item.id}
+                className="rounded-xl border border-[#E6D8C5] bg-card p-3 shadow-xs"
+              >
+                <div className="flex items-start gap-3">
+                  {isCustomPizza && customCfg && (
+                    <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-[#E6D8C5]">
+                      <LivePizzaCanvas
+                        size={customCfg.size}
+                        crustKey={crust?.visual_key ?? "original_crust"}
+                        sauceKey={sauce?.visual_key ?? null}
+                        cheeseKey={cheese?.visual_key ?? null}
+                        toppings={toppings}
+                        isBaked
+                        compact
+                      />
+                    </div>
                   )}
-                  {item.selected_modifier_names &&
-                    item.selected_modifier_names.length > 0 && (
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {item.selected_modifier_names.join(" · ")}
-                      </p>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {item.store_name}
+                    </p>
+                    <p className="font-semibold leading-tight text-[#3B261D]">
+                      {item.product_name}
+                      {item.second_half_product_name
+                        ? ` / ½ ${item.second_half_product_name}`
+                        : ""}
+                    </p>
+                    {item.is_available === false && (
+                      <Badge
+                        variant="destructive"
+                        className="mt-1 text-[10px]"
+                      >
+                        Ngưng bán / Hết hàng — hãy xóa trước khi thanh toán
+                      </Badge>
                     )}
-                </div>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  aria-label={`Xóa ${item.product_name}`}
-                  disabled={removeItemMutation.isPending}
-                  className="size-7 text-muted-foreground hover:text-destructive"
-                  onClick={() => removeItemMutation.mutate(item.id)}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-              <div className="mt-3 flex items-center justify-between">
-                <span className="text-sm font-semibold text-orange-600">
-                  {formatVnd(item.line_total)}
-                </span>
-                <div className="flex items-center gap-1">
+                    {item.selected_modifier_names &&
+                      item.selected_modifier_names.length > 0 && (
+                        <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                          {item.selected_modifier_names.join(" · ")}
+                        </p>
+                      )}
+                  </div>
                   <Button
                     size="icon"
-                    variant="outline"
-                    aria-label={`Giảm số lượng ${item.product_name}`}
-                    className="size-7"
-                    disabled={item.quantity <= 1 || updateQtyMutation.isPending}
-                    onClick={() =>
-                      updateQtyMutation.mutate({
-                        itemId: item.id,
-                        quantity: item.quantity - 1,
-                      })
-                    }
+                    variant="ghost"
+                    aria-label={`Xóa ${item.product_name}`}
+                    disabled={removeItemMutation.isPending}
+                    className="size-7 text-muted-foreground hover:text-destructive"
+                    onClick={() => removeItemMutation.mutate(item.id)}
                   >
-                    <Minus className="size-3" />
+                    <Trash2 className="size-4" />
                   </Button>
-                  <span className="w-7 text-center text-sm font-medium">
-                    {item.quantity}
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[#C83E2B]">
+                    {formatVnd(item.line_total)}
                   </span>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    aria-label={`Tăng số lượng ${item.product_name}`}
-                    className="size-7"
-                    disabled={updateQtyMutation.isPending}
-                    onClick={() =>
-                      updateQtyMutation.mutate({
-                        itemId: item.id,
-                        quantity: item.quantity + 1,
-                      })
-                    }
-                  >
-                    <Plus className="size-3" />
-                  </Button>
+                  <div className="flex items-center gap-1.5">
+                    {isCustomPizza && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 gap-1 border-[#DFCBB2] px-2 text-xs text-[#5C3D2E] hover:bg-[#FAF1E4]"
+                        onClick={() => {
+                          setOpen(false)
+                          navigate({
+                            to: "/builder",
+                            search: { editItemId: item.id },
+                          })
+                        }}
+                      >
+                        <Pencil className="size-3" />
+                        Sửa
+                      </Button>
+                    )}
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      aria-label={`Giảm số lượng ${item.product_name}`}
+                      className="size-7"
+                      disabled={
+                        item.quantity <= 1 || updateQtyMutation.isPending
+                      }
+                      onClick={() =>
+                        updateQtyMutation.mutate({
+                          itemId: item.id,
+                          quantity: item.quantity - 1,
+                        })
+                      }
+                    >
+                      <Minus className="size-3" />
+                    </Button>
+                    <span className="w-6 text-center text-sm font-medium">
+                      {item.quantity}
+                    </span>
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      aria-label={`Tăng số lượng ${item.product_name}`}
+                      className="size-7"
+                      disabled={updateQtyMutation.isPending}
+                      onClick={() =>
+                        updateQtyMutation.mutate({
+                          itemId: item.id,
+                          quantity: item.quantity + 1,
+                        })
+                      }
+                    >
+                      <Plus className="size-3" />
+                    </Button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="border-t pt-4">

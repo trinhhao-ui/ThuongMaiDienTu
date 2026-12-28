@@ -4,6 +4,8 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: "Segoe UI", "Arial", system-ui, -apple-system, sans-serif;
+  --font-serif: "Segoe UI", "Arial", system-ui, -apple-system, sans-serif;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -42,38 +44,38 @@
 }
 
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.6 0.19 42);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.6 0.19 42);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --radius: 0.75rem;
+  --background: #faf6f0;
+  --foreground: #2f1e16;
+  --card: #fffdf9;
+  --card-foreground: #2f1e16;
+  --popover: #fffdf9;
+  --popover-foreground: #2f1e16;
+  --primary: #c83e2b;
+  --primary-foreground: #fffdf9;
+  --secondary: #f4eadc;
+  --secondary-foreground: #3b261d;
+  --muted: #f3e9dc;
+  --muted-foreground: #7a5c48;
+  --accent: #fbe8d8;
+  --accent-foreground: #3b261d;
+  --destructive: #c92a2a;
+  --border: #e6d8c5;
+  --input: #e6d8c5;
+  --ring: #c83e2b;
+  --chart-1: #c83e2b;
+  --chart-2: #e8922d;
+  --chart-3: #2e7d32;
+  --chart-4: #7a5c48;
+  --chart-5: #d97706;
+  --sidebar: #f6efe4;
+  --sidebar-foreground: #2f1e16;
+  --sidebar-primary: #c83e2b;
+  --sidebar-primary-foreground: #fffdf9;
+  --sidebar-accent: #ede1d0;
+  --sidebar-accent-foreground: #2f1e16;
+  --sidebar-border: #e6d8c5;
+  --sidebar-ring: #c83e2b;
 }
 
 .dark {
@@ -115,10 +117,123 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
+    font-family: "Segoe UI", "Arial", system-ui, -apple-system, sans-serif;
+  }
+  .font-serif {
+    font-family: "Segoe UI", "Arial", system-ui, -apple-system, sans-serif;
+    letter-spacing: -0.02em;
   }
   button,
   [role="button"] {
     cursor: pointer;
   }
+}
+
+/* ===== UnoPizza Live Builder Animations (matched to reference video) ===== */
+@keyframes unopizza-crust-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px) scale(1.06);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(3px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes unopizza-sauce-spread {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.16) rotate(-18deg);
+  }
+  60% {
+    opacity: 0.96;
+    transform: scale(1.03) rotate(3deg);
+  }
+  100% {
+    opacity: 0.95;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes unopizza-cheese-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-52px) scale(1.18);
+  }
+  68% {
+    opacity: 0.98;
+    transform: translateY(4px) scale(0.97);
+  }
+  85% {
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 0.95;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes unopizza-topping-drop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translateY(-90px) scale(1.55)
+      rotate(calc(var(--piece-rot, 0deg) - 28deg));
+  }
+  58% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(5px) scale(0.93)
+      rotate(calc(var(--piece-rot, 0deg) + 4deg));
+  }
+  78% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(-5px) scale(1.04)
+      rotate(calc(var(--piece-rot, 0deg) - 2deg));
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translateY(0) scale(1)
+      rotate(var(--piece-rot, 0deg));
+  }
+}
+
+@keyframes unopizza-box-close {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) rotateX(-88deg) translateY(-18px);
+  }
+  65% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(4deg) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateX(0deg) translateY(0);
+  }
+}
+
+.animate-crust-drop {
+  animation: unopizza-crust-drop 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-sauce-spread {
+  animation: unopizza-sauce-spread 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cheese-drop {
+  animation: unopizza-cheese-drop 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-topping-drop {
+  animation: unopizza-topping-drop 540ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-box-close {
+  transform-origin: top center;
+  animation: unopizza-box-close 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
