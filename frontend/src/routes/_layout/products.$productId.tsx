@@ -65,6 +65,9 @@ function ProductDetailPage() {
   const [activePhotoIdx, setActivePhotoIdx] = useState(0)
   const [sauceOverride, setSauceOverride] = useState<PizzaSauce3D | null>(null)
   const [bakingPulse, setBakingPulse] = useState(0)
+  const [pantryStep, setPantryStep] = useState<
+    "base" | "sauce" | "cheese" | "toppings"
+  >("base")
 
   const detailQuery = useQuery({
     queryKey: ["product-detail", productId],
@@ -503,69 +506,436 @@ function ProductDetailPage() {
 
           <Separator />
 
-          {/* Modifier Groups (Size, Crust, Toppings) */}
-          {(product.modifier_groups ?? []).length > 0 && (
-            <div className="space-y-5">
-              {(product.modifier_groups ?? []).map((grp) => {
-                const picked = selectedModifiers[grp.id] ?? []
-                const isSingle = (grp.max_select ?? 1) === 1
+          {/* Modifier Groups: 4-Step Dark Glassmorphic 3-Column Pantry for Pizza (CRUST lab + La Luminara inspired) */}
+          {(product.modifier_groups ?? []).length > 0 &&
+            (isPizza ? (
+              (() => {
+                const groups = product.modifier_groups ?? []
+                const sizeAndCrustGroups = groups.filter((g) => {
+                  const n = g.name.toLowerCase()
+                  return (
+                    n.includes("kích cỡ") ||
+                    n.includes("size") ||
+                    n.includes("đế") ||
+                    n.includes("viền")
+                  )
+                })
+                const toppingGroups = groups.filter(
+                  (g) => !sizeAndCrustGroups.includes(g),
+                )
+
+                const getToppingThumb = (name: string): string | null => {
+                  const m = name.toLowerCase()
+                  if (m.includes("pepperoni")) return "/textures/pizza/pepperoni.png"
+                  if (m.includes("xúc xích")) return "/textures/pizza/sausage.png"
+                  if (m.includes("nấm")) return "/textures/pizza/mushroom.png"
+                  if (m.includes("ớt chuông")) return "/textures/pizza/bell_pepper.png"
+                  if (m.includes("hành tây")) return "/textures/pizza/onion.png"
+                  if (m.includes("tôm")) return "/textures/pizza/shrimp.png"
+                  if (m.includes("thịt nguội") || m.includes("ham"))
+                    return "/textures/pizza/ham.png"
+                  if (m.includes("dứa") || m.includes("thơm"))
+                    return "/textures/pizza/pineapple.png"
+                  if (m.includes("ô liu")) return "/textures/pizza/olive.png"
+                  if (m.includes("húng quế")) return "/textures/pizza/basil.png"
+                  return null
+                }
+
+                const cheeseMods = toppingGroups.flatMap((g) =>
+                  (g.modifiers ?? [])
+                    .filter((m) => m.name.toLowerCase().includes("phô mai"))
+                    .map((mod) => ({ grp: g, mod })),
+                )
+                const otherToppingMods = toppingGroups.flatMap((g) =>
+                  (g.modifiers ?? [])
+                    .filter((m) => !m.name.toLowerCase().includes("phô mai"))
+                    .map((mod) => ({ grp: g, mod })),
+                )
+
+                const pickedToppingCount = otherToppingMods.filter(({ grp, mod }) =>
+                  (selectedModifiers[grp.id] ?? []).includes(mod.id),
+                ).length
+                const pickedCheeseCount = cheeseMods.filter(({ grp, mod }) =>
+                  (selectedModifiers[grp.id] ?? []).includes(mod.id),
+                ).length
+
+                const sauceChoices: Array<{
+                  id: PizzaSauce3D
+                  label: string
+                  sub: string
+                  swatch: string
+                }> = [
+                  {
+                    id: "tomato",
+                    label: "Cà chua Ý",
+                    sub: "San Marzano tươi",
+                    swatch: "bg-red-600",
+                  },
+                  {
+                    id: "pesto",
+                    label: "Pesto Húng Quế",
+                    sub: "Húng quế & hạt thông",
+                    swatch: "bg-emerald-700",
+                  },
+                  {
+                    id: "bbq",
+                    label: "BBQ Khói",
+                    sub: "Đậm đà nướng củi",
+                    swatch: "bg-amber-900",
+                  },
+                  {
+                    id: "cream",
+                    label: "Kem Truffle",
+                    sub: "Parmesan béo mịn",
+                    swatch: "bg-amber-100",
+                  },
+                ]
+
                 return (
-                  <div key={grp.id} className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <Label className="text-sm font-bold">{grp.name}</Label>
-                      <Badge variant="secondary" className="text-[11px]">
-                        {grp.is_required
-                          ? "Bắt buộc"
-                          : `Tùy chọn (tối đa ${grp.max_select})`}
-                      </Badge>
-                    </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {(grp.modifiers ?? []).map((mod) => {
-                        const checked = picked.includes(mod.id)
+                  <div className="space-y-4 rounded-2xl border border-amber-500/20 bg-stone-950/95 p-4 text-stone-100 shadow-xl backdrop-blur-md">
+                    {/* 4-Step Pantry Navigation */}
+                    <div className="grid grid-cols-4 gap-1.5 rounded-xl bg-white/5 p-1">
+                      {(
+                        [
+                          { id: "base", label: "1. Đế & Size", badge: "✓" },
+                          {
+                            id: "sauce",
+                            label: "2. Xốt",
+                            badge: sauceOverride ? "✓" : "",
+                          },
+                          {
+                            id: "cheese",
+                            label: "3. Phô mai",
+                            badge:
+                              pickedCheeseCount > 0
+                                ? String(pickedCheeseCount)
+                                : "",
+                          },
+                          {
+                            id: "toppings",
+                            label: "4. Topping",
+                            badge:
+                              pickedToppingCount > 0
+                                ? String(pickedToppingCount)
+                                : "",
+                          },
+                        ] as const
+                      ).map((tab) => {
+                        const active = pantryStep === tab.id
                         return (
                           <button
-                            key={mod.id}
+                            key={tab.id}
                             type="button"
-                            disabled={!mod.is_available}
-                            onClick={() =>
-                              toggleModifier(grp.id, mod.id, grp.max_select ?? 1)
-                            }
-                            className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
-                              checked
-                                ? "border-red-600 bg-red-50/80 font-semibold text-red-900 shadow-sm dark:bg-red-950/40 dark:text-red-100"
-                                : "border-stone-200 hover:border-red-300 dark:border-stone-800"
-                            } ${!mod.is_available ? "cursor-not-allowed opacity-50" : ""}`}
+                            onClick={() => setPantryStep(tab.id)}
+                            className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-[11px] font-bold transition ${
+                              active
+                                ? "bg-red-600 text-white shadow"
+                                : "text-stone-300 hover:bg-white/10"
+                            }`}
                           >
-                            <span className="flex items-center gap-2">
-                              {isSingle ? (
-                                <span
-                                  className={`flex size-4 items-center justify-center rounded-full border ${
-                                    checked
-                                      ? "border-red-600 bg-red-600 text-white"
-                                      : "border-stone-400"
-                                  }`}
-                                >
-                                  {checked && <Check className="size-2.5" />}
-                                </span>
-                              ) : (
-                                <Checkbox checked={checked} />
-                              )}
-                              <span>{mod.name}</span>
-                            </span>
-                            <span className="text-xs font-medium text-muted-foreground">
-                              {mod.price_delta > 0
-                                ? `+${formatVnd(mod.price_delta)}`
-                                : "Mặc định"}
-                            </span>
+                            <span className="truncate">{tab.label}</span>
+                            {tab.badge && (
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                                  active
+                                    ? "bg-white/20 text-white"
+                                    : "bg-amber-500/20 text-amber-300"
+                                }`}
+                              >
+                                {tab.badge}
+                              </span>
+                            )}
                           </button>
                         )
                       })}
                     </div>
+
+                    {/* Step 1: Size & Crust */}
+                    {pantryStep === "base" && (
+                      <div className="space-y-4">
+                        {sizeAndCrustGroups.map((grp) => {
+                          const picked = selectedModifiers[grp.id] ?? []
+                          return (
+                            <div key={grp.id} className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                                  {grp.name}
+                                </span>
+                                <span className="text-[11px] text-stone-400">
+                                  {grp.is_required ? "Bắt buộc" : "Tùy chọn"}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2">
+                                {(grp.modifiers ?? []).map((mod) => {
+                                  const checked = picked.includes(mod.id)
+                                  return (
+                                    <button
+                                      key={mod.id}
+                                      type="button"
+                                      disabled={!mod.is_available}
+                                      onClick={() =>
+                                        toggleModifier(
+                                          grp.id,
+                                          mod.id,
+                                          grp.max_select ?? 1,
+                                        )
+                                      }
+                                      className={`flex flex-col items-start justify-between gap-1 rounded-xl border p-3 text-left transition ${
+                                        checked
+                                          ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_16px_rgba(220,38,38,0.28)]"
+                                          : "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400/40 hover:bg-white/10"
+                                      } ${!mod.is_available ? "cursor-not-allowed opacity-45" : ""}`}
+                                    >
+                                      <div className="flex w-full items-center justify-between gap-2">
+                                        <span className="text-xs font-bold">
+                                          {mod.name}
+                                        </span>
+                                        {checked && (
+                                          <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-red-600 text-white">
+                                            <Check className="size-2.5" />
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[11px] text-amber-300/90">
+                                        {mod.price_delta > 0
+                                          ? `+${formatVnd(mod.price_delta)}`
+                                          : "Mặc định"}
+                                      </span>
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    {/* Step 2: Sauce */}
+                    {pantryStep === "sauce" && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                            Chọn xốt nền (phết trực tiếp lên 3D)
+                          </span>
+                          <span className="text-[11px] text-stone-400">
+                            Miễn phí đổi vị
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          {sauceChoices.map((s) => {
+                            const active = sauceOverride === s.id
+                            return (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => setSauceOverride(s.id)}
+                                className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition ${
+                                  active
+                                    ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_16px_rgba(220,38,38,0.28)]"
+                                    : "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400/40"
+                                }`}
+                              >
+                                <span
+                                  className={`size-8 shrink-0 rounded-full border-2 border-white/30 shadow-inner ${s.swatch}`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-xs font-bold">
+                                    {s.label}
+                                  </p>
+                                  <p className="truncate text-[11px] text-stone-400">
+                                    {s.sub}
+                                  </p>
+                                </div>
+                                {active && (
+                                  <Check className="size-4 shrink-0 text-red-400" />
+                                )}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Step 3: Extra Cheese */}
+                    {pantryStep === "cheese" && (
+                      <div className="space-y-2.5">
+                        <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                          Phô mai Mozzarella &amp; kéo sợi thêm
+                        </span>
+                        {cheeseMods.length === 0 ? (
+                          <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs text-stone-300">
+                            Bánh đã có sẵn lớp phô mai Mozzarella Ý kéo sợi chuẩn vị. Bạn có thể chọn thêm viền phô mai ở tab <strong>1. Đế &amp; Size</strong>.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-2 gap-2">
+                            {cheeseMods.map(({ grp, mod }) => {
+                              const checked = (
+                                selectedModifiers[grp.id] ?? []
+                              ).includes(mod.id)
+                              return (
+                                <button
+                                  key={mod.id}
+                                  type="button"
+                                  disabled={!mod.is_available}
+                                  onClick={() =>
+                                    toggleModifier(
+                                      grp.id,
+                                      mod.id,
+                                      grp.max_select ?? 3,
+                                    )
+                                  }
+                                  className={`flex flex-col items-center gap-1.5 rounded-xl border p-3 text-center transition ${
+                                    checked
+                                      ? "border-amber-400 bg-amber-500/20 text-white shadow-[0_0_16px_rgba(245,158,11,0.28)]"
+                                      : "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400/40"
+                                  }`}
+                                >
+                                  <span className="flex size-10 items-center justify-center rounded-full bg-amber-200/20 text-lg">
+                                    🧀
+                                  </span>
+                                  <span className="text-xs font-bold">
+                                    {mod.name}
+                                  </span>
+                                  <span className="text-[11px] text-amber-300">
+                                    +{formatVnd(mod.price_delta)}
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Step 4: 3-Column Visual Ingredient Grid (La Luminara / CRUST lab style) */}
+                    {pantryStep === "toppings" && (
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
+                            Chọn Topping thả lên bánh 3D
+                          </span>
+                          <span className="text-[11px] text-stone-400">
+                            Bấm để thêm · Kéo trên bánh để đặt vị trí
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2">
+                          {otherToppingMods.map(({ grp, mod }) => {
+                            const checked = (
+                              selectedModifiers[grp.id] ?? []
+                            ).includes(mod.id)
+                            const thumb = getToppingThumb(mod.name)
+                            return (
+                              <button
+                                key={mod.id}
+                                type="button"
+                                disabled={!mod.is_available}
+                                onClick={() =>
+                                  toggleModifier(
+                                    grp.id,
+                                    mod.id,
+                                    grp.max_select ?? 5,
+                                  )
+                                }
+                                className={`relative flex flex-col items-center justify-between gap-1.5 rounded-xl border p-2.5 text-center transition ${
+                                  checked
+                                    ? "border-red-500 bg-red-600/20 text-white shadow-[0_0_14px_rgba(220,38,38,0.3)]"
+                                    : "border-white/10 bg-white/5 text-stone-200 hover:border-amber-400/40 hover:bg-white/10"
+                                } ${!mod.is_available ? "cursor-not-allowed opacity-45" : ""}`}
+                              >
+                                {checked && (
+                                  <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-red-600 text-white shadow">
+                                    <Check className="size-2.5" />
+                                  </span>
+                                )}
+                                <div className="flex size-11 items-center justify-center overflow-hidden rounded-full bg-black/40 p-1">
+                                  {thumb ? (
+                                    <img
+                                      src={thumb}
+                                      alt={mod.name}
+                                      className="size-9 object-contain drop-shadow"
+                                    />
+                                  ) : (
+                                    <Pizza className="size-5 text-amber-400" />
+                                  )}
+                                </div>
+                                <span className="line-clamp-2 text-[11px] leading-tight font-semibold">
+                                  {mod.name}
+                                </span>
+                                <span className="text-[10px] font-medium text-amber-300">
+                                  +{formatVnd(mod.price_delta)}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )
-              })}
-            </div>
-          )}
+              })()
+            ) : (
+              <div className="space-y-5">
+                {(product.modifier_groups ?? []).map((grp) => {
+                  const picked = selectedModifiers[grp.id] ?? []
+                  const isSingle = (grp.max_select ?? 1) === 1
+                  return (
+                    <div key={grp.id} className="space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <Label className="text-sm font-bold">{grp.name}</Label>
+                        <Badge variant="secondary" className="text-[11px]">
+                          {grp.is_required
+                            ? "Bắt buộc"
+                            : `Tùy chọn (tối đa ${grp.max_select})`}
+                        </Badge>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {(grp.modifiers ?? []).map((mod) => {
+                          const checked = picked.includes(mod.id)
+                          return (
+                            <button
+                              key={mod.id}
+                              type="button"
+                              disabled={!mod.is_available}
+                              onClick={() =>
+                                toggleModifier(grp.id, mod.id, grp.max_select ?? 1)
+                              }
+                              className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-left text-sm transition ${
+                                checked
+                                  ? "border-red-600 bg-red-50/80 font-semibold text-red-900 shadow-sm dark:bg-red-950/40 dark:text-red-100"
+                                  : "border-stone-200 hover:border-red-300 dark:border-stone-800"
+                              } ${!mod.is_available ? "cursor-not-allowed opacity-50" : ""}`}
+                            >
+                              <span className="flex items-center gap-2">
+                                {isSingle ? (
+                                  <span
+                                    className={`flex size-4 items-center justify-center rounded-full border ${
+                                      checked
+                                        ? "border-red-600 bg-red-600 text-white"
+                                        : "border-stone-400"
+                                    }`}
+                                  >
+                                    {checked && <Check className="size-2.5" />}
+                                  </span>
+                                ) : (
+                                  <Checkbox checked={checked} />
+                                )}
+                                <span>{mod.name}</span>
+                              </span>
+                              <span className="text-xs font-medium text-muted-foreground">
+                                {mod.price_delta > 0
+                                  ? `+${formatVnd(mod.price_delta)}`
+                                  : "Mặc định"}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
 
           {/* Special Kitchen Note */}
           <div className="space-y-1.5">

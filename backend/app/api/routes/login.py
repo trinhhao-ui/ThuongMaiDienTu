@@ -5,7 +5,7 @@ import jwt
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlmodel import delete, select
+from sqlmodel import col, delete, select
 
 from app import crud
 from app.api.deps import (
@@ -73,7 +73,7 @@ def logout_access_token(
     now = get_datetime_utc()
 
     # Auto-prune already-expired blacklist entries
-    session.exec(delete(RevokedToken).where(RevokedToken.expires_at < now))
+    session.exec(delete(RevokedToken).where(col(RevokedToken.expires_at) < now))
 
     if token_data.jti:
         existing = session.exec(

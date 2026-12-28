@@ -1,9 +1,12 @@
 import {
   Eye,
   Flame,
+  Hand,
   Home,
   Layers,
+  Move,
   MoveHorizontal,
+  Package,
   RotateCcw,
   Sparkles,
   ZoomIn,
@@ -199,6 +202,54 @@ function createSoftShadowTexture(opacity = 0.65): THREE.CanvasTexture {
   return new THREE.CanvasTexture(canvas)
 }
 
+function createDarkCounterFlourTexture(): THREE.CanvasTexture {
+  const size = 512
+  const canvas = document.createElement("canvas")
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext("2d")!
+
+  // Deep espresso/charcoal wooden pizzeria counter (La Luminara dark studio)
+  ctx.fillStyle = "#17100c"
+  ctx.fillRect(0, 0, size, size)
+  const rand = seededRandom(512)
+  for (let y = 0; y < size; y += 2) {
+    ctx.fillStyle =
+      rand() > 0.5 ? "rgba(8, 4, 2, 0.42)" : "rgba(48, 30, 18, 0.22)"
+    ctx.fillRect(0, y, size, 1 + rand() * 3)
+  }
+
+  // Subtle artisan semolina flour dust clouds & fine specks around the counter
+  for (let i = 0; i < 18; i++) {
+    const ang = rand() * Math.PI * 2
+    const rad = size * (0.28 + rand() * 0.2)
+    const x = size * 0.5 + Math.cos(ang) * rad
+    const y = size * 0.5 + Math.sin(ang) * rad
+    const r = 18 + rand() * 44
+    const cloud = ctx.createRadialGradient(x, y, 0, x, y, r)
+    cloud.addColorStop(0, "rgba(255, 248, 235, 0.14)")
+    cloud.addColorStop(0.55, "rgba(255, 245, 228, 0.05)")
+    cloud.addColorStop(1, "rgba(255, 245, 228, 0)")
+    ctx.fillStyle = cloud
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * size
+    const y = rand() * size
+    const r = 0.5 + rand() * 1.4
+    ctx.fillStyle = `rgba(255, 248, 236, ${0.08 + rand() * 0.26})`
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
+}
+
 function createWoodPeelTexture(): THREE.CanvasTexture {
   const size = 512
   const canvas = document.createElement("canvas")
@@ -352,29 +403,147 @@ function createSausageCrossSectionTexture(): THREE.CanvasTexture {
   return tex
 }
 
-const STUFFED_SLICE_START = -0.08
-const STUFFED_SLICE_SPAN = Math.PI / 4
-const STUFFED_SLICE_END = STUFFED_SLICE_START + STUFFED_SLICE_SPAN
-const STUFFED_SLICE_OFFSET = new THREE.Vector3(0.06, 0.16, 0.03)
-const STUFFED_SLICE_EULER = new THREE.Euler(-0.025, 0, 0.05)
+function getSliceSpec(sliceIdx: number, sliceCount: number) {
+  const span = (Math.PI * 2) / sliceCount
+  const start = sliceIdx * span
+  const end = start + span
+  const mid = start + span * 0.5
+  const offset = new THREE.Vector3(Math.cos(mid) * 0.22, 0.32, Math.sin(mid) * 0.22)
+  const euler = new THREE.Euler(-Math.sin(mid) * 0.13, 0, Math.cos(mid) * 0.13)
+  return { start, end, span, mid, offset, euler }
+}
 
 function resolveToppingTransform(
   spotX: number,
   spotZ: number,
   flatY: number,
-  isStuffed: boolean,
-): { x: number; y: number; z: number; onLiftedSlice: boolean } {
-  if (!isStuffed) {
-    return { x: spotX, y: flatY, z: spotZ, onLiftedSlice: false }
+  liftedSliceIndex: number | null,
+  sliceCount: number,
+): {
+  x: number
+  y: number
+  z: number
+  onLiftedSlice: boolean
+  liftEuler: THREE.Euler
+} {
+  if (liftedSliceIndex === null) {
+    return {
+      x: spotX,
+      y: flatY,
+      z: spotZ,
+      onLiftedSlice: false,
+      liftEuler: new THREE.Euler(0, 0, 0),
+    }
   }
-  const ang = Math.atan2(spotZ, spotX)
-  if (ang >= STUFFED_SLICE_START && ang <= STUFFED_SLICE_END) {
+  const spec = getSliceSpec(liftedSliceIndex, sliceCount)
+  const ang = ((Math.atan2(spotZ, spotX) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)
+  if (ang >= spec.start && ang < spec.end) {
     const v = new THREE.Vector3(spotX, flatY, spotZ)
-      .applyEuler(STUFFED_SLICE_EULER)
-      .add(STUFFED_SLICE_OFFSET)
-    return { x: v.x, y: v.y, z: v.z, onLiftedSlice: true }
+      .applyEuler(spec.euler)
+      .add(spec.offset)
+    return {
+      x: v.x,
+      y: v.y,
+      z: v.z,
+      onLiftedSlice: true,
+      liftEuler: spec.euler,
+    }
   }
-  return { x: spotX, y: flatY, z: spotZ, onLiftedSlice: false }
+  return {
+    x: spotX,
+    y: flatY,
+    z: spotZ,
+    onLiftedSlice: false,
+    liftEuler: new THREE.Euler(0, 0, 0),
+  }
+}
+
+function createBrushedSauceTexture(sauce: PizzaSauce3D): THREE.CanvasTexture {
+  const size = 512
+  const canvas = document.createElement("canvas")
+  canvas.width = size
+  canvas.height = size
+  const ctx = canvas.getContext("2d")!
+  const cx = size / 2
+  const cy = size / 2
+  const R = size * 0.47
+
+  ctx.clearRect(0, 0, size, size)
+
+  const palettes: Record<
+    PizzaSauce3D,
+    { inner: string; mid: string; edge: string; fleck1: string; fleck2: string }
+  > = {
+    tomato: {
+      inner: "rgba(178, 28, 16, 0.88)",
+      mid: "rgba(154, 22, 12, 0.82)",
+      edge: "rgba(128, 18, 10, 0)",
+      fleck1: "rgba(220, 64, 34, 0.45)",
+      fleck2: "rgba(42, 74, 24, 0.55)",
+    },
+    pesto: {
+      inner: "rgba(44, 102, 24, 0.90)",
+      mid: "rgba(34, 82, 18, 0.84)",
+      edge: "rgba(26, 62, 14, 0)",
+      fleck1: "rgba(92, 152, 42, 0.52)",
+      fleck2: "rgba(224, 206, 150, 0.42)",
+    },
+    bbq: {
+      inner: "rgba(84, 28, 12, 0.90)",
+      mid: "rgba(62, 20, 9, 0.82)",
+      edge: "rgba(44, 14, 6, 0)",
+      fleck1: "rgba(138, 54, 22, 0.46)",
+      fleck2: "rgba(28, 12, 8, 0.55)",
+    },
+    cream: {
+      inner: "rgba(246, 234, 202, 0.90)",
+      mid: "rgba(235, 218, 178, 0.82)",
+      edge: "rgba(225, 205, 162, 0)",
+      fleck1: "rgba(255, 248, 228, 0.55)",
+      fleck2: "rgba(52, 42, 34, 0.55)",
+    },
+  }
+  const pal = palettes[sauce]
+
+  const grad = ctx.createRadialGradient(cx, cy, 14, cx, cy, R)
+  grad.addColorStop(0, pal.inner)
+  grad.addColorStop(0.76, pal.mid)
+  grad.addColorStop(1, pal.edge)
+  ctx.fillStyle = grad
+  ctx.beginPath()
+  ctx.arc(cx, cy, R, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Spiral ladle brush strokes
+  const rand = seededRandom(sauce.charCodeAt(0) * 131 + 37)
+  ctx.lineCap = "round"
+  for (let i = 0; i < 28; i++) {
+    const r = 24 + (i / 28) * (R * 0.82)
+    const a0 = rand() * Math.PI * 2
+    const a1 = a0 + 0.8 + rand() * 1.6
+    ctx.strokeStyle = i % 2 === 0 ? pal.fleck1 : pal.mid
+    ctx.lineWidth = 4 + rand() * 9
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, a0, a1)
+    ctx.stroke()
+  }
+
+  // Organic herb / spice / truffle flecks
+  for (let i = 0; i < 240; i++) {
+    const rad = Math.sqrt(rand()) * R * 0.84
+    const ang = rand() * Math.PI * 2
+    const x = cx + Math.cos(ang) * rad
+    const y = cy + Math.sin(ang) * rad
+    const fr = 1.1 + rand() * 2.8
+    ctx.fillStyle = rand() > 0.45 ? pal.fleck2 : pal.fleck1
+    ctx.beginPath()
+    ctx.arc(x, y, fr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const tex = new THREE.CanvasTexture(canvas)
+  tex.colorSpace = THREE.SRGBColorSpace
+  return tex
 }
 
 /**
@@ -797,10 +966,14 @@ export function Pizza3DCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [webglSupported] = useState(() => isWebGLAvailable())
   const [isReady, setIsReady] = useState(false)
-  const [autoRotate, setAutoRotate] = useState(true)
+  const [autoRotate, setAutoRotate] = useState(false)
+  const [blenderPackReady, setBlenderPackReady] = useState(0)
+  const [liftedSliceIndex, setLiftedSliceIndex] = useState<number | null>(null)
+  const [dragToppingMode, setDragToppingMode] = useState(false)
+  const [boxStage, setBoxStage] = useState<"idle" | "baking" | "boxing" | "ready">("idle")
   const [cameraPreset, setCameraPreset] = useState<
     "hero" | "top" | "side" | "crust"
-  >("hero")
+  >("top")
 
   const sceneRefs = useRef<{
     camera?: THREE.PerspectiveCamera
@@ -818,10 +991,23 @@ export function Pizza3DCanvas({
     sausageCutTex?: THREE.CanvasTexture
     cheeseRimTex?: THREE.CanvasTexture
     doughRimTex?: THREE.CanvasTexture
+    sauceTexCache: Partial<Record<PizzaSauce3D, THREE.CanvasTexture>>
+    liftedSliceGroup?: THREE.Group
+    pizzaBoxGroup?: THREE.Group
+    pizzaBoxLid?: THREE.Object3D
+    bakeBoxTimer: number
+    dragToppingMode: boolean
+    sliceLiftProgress: number
+    sliceTargetOffset: THREE.Vector3
+    sliceTargetEuler: THREE.Euler
+    crustBounce: number
     currentCrust: PizzaCrust3D
+    currentSliceCount: number
+    currentLiftedSlice: number | null
     heightData: Uint8ClampedArray | null
     heightSize: number
     toppingTexCache: Record<string, { map: THREE.Texture; normalMap: THREE.Texture }>
+    glbAssets: Record<string, THREE.Object3D>
     targetScale: number
     targetCamPos: THREE.Vector3 | null
     sauceSpread: number
@@ -831,17 +1017,43 @@ export function Pizza3DCanvas({
     heightData: null,
     heightSize: 0,
     toppingTexCache: {},
+    glbAssets: {},
+    sauceTexCache: {},
+    bakeBoxTimer: -1,
+    dragToppingMode: false,
+    sliceLiftProgress: 1,
+    sliceTargetOffset: new THREE.Vector3(),
+    sliceTargetEuler: new THREE.Euler(),
+    crustBounce: 0,
     targetScale: 1,
     targetCamPos: null,
     sauceSpread: 1,
     ovenFlash: 0,
     lastProductKey: "",
     currentCrust: "thin",
+    currentSliceCount: 8,
+    currentLiftedSlice: null,
   })
 
+  const triggerBakeAndBox = () => {
+    setLiftedSliceIndex(null)
+    setCameraPreset("hero")
+    sceneRefs.current.targetCamPos = new THREE.Vector3(0, 4.4, 5.2)
+    sceneRefs.current.bakeBoxTimer = 0.001
+    sceneRefs.current.crustBounce = 1.0
+    sceneRefs.current.ovenFlash = 1.0
+    setBoxStage("baking")
+  }
+
   useEffect(() => {
-    if (bakingPulse > 0) sceneRefs.current.ovenFlash = 1.0
+    if (bakingPulse > 0) {
+      triggerBakeAndBox()
+    }
   }, [bakingPulse])
+
+  useEffect(() => {
+    sceneRefs.current.dragToppingMode = dragToppingMode
+  }, [dragToppingMode])
 
   useEffect(() => {
     if (sceneRefs.current.controls) {
@@ -860,7 +1072,7 @@ export function Pizza3DCanvas({
 
     const scene = new THREE.Scene()
     const camera = new THREE.PerspectiveCamera(36, width / height, 0.1, 100)
-    camera.position.set(0, 4.6, 4.8)
+    camera.position.set(0, 6.2, 0.35)
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -887,13 +1099,112 @@ export function Pizza3DCanvas({
     controls.minDistance = 2.0
     controls.maxDistance = 8.4
     controls.maxPolarAngle = Math.PI / 2.01 // Full horizontal side inspection
-    controls.autoRotate = true
+    controls.autoRotate = false
     controls.autoRotateSpeed = 0.55
 
     const onControlStart = () => {
       sceneRefs.current.targetCamPos = null
     }
     controls.addEventListener("start", onControlStart)
+
+    // Click directly on ANY pizza slice to lift/lower it, OR drag toppings in Drag-to-Place mode
+    const raycaster = new THREE.Raycaster()
+    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.12)
+    let draggedPiece: THREE.Object3D | null = null
+    const pointerDownPos = { x: 0, y: 0 }
+
+    const getNdc = (e: PointerEvent) => {
+      const rect = renderer.domElement.getBoundingClientRect()
+      return new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      )
+    }
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos.x = e.clientX
+      pointerDownPos.y = e.clientY
+      if (!sceneRefs.current.dragToppingMode) return
+      const tRoot = sceneRefs.current.toppingsRoot
+      const pRoot = sceneRefs.current.pizzaRoot
+      if (!tRoot || !pRoot) return
+      raycaster.setFromCamera(getNdc(e), camera)
+      const hits = raycaster.intersectObject(tRoot, true)
+      if (hits.length === 0) return
+      // Walk up from hit mesh to direct child of topping group (piece)
+      let obj: THREE.Object3D | null = hits[0].object
+      while (obj && obj.parent && obj.parent.parent !== tRoot) {
+        obj = obj.parent
+      }
+      if (obj && obj.parent && obj.parent.parent === tRoot) {
+        draggedPiece = obj
+        controls.enabled = false
+        const baseY =
+          typeof obj.userData.restY === "number" ? obj.userData.restY : obj.position.y
+        dragPlane.constant = -baseY
+        obj.position.y = baseY + 0.09
+        obj.userData.done = true
+      }
+    }
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (!draggedPiece) return
+      const pRoot = sceneRefs.current.pizzaRoot
+      if (!pRoot) return
+      raycaster.setFromCamera(getNdc(e), camera)
+      const worldPt = new THREE.Vector3()
+      if (!raycaster.ray.intersectPlane(dragPlane, worldPt)) return
+      const localPt = pRoot.worldToLocal(worldPt)
+      const r = Math.hypot(localPt.x, localPt.z)
+      const maxR = 1.34
+      const clampedX = r > maxR ? (localPt.x / r) * maxR : localPt.x
+      const clampedZ = r > maxR ? (localPt.z / r) * maxR : localPt.z
+      const baseY =
+        typeof draggedPiece.userData.restY === "number"
+          ? draggedPiece.userData.restY
+          : draggedPiece.position.y
+      draggedPiece.position.set(clampedX, baseY + 0.09, clampedZ)
+      if (draggedPiece.userData.baseSpot) {
+        draggedPiece.userData.baseSpot.x = clampedX
+        draggedPiece.userData.baseSpot.z = clampedZ
+      }
+    }
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (draggedPiece) {
+        const restY =
+          typeof draggedPiece.userData.restY === "number"
+            ? draggedPiece.userData.restY
+            : 0.12
+        draggedPiece.position.y = restY
+        draggedPiece = null
+        controls.enabled = true
+        return
+      }
+      const moved = Math.hypot(
+        e.clientX - pointerDownPos.x,
+        e.clientY - pointerDownPos.y,
+      )
+      if (moved > 6) return
+      raycaster.setFromCamera(getNdc(e), camera)
+      const root = sceneRefs.current.pizzaRoot
+      if (!root) return
+      const hits = raycaster.intersectObject(root, true)
+      if (hits.length === 0) return
+      const localPt = root.worldToLocal(hits[0].point.clone())
+      const r = Math.hypot(localPt.x, localPt.z)
+      if (r > 2.05) return
+      const sliceCount = sceneRefs.current.currentSliceCount || 8
+      const span = (Math.PI * 2) / sliceCount
+      const theta =
+        ((Math.atan2(localPt.z, localPt.x) % (Math.PI * 2)) + Math.PI * 2) %
+        (Math.PI * 2)
+      const clickedIdx = Math.floor(theta / span) % sliceCount
+      setLiftedSliceIndex((prev) => (prev === clickedIdx ? null : clickedIdx))
+    }
+    renderer.domElement.addEventListener("pointerdown", onPointerDown)
+    renderer.domElement.addEventListener("pointermove", onPointerMove)
+    renderer.domElement.addEventListener("pointerup", onPointerUp)
 
     // Soft Restaurant Food Photography Studio Lighting
     const hemi = new THREE.HemisphereLight(0xfff5e6, 0x26160d, 0.65)
@@ -926,7 +1237,28 @@ export function Pizza3DCanvas({
 
     const loader = new THREE.TextureLoader()
     const shadowTex = createSoftShadowTexture(0.72)
+    const counterTex = createDarkCounterFlourTexture()
     const woodTex = createWoodPeelTexture()
+
+    // Dark Cinematic Pizzeria Wood Counter with scattered semolina flour dust (La Luminara vibe)
+    const counterPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(14, 14),
+      new THREE.MeshStandardMaterial({
+        map: counterTex,
+        roughness: 0.88,
+        metalness: 0.02,
+      }),
+    )
+    counterPlane.rotation.x = -Math.PI / 2
+    counterPlane.position.y = -0.14
+    counterPlane.receiveShadow = true
+    scene.add(counterPlane)
+
+    // Hinged 3D Kraft Pizza Box group (shown during "Nướng lò & Đóng hộp 3D")
+    const pizzaBoxGroup = new THREE.Group()
+    pizzaBoxGroup.visible = false
+    scene.add(pizzaBoxGroup)
+    sceneRefs.current.pizzaBoxGroup = pizzaBoxGroup
     const sausageRimTex = createSausageCasingTexture()
     const sausageCutTex = createSausageCrossSectionTexture()
     const cheeseRimTex = createMeltedCheeseTexture()
@@ -967,6 +1299,54 @@ export function Pizza3DCanvas({
 
     peelGroup.add(peelBoard, peelHandle, contactAO)
     scene.add(peelGroup)
+
+    // Load Blender-sculpted 3D Asset Pack (true 3D toppings + brushed metal pan + kraft box + peel)
+    let isDisposed = false
+    const assetGltfLoader = new GLTFLoader()
+    assetGltfLoader.load(
+      "/models/pizza-assets.glb?v=20261228c",
+      (gltf) => {
+        if (isDisposed) return
+        const assetsMap: Record<string, THREE.Object3D> = {}
+        gltf.scene.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh && obj.name) {
+            obj.castShadow = true
+            obj.receiveShadow = true
+            assetsMap[obj.name] = obj
+          }
+        })
+        sceneRefs.current.glbAssets = assetsMap
+        if (assetsMap.Pan_Metal) {
+          const metalPan = assetsMap.Pan_Metal.clone(true)
+          metalPan.castShadow = true
+          metalPan.receiveShadow = true
+          peelBoard.visible = false
+          peelHandle.visible = false
+          peelGroup.add(metalPan)
+        } else if (assetsMap.Peel_Wood) {
+          const blenderPeel = assetsMap.Peel_Wood.clone(true)
+          blenderPeel.castShadow = true
+          blenderPeel.receiveShadow = true
+          peelBoard.visible = false
+          peelHandle.visible = false
+          peelGroup.add(blenderPeel)
+        }
+        if (assetsMap.PizzaBox_Base && assetsMap.PizzaBox_Lid) {
+          const boxBase = assetsMap.PizzaBox_Base.clone(true)
+          const boxLid = assetsMap.PizzaBox_Lid.clone(true)
+          // Lid hinge sits at back edge (-Z) in Three.js space
+          boxLid.position.set(0, 0.548, -2.28)
+          boxLid.rotation.x = -Math.PI * 0.65
+          pizzaBoxGroup.add(boxBase, boxLid)
+          sceneRefs.current.pizzaBoxLid = boxLid
+        }
+        setBlenderPackReady((v) => v + 1)
+      },
+      undefined,
+      () => {
+        // Graceful fallback to procedural peel & PNG toppings if pizza-assets.glb is absent
+      },
+    )
 
     const pizzaRoot = new THREE.Group()
 
@@ -1014,13 +1394,16 @@ export function Pizza3DCanvas({
         sceneRefs.current.heightData = ctx.getImageData(0, 0, sz, sz).data
         sceneRefs.current.heightSize = sz
         const curCrust = sceneRefs.current.currentCrust
-        const isStuffed = curCrust === "sausage" || curCrust === "cheese"
+        const liftedIdx = sceneRefs.current.currentLiftedSlice
+        const sliceCount = sceneRefs.current.currentSliceCount || 8
+        const sliceSpec =
+          liftedIdx !== null ? getSliceSpec(liftedIdx, sliceCount) : null
         const newGeo = buildWatertightPizzaGeometry(
           curCrust,
           sceneRefs.current.heightData,
           sz,
-          isStuffed ? STUFFED_SLICE_END : 0,
-          isStuffed ? Math.PI * 2 - STUFFED_SLICE_SPAN : Math.PI * 2,
+          sliceSpec ? sliceSpec.end : 0,
+          sliceSpec ? Math.PI * 2 - sliceSpec.span : Math.PI * 2,
         )
         pizzaShellMesh.geometry.dispose()
         pizzaShellMesh.geometry = newGeo
@@ -1058,13 +1441,14 @@ export function Pizza3DCanvas({
     }
 
     const sauceOverlayMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.36, 1.36, 0.008, 48),
+      new THREE.CylinderGeometry(1.42, 1.42, 0.006, 64),
       new THREE.MeshPhysicalMaterial({
-        color: "#3f6a24",
+        color: "#ffffff",
         transparent: true,
         opacity: 0,
-        roughness: 0.32,
-        clearcoat: 0.35,
+        roughness: 0.22,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.18,
         depthWrite: false,
       }),
     )
@@ -1109,7 +1493,32 @@ export function Pizza3DCanvas({
         sceneRefs.current.targetScale,
         dt * 7,
       )
-      pizzaRoot.scale.set(nextScale, nextScale, nextScale)
+      let bounceY = 1
+      if (sceneRefs.current.crustBounce > 0) {
+        sceneRefs.current.crustBounce = Math.max(
+          0,
+          sceneRefs.current.crustBounce - dt * 2.6,
+        )
+        bounceY =
+          1 + Math.sin(sceneRefs.current.crustBounce * Math.PI * 2) * 0.09 * sceneRefs.current.crustBounce
+      }
+      pizzaRoot.scale.set(nextScale, nextScale * bounceY, nextScale)
+
+      if (sceneRefs.current.liftedSliceGroup && sceneRefs.current.sliceLiftProgress < 1) {
+        sceneRefs.current.sliceLiftProgress = Math.min(
+          1,
+          sceneRefs.current.sliceLiftProgress + dt * 3.4,
+        )
+        const p = 1 - (1 - sceneRefs.current.sliceLiftProgress) ** 3
+        sceneRefs.current.liftedSliceGroup.position.copy(
+          sceneRefs.current.sliceTargetOffset,
+        ).multiplyScalar(p)
+        sceneRefs.current.liftedSliceGroup.rotation.set(
+          sceneRefs.current.sliceTargetEuler.x * p,
+          sceneRefs.current.sliceTargetEuler.y * p,
+          sceneRefs.current.sliceTargetEuler.z * p,
+        )
+      }
 
       if (sceneRefs.current.targetCamPos) {
         camera.position.lerp(sceneRefs.current.targetCamPos, dt * 6)
@@ -1121,19 +1530,63 @@ export function Pizza3DCanvas({
       if (sceneRefs.current.sauceOverlayMesh && sceneRefs.current.sauceSpread < 1) {
         sceneRefs.current.sauceSpread = Math.min(
           1,
-          sceneRefs.current.sauceSpread + dt * 3.0,
+          sceneRefs.current.sauceSpread + dt * 2.4,
         )
         const s = 1 - (1 - sceneRefs.current.sauceSpread) ** 3
         sceneRefs.current.sauceOverlayMesh.scale.set(s, 1, s)
+        sceneRefs.current.sauceOverlayMesh.rotation.y = (1 - s) * 1.4
       }
 
       if (sceneRefs.current.ovenFlash > 0) {
         sceneRefs.current.ovenFlash = Math.max(
           0,
-          sceneRefs.current.ovenFlash - dt * 1.3,
+          sceneRefs.current.ovenFlash - dt * 1.1,
         )
         ovenLight.intensity =
-          0.3 + Math.sin(sceneRefs.current.ovenFlash * Math.PI) * 3.8
+          0.35 + Math.sin(sceneRefs.current.ovenFlash * Math.PI) * 4.2
+      }
+
+      // "Nướng lò & Đóng hộp 3D" multi-stage sequence
+      if (sceneRefs.current.bakeBoxTimer >= 0) {
+        sceneRefs.current.bakeBoxTimer += dt
+        const bt = sceneRefs.current.bakeBoxTimer
+        const boxGrp = sceneRefs.current.pizzaBoxGroup
+        const boxLid = sceneRefs.current.pizzaBoxLid
+        if (bt < 1.1) {
+          ovenLight.intensity = 1.6 + Math.sin(bt * 10) * 1.4
+        } else if (bt < 2.5) {
+          if (boxGrp && !boxGrp.visible) {
+            boxGrp.visible = true
+            setBoxStage("boxing")
+          }
+          const k = Math.min(1, (bt - 1.1) / 1.2)
+          const ease = 1 - (1 - k) ** 3
+          if (boxGrp) {
+            boxGrp.position.y = THREE.MathUtils.lerp(-0.45, 0, Math.min(1, ease * 1.6))
+          }
+          if (boxLid) {
+            const lidK = Math.max(0, (bt - 1.45) / 0.95)
+            const lidEase = 1 - (1 - Math.min(1, lidK)) ** 3
+            boxLid.rotation.x = THREE.MathUtils.lerp(-Math.PI * 0.65, 0, lidEase)
+          }
+        } else if (bt < 4.5) {
+          if (boxLid && boxLid.rotation.x !== 0) {
+            boxLid.rotation.x = 0
+            setBoxStage("ready")
+          }
+        } else if (bt < 5.4) {
+          const openK = Math.min(1, (bt - 4.5) / 0.85)
+          if (boxLid) {
+            boxLid.rotation.x = THREE.MathUtils.lerp(0, -Math.PI * 0.65, openK)
+          }
+          if (boxGrp) {
+            boxGrp.position.y = THREE.MathUtils.lerp(0, -0.5, openK)
+          }
+        } else {
+          if (boxGrp) boxGrp.visible = false
+          sceneRefs.current.bakeBoxTimer = -1
+          setBoxStage("idle")
+        }
       }
 
       const groupsToRemove: THREE.Object3D[] = []
@@ -1179,12 +1632,19 @@ export function Pizza3DCanvas({
                   )
                 }
               } else {
+                // Realistic toss drop with gentle spin & soft landing bounce
                 const easeOut = 1 - (1 - t) ** 3
-                piece.position.y = THREE.MathUtils.lerp(
-                  piece.userData.startY,
-                  piece.userData.targetY,
-                  easeOut,
-                )
+                const bounce = t > 0.72 ? Math.sin(((t - 0.72) / 0.28) * Math.PI) * 0.032 : 0
+                piece.position.y =
+                  THREE.MathUtils.lerp(
+                    piece.userData.startY,
+                    piece.userData.targetY,
+                    easeOut,
+                  ) + bounce
+                if (piece.userData.baseRot && typeof piece.userData.spinOffset === "number") {
+                  piece.rotation.y =
+                    piece.userData.baseRot.y + piece.userData.spinOffset * (1 - easeOut)
+                }
                 if (piece.userData.baseScale) {
                   piece.scale.set(
                     piece.userData.baseScale.x,
@@ -1220,13 +1680,18 @@ export function Pizza3DCanvas({
     window.addEventListener("resize", onResize)
 
     return () => {
+      isDisposed = true
       cancelAnimationFrame(animFrame)
       controls.removeEventListener("start", onControlStart)
+      renderer.domElement.removeEventListener("pointerdown", onPointerDown)
+      renderer.domElement.removeEventListener("pointermove", onPointerMove)
+      renderer.domElement.removeEventListener("pointerup", onPointerUp)
       window.removeEventListener("resize", onResize)
       controls.dispose()
       envRT.dispose()
       pmrem.dispose()
       renderer.dispose()
+      counterTex.dispose()
       woodTex.dispose()
       shadowTex.dispose()
       sausageRimTex.dispose()
@@ -1241,6 +1706,10 @@ export function Pizza3DCanvas({
         cached.normalMap.dispose()
       }
       sceneRefs.current.toppingTexCache = {}
+      for (const sTex of Object.values(sceneRefs.current.sauceTexCache)) {
+        sTex?.dispose()
+      }
+      sceneRefs.current.sauceTexCache = {}
     }
   }, [webglSupported, customGlbUrl])
 
@@ -1249,7 +1718,25 @@ export function Pizza3DCanvas({
     sceneRefs.current.targetScale = PIZZA_SIZE_SPECS[size].scaleRatio
   }, [size])
 
-  // Rebuild watertight 3D crust geometry cleanly when crust type changes
+  // Auto-lift 1 slice gently when choosing stuffed crust so the user immediately sees the filling
+  useEffect(() => {
+    if (crust === "cheese" || crust === "sausage") {
+      setLiftedSliceIndex((prev) => (prev === null ? 1 : prev))
+    }
+    sceneRefs.current.crustBounce = 1.0
+    sceneRefs.current.ovenFlash = 0.65
+  }, [crust])
+
+  // Keep slice index valid if pizza size (slice count) changes
+  useEffect(() => {
+    const count = PIZZA_SIZE_SPECS[size].slices
+    sceneRefs.current.currentSliceCount = count
+    setLiftedSliceIndex((prev) =>
+      prev !== null && prev >= count ? 0 : prev,
+    )
+  }, [size])
+
+  // Rebuild watertight 3D crust geometry + interactive lifted slice + brushed sauce layer
   useEffect(() => {
     const {
       pizzaShellMesh,
@@ -1264,17 +1751,22 @@ export function Pizza3DCanvas({
     } = sceneRefs.current
     if (!pizzaShellMesh || !stuffedRimGroup) return
 
+    const sliceCount = PIZZA_SIZE_SPECS[size].slices
     sceneRefs.current.currentCrust = crust
+    sceneRefs.current.currentSliceCount = sliceCount
+    sceneRefs.current.currentLiftedSlice = liftedSliceIndex
     const isStuffed = crust === "sausage" || crust === "cheese"
+    const sliceSpec =
+      liftedSliceIndex !== null
+        ? getSliceSpec(liftedSliceIndex, sliceCount)
+        : null
 
-    // For stuffed crusts (sausage / cheese), lift 1/8 slice cleanly to reveal the full curved
-    // sausage or molten cheese core baked INSIDE the golden crust from every rotation angle!
     const mainGeo = buildWatertightPizzaGeometry(
       crust,
       heightData,
       heightSize,
-      isStuffed ? STUFFED_SLICE_END : 0,
-      isStuffed ? Math.PI * 2 - STUFFED_SLICE_SPAN : Math.PI * 2,
+      sliceSpec ? sliceSpec.end : 0,
+      sliceSpec ? Math.PI * 2 - sliceSpec.span : Math.PI * 2,
     )
     pizzaShellMesh.geometry.dispose()
     pizzaShellMesh.geometry = mainGeo
@@ -1282,15 +1774,16 @@ export function Pizza3DCanvas({
     while (stuffedRimGroup.children.length > 0) {
       stuffedRimGroup.remove(stuffedRimGroup.children[0])
     }
+    sceneRefs.current.liftedSliceGroup = undefined
 
-    if (isStuffed && shellMat) {
+    if (sliceSpec && shellMat) {
       const sliceGroup = new THREE.Group()
       const sliceGeo = buildWatertightPizzaGeometry(
         crust,
         heightData,
         heightSize,
-        STUFFED_SLICE_START,
-        STUFFED_SLICE_SPAN,
+        sliceSpec.start,
+        sliceSpec.span,
       )
       const sliceMesh = new THREE.Mesh(sliceGeo, shellMat)
       sliceMesh.castShadow = true
@@ -1299,153 +1792,161 @@ export function Pizza3DCanvas({
 
       const cheesePullMat = new THREE.MeshPhysicalMaterial({
         map: cheeseRimTex ?? null,
-        color: "#fff2bd",
+        color: "#fff1ba",
         roughness: 0.24,
         metalness: 0.01,
-        clearcoat: 0.54,
+        clearcoat: 0.58,
         clearcoatRoughness: 0.22,
         side: THREE.DoubleSide,
       })
 
-      if (crust === "sausage") {
-        if (sausageRimTex) {
-          sausageRimTex.repeat.set(3, 1)
-          sausageRimTex.needsUpdate = true
+      if (isStuffed) {
+        if (crust === "sausage") {
+          if (sausageRimTex) {
+            sausageRimTex.repeat.set(3, 1)
+            sausageRimTex.needsUpdate = true
+          }
+          const casingMat = new THREE.MeshPhysicalMaterial({
+            map: sausageRimTex ?? null,
+            color: "#d99d80",
+            roughness: 0.38,
+            metalness: 0.01,
+            clearcoat: 0.34,
+            clearcoatRoughness: 0.32,
+          })
+          const cutFaceMat = new THREE.MeshPhysicalMaterial({
+            map: sausageCutTex ?? null,
+            color: "#f2cfc0",
+            roughness: 0.45,
+            metalness: 0.01,
+            clearcoat: 0.22,
+            clearcoatRoughness: 0.38,
+            side: THREE.DoubleSide,
+          })
+
+          const sliceSausage = buildStuffedCrustCoreGroup(
+            sliceSpec.start + 0.01,
+            sliceSpec.end - 0.01,
+            1.66,
+            0.092,
+            0.165,
+            casingMat,
+            cutFaceMat,
+          )
+          sliceGroup.add(sliceSausage)
+
+          const mainFrontSausage = buildStuffedCrustCoreGroup(
+            sliceSpec.end + 0.008,
+            sliceSpec.end + 0.2,
+            1.66,
+            0.092,
+            0.165,
+            casingMat,
+            cutFaceMat,
+          )
+          const mainBackSausage = buildStuffedCrustCoreGroup(
+            sliceSpec.start - 0.2,
+            sliceSpec.start - 0.008,
+            1.66,
+            0.092,
+            0.165,
+            casingMat,
+            cutFaceMat,
+          )
+          stuffedRimGroup.add(mainFrontSausage, mainBackSausage)
+        } else {
+          // Organic recessed molten Mozzarella core baked inside the crust
+          const sliceCheeseCore = buildStuffedCrustCoreGroup(
+            sliceSpec.start + 0.01,
+            sliceSpec.end - 0.01,
+            1.66,
+            0.088,
+            0.165,
+            cheesePullMat,
+            cheesePullMat,
+          )
+          sliceGroup.add(sliceCheeseCore)
+
+          const mainFrontCheese = buildStuffedCrustCoreGroup(
+            sliceSpec.end + 0.008,
+            sliceSpec.end + 0.18,
+            1.66,
+            0.088,
+            0.165,
+            cheesePullMat,
+            cheesePullMat,
+          )
+          const mainBackCheese = buildStuffedCrustCoreGroup(
+            sliceSpec.start - 0.18,
+            sliceSpec.start - 0.008,
+            1.66,
+            0.088,
+            0.165,
+            cheesePullMat,
+            cheesePullMat,
+          )
+          stuffedRimGroup.add(mainFrontCheese, mainBackCheese)
         }
-        const casingMat = new THREE.MeshPhysicalMaterial({
-          map: sausageRimTex ?? null,
-          color: "#d99d80",
-          roughness: 0.38,
-          metalness: 0.01,
-          clearcoat: 0.34,
-          clearcoatRoughness: 0.32,
-        })
-        const cutFaceMat = new THREE.MeshPhysicalMaterial({
-          map: sausageCutTex ?? null,
-          color: "#f2cfc0",
-          roughness: 0.45,
-          metalness: 0.01,
-          clearcoat: 0.22,
-          clearcoatRoughness: 0.38,
-          side: THREE.DoubleSide,
-        })
-
-        // Full curved sausage running cleanly inside the ENTIRE lifted 1/8 slice crust,
-        // peeking just 0.045 rad out at BOTH ends so rotating to ANY angle reveals the full sausage!
-        const sliceSausage = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_START - 0.04,
-          STUFFED_SLICE_END + 0.055,
-          1.66,
-          0.105,
-          0.165,
-          casingMat,
-          cutFaceMat,
-        )
-        sliceGroup.add(sliceSausage)
-
-        // Matching exposed curved sausage ends inside BOTH cut crust edges of the main 7/8 pizza
-        const mainFrontSausage = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_END - 0.035,
-          STUFFED_SLICE_END + 0.22,
-          1.66,
-          0.105,
-          0.165,
-          casingMat,
-          cutFaceMat,
-        )
-        const mainBackSausage = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_START - 0.22,
-          STUFFED_SLICE_START + 0.035,
-          1.66,
-          0.105,
-          0.165,
-          casingMat,
-          cutFaceMat,
-        )
-        stuffedRimGroup.add(mainFrontSausage, mainBackSausage)
-      } else {
-        // Full curved molten Mozzarella cheese core inside the lifted 1/8 slice & matching main crust ends
-        const sliceCheeseCore = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_START - 0.025,
-          STUFFED_SLICE_END + 0.035,
-          1.66,
-          0.1,
-          0.165,
-          cheesePullMat,
-          cheesePullMat,
-        )
-        sliceGroup.add(sliceCheeseCore)
-
-        const mainFrontCheese = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_END - 0.025,
-          STUFFED_SLICE_END + 0.2,
-          1.66,
-          0.1,
-          0.165,
-          cheesePullMat,
-          cheesePullMat,
-        )
-        const mainBackCheese = buildStuffedCrustCoreGroup(
-          STUFFED_SLICE_START - 0.2,
-          STUFFED_SLICE_START + 0.025,
-          1.66,
-          0.1,
-          0.165,
-          cheesePullMat,
-          cheesePullMat,
-        )
-        stuffedRimGroup.add(mainFrontCheese, mainBackCheese)
       }
 
-      sliceGroup.position.copy(STUFFED_SLICE_OFFSET)
-      sliceGroup.rotation.copy(STUFFED_SLICE_EULER)
+      // Start at 0 and animate smoothly upward to sliceSpec.offset/euler
+      sliceGroup.position.set(0, 0, 0)
+      sliceGroup.rotation.set(0, 0, 0)
+      sceneRefs.current.liftedSliceGroup = sliceGroup
+      sceneRefs.current.sliceTargetOffset.copy(sliceSpec.offset)
+      sceneRefs.current.sliceTargetEuler.copy(sliceSpec.euler)
+      sceneRefs.current.sliceLiftProgress = 0.05
       stuffedRimGroup.add(sliceGroup)
 
-      // Delicate stretchy melted mozzarella strands connecting the lifted slice to the main pizza
+      // Stretchy melted mozzarella cheese-pull strands along BOTH cut edges
+      const edgeAngles = [sliceSpec.start, sliceSpec.end]
       const pullSpecs = [
-        { r: 0.65, radius: 0.024, sag: 0.022 },
-        { r: 0.94, radius: 0.042, sag: 0.03 },
-        { r: 1.24, radius: 0.026, sag: 0.024 },
+        { r: 0.58, radius: 0.022, sag: 0.028 },
+        { r: 0.94, radius: 0.036, sag: 0.038 },
+        { r: 1.28, radius: 0.024, sag: 0.026 },
       ]
-      for (const spec of pullSpecs) {
-        const basePt = new THREE.Vector3(
-          Math.cos(STUFFED_SLICE_END) * spec.r,
-          0.135,
-          Math.sin(STUFFED_SLICE_END) * spec.r,
-        )
-        const topPt = basePt
-          .clone()
-          .applyEuler(STUFFED_SLICE_EULER)
-          .add(STUFFED_SLICE_OFFSET)
-        const midPt = basePt
-          .clone()
-          .lerp(topPt, 0.5)
-          .add(new THREE.Vector3(0.012, -spec.sag, 0.015))
-        const curve = new THREE.CatmullRomCurve3([basePt, midPt, topPt])
-        const tubeGeo = new THREE.TubeGeometry(curve, 12, spec.radius, 10, false)
-        const pos = tubeGeo.attributes.position
-        for (let i = 0; i < pos.count; i++) {
-          const vx = pos.getX(i)
-          const vy = pos.getY(i)
-          const vz = pos.getZ(i)
-          const t = Math.max(
-            0,
-            Math.min(1, (vy - basePt.y) / Math.max(0.01, topPt.y - basePt.y)),
+      const baseCheeseSurfaceY = crust === "thin" ? 0.095 : 0.145
+      for (const edgeAng of edgeAngles) {
+        for (const spec of pullSpecs) {
+          const basePt = new THREE.Vector3(
+            Math.cos(edgeAng) * spec.r,
+            baseCheeseSurfaceY,
+            Math.sin(edgeAng) * spec.r,
           )
-          const pinch = 0.55 + Math.abs(t - 0.5) * 1.15
-          const axisPt = curve.getPointAt(t)
-          pos.setXYZ(
-            i,
-            axisPt.x + (vx - axisPt.x) * pinch,
-            vy,
-            axisPt.z + (vz - axisPt.z) * pinch,
-          )
+          const topPt = basePt
+            .clone()
+            .applyEuler(sliceSpec.euler)
+            .add(sliceSpec.offset)
+          const midPt = basePt
+            .clone()
+            .lerp(topPt, 0.5)
+            .add(new THREE.Vector3(0, -spec.sag, 0))
+          const curve = new THREE.CatmullRomCurve3([basePt, midPt, topPt])
+          const tubeGeo = new THREE.TubeGeometry(curve, 12, spec.radius, 10, false)
+          const pos = tubeGeo.attributes.position
+          for (let i = 0; i < pos.count; i++) {
+            const vx = pos.getX(i)
+            const vy = pos.getY(i)
+            const vz = pos.getZ(i)
+            const t = Math.max(
+              0,
+              Math.min(1, (vy - basePt.y) / Math.max(0.01, topPt.y - basePt.y)),
+            )
+            const pinch = 0.48 + Math.abs(t - 0.5) * 1.1
+            const axisPt = curve.getPointAt(t)
+            pos.setXYZ(
+              i,
+              axisPt.x + (vx - axisPt.x) * pinch,
+              vy,
+              axisPt.z + (vz - axisPt.z) * pinch,
+            )
+          }
+          tubeGeo.computeVertexNormals()
+          const strand = new THREE.Mesh(tubeGeo, cheesePullMat)
+          strand.castShadow = true
+          strand.receiveShadow = true
+          stuffedRimGroup.add(strand)
         }
-        tubeGeo.computeVertexNormals()
-        const strand = new THREE.Mesh(tubeGeo, cheesePullMat)
-        strand.castShadow = true
-        strand.receiveShadow = true
-        stuffedRimGroup.add(strand)
       }
     }
 
@@ -1453,26 +1954,23 @@ export function Pizza3DCanvas({
       const inferred = inferPizzaBaseFromProduct(productName, category)
       const activeSauce = sauceOverride ?? inferred.sauce
       const sMat = sauceOverlayMesh.material as THREE.MeshPhysicalMaterial
-      const centerSurfaceY = crust === "thin" ? 0.09 : 0.16
+      const centerSurfaceY = crust === "thin" ? 0.092 : 0.162
       sauceOverlayMesh.position.y = centerSurfaceY
-      if (activeSauce === "tomato") {
-        sMat.opacity = 0
-      } else {
-        const tintMap: Record<PizzaSauce3D, [string, number]> = {
-          tomato: ["#a61b11", 0],
-          pesto: ["#2e5e18", 0.4],
-          bbq: ["#4a170a", 0.34],
-          cream: ["#f5ead0", 0.36],
-        }
-        const [col, op] = tintMap[activeSauce]
-        sMat.color.set(col)
-        sMat.opacity = op
-        sauceOverlayMesh.scale.set(0.15, 1, 0.15)
-        sceneRefs.current.sauceSpread = 0.15
+
+      if (!sceneRefs.current.sauceTexCache[activeSauce]) {
+        sceneRefs.current.sauceTexCache[activeSauce] =
+          createBrushedSauceTexture(activeSauce)
       }
+      sMat.map = sceneRefs.current.sauceTexCache[activeSauce] ?? null
+      sMat.color.set("#ffffff")
+      // Richer glossy ladle-spread opacity for every sauce (including Pesto, BBQ, Cream, Tomato)
+      sMat.opacity = activeSauce === "tomato" ? 0.32 : 0.72
+      sauceOverlayMesh.scale.set(0.08, 1, 0.08)
+      sauceOverlayMesh.rotation.y = 1.4
+      sceneRefs.current.sauceSpread = 0.08
       sMat.needsUpdate = true
     }
-  }, [crust, productName, category, sauceOverride])
+  }, [crust, size, liftedSliceIndex, productName, category, sauceOverride])
 
   // Recipe-accurate, incremental 3D topping placement:
   // - Only newly added toppings drop down
@@ -1500,9 +1998,9 @@ export function Pizza3DCanvas({
     ]
     const desiredSet = new Set<string>(desiredEntries.map((e) => e.id))
     const portionMult = PIZZA_SIZE_SPECS[size].portionMultiplier
+    const sliceCount = PIZZA_SIZE_SPECS[size].slices
     const baseCheeseY = crust === "thin" ? 0.095 : 0.165
-    const isStuffed = crust === "sausage" || crust === "cheese"
-    const productKey = `${productName}::${category ?? ""}`
+    const productKey = `${productName}::${category ?? ""}::glb${blenderPackReady}`
 
     // Full reset only when navigating to a different pizza product
     if (sceneRefs.current.lastProductKey !== productKey) {
@@ -1522,9 +2020,18 @@ export function Pizza3DCanvas({
         typeof grp.userData?.baseCheeseY === "number"
           ? grp.userData.baseCheeseY
           : baseCheeseY
-      const prevStuffed = Boolean(grp.userData?.isStuffed)
+      const prevLifted =
+        grp.userData?.liftedSliceIndex !== undefined
+          ? (grp.userData.liftedSliceIndex as number | null)
+          : null
+      const prevSliceCount =
+        typeof grp.userData?.sliceCount === "number"
+          ? grp.userData.sliceCount
+          : sliceCount
       const crustChanged =
-        Math.abs(baseCheeseY - prevBaseY) > 0.0001 || prevStuffed !== isStuffed
+        Math.abs(baseCheeseY - prevBaseY) > 0.0001 ||
+        prevLifted !== liftedSliceIndex ||
+        prevSliceCount !== sliceCount
 
       if (desiredSet.has(entryId)) {
         activeNames.add(entryId)
@@ -1532,7 +2039,8 @@ export function Pizza3DCanvas({
           // User re-added a topping while it was flying up: drop it smoothly back into place
           grp.userData.exiting = false
           grp.userData.baseCheeseY = baseCheeseY
-          grp.userData.isStuffed = isStuffed
+          grp.userData.liftedSliceIndex = liftedSliceIndex
+          grp.userData.sliceCount = sliceCount
           grp.children.forEach((piece, idx) => {
             const spot = piece.userData.baseSpot as
               | { x: number; z: number; yLocal: number }
@@ -1542,7 +2050,8 @@ export function Pizza3DCanvas({
                   spot.x,
                   spot.z,
                   baseCheeseY + spot.yLocal,
-                  isStuffed,
+                  liftedSliceIndex,
+                  sliceCount,
                 )
               : {
                   x: piece.position.x,
@@ -1552,16 +2061,15 @@ export function Pizza3DCanvas({
                       : piece.position.y,
                   z: piece.position.z,
                   onLiftedSlice: false,
+                  liftEuler: new THREE.Euler(0, 0, 0),
                 }
             piece.position.x = resolved.x
             piece.position.z = resolved.z
             if (piece.userData.baseRot) {
               piece.rotation.set(
-                piece.userData.baseRot.x +
-                  (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.x : 0),
+                piece.userData.baseRot.x + resolved.liftEuler.x,
                 piece.userData.baseRot.y,
-                piece.userData.baseRot.z +
-                  (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.z : 0),
+                piece.userData.baseRot.z + resolved.liftEuler.z,
               )
             }
             piece.visible = true
@@ -1577,9 +2085,10 @@ export function Pizza3DCanvas({
             }
           })
         } else if (crustChanged) {
-          // Crust thickness or stuffed-slice state changed: reposition toppings flush on pizza/lifted slice without re-dropping
+          // Crust thickness or lifted-slice changed: reposition toppings flush on pizza/lifted slice without re-dropping
           grp.userData.baseCheeseY = baseCheeseY
-          grp.userData.isStuffed = isStuffed
+          grp.userData.liftedSliceIndex = liftedSliceIndex
+          grp.userData.sliceCount = sliceCount
           for (const piece of grp.children) {
             const spot = piece.userData.baseSpot as
               | { x: number; z: number; yLocal: number }
@@ -1589,7 +2098,8 @@ export function Pizza3DCanvas({
               spot.x,
               spot.z,
               baseCheeseY + spot.yLocal,
-              isStuffed,
+              liftedSliceIndex,
+              sliceCount,
             )
             const prevTargetY =
               typeof piece.userData.targetY === "number"
@@ -1599,11 +2109,9 @@ export function Pizza3DCanvas({
             piece.position.set(resolved.x, piece.position.y + dy, resolved.z)
             if (piece.userData.baseRot) {
               piece.rotation.set(
-                piece.userData.baseRot.x +
-                  (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.x : 0),
+                piece.userData.baseRot.x + resolved.liftEuler.x,
                 piece.userData.baseRot.y,
-                piece.userData.baseRot.z +
-                  (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.z : 0),
+                piece.userData.baseRot.z + resolved.liftEuler.z,
               )
             }
             piece.userData.targetY = resolved.y
@@ -1659,7 +2167,7 @@ export function Pizza3DCanvas({
         for (const p of occupied) {
           const dx = x - p.x
           const dz = z - p.z
-          if (dx * dx + dz * dz < (minDist + p.r) * (minDist + p.r) * 0.42) {
+          if (dx * dx + dz * dz < (minDist + p.r) * (minDist + p.r) * 0.86) {
             ok = false
             break
           }
@@ -1686,13 +2194,20 @@ export function Pizza3DCanvas({
       const grp = new THREE.Group()
       grp.name = entryId
       const groupSpots: Array<{ x: number; z: number; r: number }> = []
-      grp.userData = { exiting: false, baseCheeseY, isStuffed, spots: groupSpots }
+      grp.userData = {
+        exiting: false,
+        baseCheeseY,
+        liftedSliceIndex,
+        sliceCount,
+        spots: groupSpots,
+      }
       const rand = seededRandom(
         key.length * 197 + key.charCodeAt(0) * 53 + (isExtra ? 911 : 0),
       )
 
       if (key === "extra_cheese") {
         const count = Math.round(9 * portionMult)
+        const glbCheese = sceneRefs.current.glbAssets.Topping_extra_cheese
         const mat = new THREE.MeshPhysicalMaterial({
           color: "#fff5da",
           roughness: 0.26,
@@ -1702,24 +2217,27 @@ export function Pizza3DCanvas({
         const geo = new THREE.SphereGeometry(0.22, 16, 12)
         for (let i = 0; i < count; i++) {
           const spot = findSpot(rand, 0.38, 1.24, groupSpots)
-          const m = new THREE.Mesh(geo, mat)
-          const yLocal = 0.012
+          const m = glbCheese
+            ? glbCheese.clone(true)
+            : new THREE.Mesh(geo, mat)
+          const yLocal = glbCheese ? 0.004 : 0.012
           const resolved = resolveToppingTransform(
             spot.x,
             spot.z,
             baseCheeseY + yLocal,
-            isStuffed,
+            liftedSliceIndex,
+            sliceCount,
           )
-          const sx = 1.1 + rand() * 0.45
-          const sy = 0.14
-          const sz = 0.9 + rand() * 0.4
+          const sx = glbCheese ? 0.92 + rand() * 0.42 : 1.1 + rand() * 0.45
+          const sy = glbCheese ? 0.85 + rand() * 0.35 : 0.14
+          const sz = glbCheese ? 0.92 + rand() * 0.42 : 0.9 + rand() * 0.4
           const baseRotY = rand() * Math.PI * 2
           m.scale.set(sx, sy, sz)
           m.position.set(resolved.x, resolved.y + 0.85, resolved.z)
           m.rotation.set(
-            resolved.onLiftedSlice ? STUFFED_SLICE_EULER.x : 0,
+            resolved.liftEuler.x,
             baseRotY,
-            resolved.onLiftedSlice ? STUFFED_SLICE_EULER.z : 0,
+            resolved.liftEuler.z,
           )
           m.castShadow = true
           m.receiveShadow = true
@@ -1727,6 +2245,7 @@ export function Pizza3DCanvas({
             mode: "enter",
             baseSpot: { x: spot.x, z: spot.z, yLocal },
             baseRot: { x: 0, y: baseRotY, z: 0 },
+            spinOffset: (rand() - 0.5) * 1.8,
             restY: resolved.y,
             targetY: resolved.y,
             startY: m.position.y,
@@ -1740,139 +2259,198 @@ export function Pizza3DCanvas({
       } else {
         const cfg = TOPPING_CONFIGS[key]
         const count = Math.max(4, Math.round(cfg.baseCountM * portionMult))
-        let topMat: THREE.MeshPhysicalMaterial
-        let sideMat: THREE.MeshStandardMaterial
-        let altTopMat: THREE.MeshPhysicalMaterial | null = null
-        let altSideMat: THREE.MeshStandardMaterial | null = null
-
-        const loadToppingPair = (fileName: string) => {
-          if (!toppingTexCache[fileName]) {
-            const cacheBust = "v=20261228b"
-            const map = loader.load(`/textures/pizza/${fileName}.png?${cacheBust}`)
-            map.colorSpace = THREE.SRGBColorSpace
-            map.anisotropy = 8
-            const normalMap = loader.load(
-              `/textures/pizza/${fileName}_normal.png?${cacheBust}`,
-            )
-            normalMap.anisotropy = 8
-            toppingTexCache[fileName] = { map, normalMap }
-          }
-          const { map, normalMap } = toppingTexCache[fileName]
-          return {
-            top: new THREE.MeshPhysicalMaterial({
-              map,
-              normalMap,
-              normalScale: new THREE.Vector2(1.75, 1.75),
-              roughness: cfg.roughness,
-              clearcoat: cfg.clearcoat,
-              clearcoatRoughness: 0.3,
-              alphaTest: key === "bell_pepper" ? 0.45 : 0.72,
-              side: THREE.DoubleSide,
-            }),
-            side: new THREE.MeshStandardMaterial({
-              map,
-              color: key === "bell_pepper" ? "#e8e2dc" : "#9e8170",
-              roughness: 0.75,
-              alphaTest: key === "bell_pepper" ? 0.48 : 0.75,
-              side: THREE.DoubleSide,
-            }),
-          }
-        }
-
-        if (cfg.file) {
-          const primary = loadToppingPair(cfg.file)
-          topMat = primary.top
-          sideMat = primary.side
-          if (key === "bell_pepper") {
-            const redVariant = loadToppingPair("bell_pepper_red")
-            altTopMat = redVariant.top
-            altSideMat = redVariant.side
-          }
-        } else {
-          topMat = new THREE.MeshPhysicalMaterial({
-            color: cfg.fallbackColor || "#d98276",
-            roughness: cfg.roughness,
-            clearcoat: cfg.clearcoat,
-            side: THREE.DoubleSide,
-          })
-          sideMat = new THREE.MeshStandardMaterial({
-            color: cfg.fallbackColor || "#b56a5e",
-            roughness: 0.75,
-          })
-        }
+        const glbPrimary = sceneRefs.current.glbAssets[`Topping_${key}`]
+        const glbAlt =
+          key === "bell_pepper"
+            ? sceneRefs.current.glbAssets.Topping_bell_pepper_red
+            : undefined
 
         const shadowMat = new THREE.MeshBasicMaterial({
           map: shadowTex,
           transparent: true,
-          opacity: 0.4,
+          opacity: 0.34,
           depthWrite: false,
         })
-
-        const curvedGeo = createCurvedToppingGeometry(cfg.baseSize, cfg.style)
-        const shadowGeo = new THREE.PlaneGeometry(cfg.baseSize * 0.92, cfg.baseSize * 0.92)
+        const shadowGeo = new THREE.PlaneGeometry(cfg.baseSize * 0.86, cfg.baseSize * 0.86)
         shadowGeo.rotateX(-Math.PI / 2)
 
-        for (let i = 0; i < count; i++) {
-          const spot = findSpot(rand, cfg.minSpacing, 1.28, groupSpots)
-          const piece = new THREE.Group()
-          const useAlt = altTopMat !== null && altSideMat !== null && i % 2 === 1
-          const pieceTopMat = useAlt ? altTopMat! : topMat
-          const pieceSideMat = useAlt ? altSideMat! : sideMat
+        if (glbPrimary) {
+          for (let i = 0; i < count; i++) {
+            const spot = findSpot(rand, cfg.minSpacing, 1.28, groupSpots)
+            const piece = new THREE.Group()
+            const srcMesh = glbAlt && i % 2 === 1 ? glbAlt : glbPrimary
+            const meshClone = srcMesh.clone(true)
+            meshClone.castShadow = true
+            meshClone.receiveShadow = true
 
-          const topLayer = new THREE.Mesh(curvedGeo, pieceTopMat)
-          topLayer.position.y = cfg.thickness
-          topLayer.castShadow = true
-          topLayer.receiveShadow = true
+            const contactShadow = new THREE.Mesh(shadowGeo, shadowMat)
+            contactShadow.position.y = -0.002
 
-          const midLayer = new THREE.Mesh(curvedGeo, pieceSideMat)
-          midLayer.position.y = cfg.thickness * 0.5
+            piece.add(contactShadow, meshClone)
 
-          const botLayer = new THREE.Mesh(curvedGeo, pieceSideMat)
-          botLayer.position.y = 0
-
-          const contactShadow = new THREE.Mesh(shadowGeo, shadowMat)
-          contactShadow.position.y = -0.003
-
-          piece.add(contactShadow, botLayer, midLayer, topLayer)
-
-          const s = 0.84 + rand() * 0.28
-          const szScale = s * (0.92 + rand() * 0.16)
-          const baseRotX = (rand() - 0.5) * 0.1
-          const baseRotY = rand() * Math.PI * 2
-          const baseRotZ = (rand() - 0.5) * 0.1
-          const yLocal = cfg.yOffset + rand() * 0.008
-          const resolved = resolveToppingTransform(
-            spot.x,
-            spot.z,
-            baseCheeseY + yLocal,
-            isStuffed,
-          )
-          piece.scale.set(s, 1, szScale)
-          piece.rotation.set(
-            baseRotX + (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.x : 0),
-            baseRotY,
-            baseRotZ + (resolved.onLiftedSlice ? STUFFED_SLICE_EULER.z : 0),
-          )
-          piece.position.set(resolved.x, resolved.y + 0.85 + rand() * 0.3, resolved.z)
-          piece.userData = {
-            mode: "enter",
-            baseSpot: { x: spot.x, z: spot.z, yLocal },
-            baseRot: { x: baseRotX, y: baseRotY, z: baseRotZ },
-            restY: resolved.y,
-            targetY: resolved.y,
-            startY: piece.position.y,
-            baseScale: { x: s, y: 1, z: szScale },
-            delay: i * 0.028,
-            elapsed: 0,
-            done: false,
+            const s = 0.86 + rand() * 0.28
+            const szScale = s * (0.92 + rand() * 0.16)
+            const baseRotX = (rand() - 0.5) * 0.08
+            const baseRotY = rand() * Math.PI * 2
+            const baseRotZ = (rand() - 0.5) * 0.08
+            const yLocal = Math.max(0.002, cfg.yOffset * 0.45) + rand() * 0.006
+            const resolved = resolveToppingTransform(
+              spot.x,
+              spot.z,
+              baseCheeseY + yLocal,
+              liftedSliceIndex,
+              sliceCount,
+            )
+            piece.scale.set(s, s, szScale)
+            piece.rotation.set(
+              baseRotX + resolved.liftEuler.x,
+              baseRotY,
+              baseRotZ + resolved.liftEuler.z,
+            )
+            piece.position.set(resolved.x, resolved.y + 0.85 + rand() * 0.3, resolved.z)
+            piece.userData = {
+              mode: "enter",
+              baseSpot: { x: spot.x, z: spot.z, yLocal },
+              baseRot: { x: baseRotX, y: baseRotY, z: baseRotZ },
+              spinOffset: (rand() - 0.5) * 2.4,
+              restY: resolved.y,
+              targetY: resolved.y,
+              startY: piece.position.y,
+              baseScale: { x: s, y: s, z: szScale },
+              delay: i * 0.028,
+              elapsed: 0,
+              done: false,
+            }
+            grp.add(piece)
           }
-          grp.add(piece)
+        } else {
+          let topMat: THREE.MeshPhysicalMaterial
+          let sideMat: THREE.MeshStandardMaterial
+          let altTopMat: THREE.MeshPhysicalMaterial | null = null
+          let altSideMat: THREE.MeshStandardMaterial | null = null
+
+          const loadToppingPair = (fileName: string) => {
+            if (!toppingTexCache[fileName]) {
+              const cacheBust = "v=20261228b"
+              const map = loader.load(`/textures/pizza/${fileName}.png?${cacheBust}`)
+              map.colorSpace = THREE.SRGBColorSpace
+              map.anisotropy = 8
+              const normalMap = loader.load(
+                `/textures/pizza/${fileName}_normal.png?${cacheBust}`,
+              )
+              normalMap.anisotropy = 8
+              toppingTexCache[fileName] = { map, normalMap }
+            }
+            const { map, normalMap } = toppingTexCache[fileName]
+            return {
+              top: new THREE.MeshPhysicalMaterial({
+                map,
+                normalMap,
+                normalScale: new THREE.Vector2(1.75, 1.75),
+                roughness: cfg.roughness,
+                clearcoat: cfg.clearcoat,
+                clearcoatRoughness: 0.3,
+                alphaTest: key === "bell_pepper" ? 0.45 : 0.72,
+                side: THREE.DoubleSide,
+              }),
+              side: new THREE.MeshStandardMaterial({
+                map,
+                color: key === "bell_pepper" ? "#e8e2dc" : "#9e8170",
+                roughness: 0.75,
+                alphaTest: key === "bell_pepper" ? 0.48 : 0.75,
+                side: THREE.DoubleSide,
+              }),
+            }
+          }
+
+          if (cfg.file) {
+            const primary = loadToppingPair(cfg.file)
+            topMat = primary.top
+            sideMat = primary.side
+            if (key === "bell_pepper") {
+              const redVariant = loadToppingPair("bell_pepper_red")
+              altTopMat = redVariant.top
+              altSideMat = redVariant.side
+            }
+          } else {
+            topMat = new THREE.MeshPhysicalMaterial({
+              color: cfg.fallbackColor || "#d98276",
+              roughness: cfg.roughness,
+              clearcoat: cfg.clearcoat,
+              side: THREE.DoubleSide,
+            })
+            sideMat = new THREE.MeshStandardMaterial({
+              color: cfg.fallbackColor || "#b56a5e",
+              roughness: 0.75,
+            })
+          }
+
+          const curvedGeo = createCurvedToppingGeometry(cfg.baseSize, cfg.style)
+
+          for (let i = 0; i < count; i++) {
+            const spot = findSpot(rand, cfg.minSpacing, 1.28, groupSpots)
+            const piece = new THREE.Group()
+            const useAlt = altTopMat !== null && altSideMat !== null && i % 2 === 1
+            const pieceTopMat = useAlt ? altTopMat! : topMat
+            const pieceSideMat = useAlt ? altSideMat! : sideMat
+
+            const topLayer = new THREE.Mesh(curvedGeo, pieceTopMat)
+            topLayer.position.y = cfg.thickness
+            topLayer.castShadow = true
+            topLayer.receiveShadow = true
+
+            const midLayer = new THREE.Mesh(curvedGeo, pieceSideMat)
+            midLayer.position.y = cfg.thickness * 0.5
+
+            const botLayer = new THREE.Mesh(curvedGeo, pieceSideMat)
+            botLayer.position.y = 0
+
+            const contactShadow = new THREE.Mesh(shadowGeo, shadowMat)
+            contactShadow.position.y = -0.003
+
+            piece.add(contactShadow, botLayer, midLayer, topLayer)
+
+            const s = 0.84 + rand() * 0.28
+            const szScale = s * (0.92 + rand() * 0.16)
+            const baseRotX = (rand() - 0.5) * 0.1
+            const baseRotY = rand() * Math.PI * 2
+            const baseRotZ = (rand() - 0.5) * 0.1
+            const yLocal = cfg.yOffset + rand() * 0.008
+            const resolved = resolveToppingTransform(
+              spot.x,
+              spot.z,
+              baseCheeseY + yLocal,
+              liftedSliceIndex,
+              sliceCount,
+            )
+            piece.scale.set(s, 1, szScale)
+            piece.rotation.set(
+              baseRotX + resolved.liftEuler.x,
+              baseRotY,
+              baseRotZ + resolved.liftEuler.z,
+            )
+            piece.position.set(resolved.x, resolved.y + 0.85 + rand() * 0.3, resolved.z)
+            piece.userData = {
+              mode: "enter",
+              baseSpot: { x: spot.x, z: spot.z, yLocal },
+              baseRot: { x: baseRotX, y: baseRotY, z: baseRotZ },
+              spinOffset: (rand() - 0.5) * 2.2,
+              restY: resolved.y,
+              targetY: resolved.y,
+              startY: piece.position.y,
+              baseScale: { x: s, y: 1, z: szScale },
+              delay: i * 0.028,
+              elapsed: 0,
+              done: false,
+            }
+            grp.add(piece)
+          }
         }
       }
 
       toppingsRoot.add(grp)
     }
-  }, [productName, category, crust, size, toppings])
+  }, [productName, category, crust, size, toppings, liftedSliceIndex, blenderPackReady])
 
   const setCameraView = (preset: "hero" | "top" | "side" | "crust") => {
     setCameraPreset(preset)
@@ -1918,7 +2496,7 @@ export function Pizza3DCanvas({
       <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-wrap items-center gap-1.5">
         <Badge className="gap-1 bg-red-600/95 font-semibold text-white shadow">
           <Sparkles className="size-3" />
-          Mô hình 3D PBR
+          {blenderPackReady > 0 ? "Blender 3D PBR" : "Mô hình 3D PBR"}
         </Badge>
         <Badge
           variant="secondary"
@@ -1932,6 +2510,22 @@ export function Pizza3DCanvas({
               : crust === "cheese"
                 ? "Viền phô mai"
                 : "Viền xúc xích"}
+        </Badge>
+        <Badge
+          variant="outline"
+          className="border-amber-400/30 bg-black/55 text-[11px] text-amber-200 backdrop-blur"
+        >
+          {boxStage === "baking"
+            ? "🔥 Đang nướng lò củi 450°C..."
+            : boxStage === "boxing"
+              ? "📦 Đang đóng hộp giữ nhiệt..."
+              : boxStage === "ready"
+                ? "✅ Đã nướng nóng & đóng hộp · Sẵn sàng giao!"
+                : dragToppingMode
+                  ? "Chế độ kéo topping · Kéo miếng topping tới vị trí bất kỳ"
+                  : liftedSliceIndex !== null
+                    ? `Đang giở miếng #${liftedSliceIndex + 1} · Nhấp lại để đặt xuống`
+                    : "Nhấp miếng bánh để giở · Kéo để xoay 360°"}
         </Badge>
       </div>
 
@@ -1957,22 +2551,22 @@ export function Pizza3DCanvas({
           <Button
             type="button"
             size="sm"
-            variant={cameraPreset === "hero" ? "default" : "ghost"}
-            className={`h-7 px-2 text-xs ${cameraPreset === "hero" ? "bg-red-600 text-white hover:bg-red-700" : "text-stone-200 hover:bg-white/15"}`}
-            onClick={() => setCameraView("hero")}
-          >
-            <Eye className="mr-1 size-3.5" />
-            Góc 45°
-          </Button>
-          <Button
-            type="button"
-            size="sm"
             variant={cameraPreset === "top" ? "default" : "ghost"}
             className={`h-7 px-2 text-xs ${cameraPreset === "top" ? "bg-red-600 text-white hover:bg-red-700" : "text-stone-200 hover:bg-white/15"}`}
             onClick={() => setCameraView("top")}
           >
             <Layers className="mr-1 size-3.5" />
             Trên xuống
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={cameraPreset === "hero" ? "default" : "ghost"}
+            className={`h-7 px-2 text-xs ${cameraPreset === "hero" ? "bg-red-600 text-white hover:bg-red-700" : "text-stone-200 hover:bg-white/15"}`}
+            onClick={() => setCameraView("hero")}
+          >
+            <Eye className="mr-1 size-3.5" />
+            Góc 45°
           </Button>
           <Button
             type="button"
@@ -1992,6 +2586,57 @@ export function Pizza3DCanvas({
             onClick={() => setCameraView("crust")}
           >
             Cận cảnh
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={liftedSliceIndex !== null ? "secondary" : "ghost"}
+            className={`h-7 px-2 text-xs ${liftedSliceIndex !== null ? "bg-amber-500 text-stone-950 hover:bg-amber-400" : "text-amber-200 hover:bg-white/15"}`}
+            onClick={() => {
+              setDragToppingMode(false)
+              setLiftedSliceIndex((prev) =>
+                prev === null
+                  ? 1
+                  : prev + 1 < sizeSpec.slices
+                    ? prev + 1
+                    : null,
+              )
+            }}
+            title="Giở từng miếng bánh kèm kéo sợi phô mai"
+          >
+            <Hand className="mr-1 size-3.5" />
+            {liftedSliceIndex !== null
+              ? `Miếng #${liftedSliceIndex + 1}/${sizeSpec.slices}`
+              : "Giở miếng"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={dragToppingMode ? "secondary" : "ghost"}
+            className={`h-7 px-2 text-xs ${dragToppingMode ? "bg-emerald-500 text-stone-950 hover:bg-emerald-400" : "text-stone-200 hover:bg-white/15"}`}
+            onClick={() => {
+              setDragToppingMode((v) => !v)
+              if (!dragToppingMode) {
+                setCameraView("top")
+                setLiftedSliceIndex(null)
+              }
+            }}
+            title="Kéo thả tự do vị trí từng miếng topping trên mặt bánh"
+          >
+            <Move className="mr-1 size-3.5" />
+            {dragToppingMode ? "Đang kéo topping" : "Kéo topping"}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs text-orange-300 hover:bg-orange-500/20"
+            onClick={triggerBakeAndBox}
+            disabled={boxStage !== "idle"}
+            title="Xem hiệu ứng nướng lò củi & đóng hộp 3D"
+          >
+            <Package className="mr-1 size-3.5" />
+            Nướng &amp; Đóng hộp
           </Button>
         </div>
 
@@ -2022,10 +2667,11 @@ export function Pizza3DCanvas({
             variant="ghost"
             className="h-7 px-2 text-xs text-stone-200 hover:bg-white/15"
             onClick={() => {
-              setCameraView("hero")
-              setAutoRotate(true)
+              setCameraView("top")
+              setLiftedSliceIndex(null)
+              setAutoRotate(false)
             }}
-            title="Đưa về góc nhìn ban đầu"
+            title="Đưa về góc nhìn thẳng từ trên xuống"
           >
             <Home className="mr-1 size-3" />
             Đặt lại
