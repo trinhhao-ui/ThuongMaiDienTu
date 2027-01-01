@@ -64,9 +64,8 @@ STAFF_ROLES = (
     UserRole.ADMIN,
     UserRole.STAFF,
     UserRole.STORE_MANAGER,
-    UserRole.MARKETING,
 )
-HERO_MANAGER_ROLES = (UserRole.ADMIN, UserRole.MARKETING)
+HERO_MANAGER_ROLES = (UserRole.ADMIN, UserRole.STORE_MANAGER)
 
 # Optional bearer token so both logged-in customers and guests can use support chat
 optional_oauth2 = OAuth2PasswordBearer(

@@ -108,6 +108,37 @@ class ShippingQuoteResponse(SQLModel):
     breakdown: str
 
 
+class DeliveryDistanceCheckRequest(SQLModel):
+    store_id: uuid.UUID
+    address_line: str = Field(min_length=1, max_length=255)
+    district: str = Field(min_length=1, max_length=100)
+    city: str = Field(default="TP.HCM", min_length=1, max_length=100)
+
+
+class SuggestedStorePublic(SQLModel):
+    store_id: str
+    store_name: str
+    store_address: str
+    distance_km: float
+
+
+class DeliveryDistanceCheckResponse(SQLModel):
+    store_id: str
+    store_name: str
+    store_address: str
+    store_lat: float
+    store_lng: float
+    customer_address: str
+    customer_lat: float
+    customer_lng: float
+    distance_km: float
+    max_radius_km: float
+    is_deliverable: bool
+    method: str
+    message: str
+    suggested_stores: list[SuggestedStorePublic] = []
+
+
 class ShipmentPublic(SQLModel):
     id: uuid.UUID
     sub_order_id: uuid.UUID

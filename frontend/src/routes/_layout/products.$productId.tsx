@@ -18,7 +18,12 @@ import {
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
-import { CartsService, CatalogService, ReviewsService } from "@/client"
+import {
+  CartsService,
+  CatalogService,
+  type ProductDetailPublic,
+  ReviewsService,
+} from "@/client"
 import { ProductCard } from "@/components/Catalog/ProductCard"
 import { QueryErrorState } from "@/components/Common/QueryState"
 import {
@@ -35,7 +40,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useBranch } from "@/contexts/BranchContext"
 import { isLoggedIn } from "@/hooks/useAuth"
+import { api } from "@/lib/api"
 import { getCategoryLabel, isPizzaCategory } from "@/lib/categories"
 import { formatVnd } from "@/lib/format"
 import {
@@ -45,6 +52,12 @@ import {
 } from "@/lib/pizzaRecipes"
 
 export const Route = createFileRoute("/_layout/products/$productId")({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { editCartItemId?: string } =>
+    typeof search.editCartItemId === "string"
+      ? { editCartItemId: search.editCartItemId }
+      : {},
   component: ProductDetailPage,
   head: () => ({
     meta: [{ title: "Chi tiết sản phẩm & Tùy chỉnh 3D - Unopizza" }],
@@ -53,8 +66,10 @@ export const Route = createFileRoute("/_layout/products/$productId")({
 
 function ProductDetailPage() {
   const { productId } = Route.useParams()
+  const { editCartItemId } = Route.useSearch()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { selectedBranch, openPicker } = useBranch()
 
   const [selectedModifiers, setSelectedModifiers] = useState<
     Record<string, string[]>
@@ -71,13 +86,15 @@ function ProductDetailPage() {
   >("base")
 
   const detailQuery = useQuery({
-    queryKey: ["product-detail", productId],
-    queryFn: async () =>
-      (
-        await CatalogService.getProductDetail({
-          path: { product_id: productId },
-        })
-      ).data,
+    queryKey: ["product-detail", productId, selectedBranch?.id ?? "all"],
+    queryFn: async (): Promise<ProductDetailPublic> => {
+      const qs = selectedBranch?.id
+        ? `?store_id=${encodeURIComponent(selectedBranch.id)}`
+        : ""
+      const r = await fetch(`/api/v1/products/${productId}${qs}`)
+      if (!r.ok) throw new Error("Không tìm thấy sản phẩm")
+      return r.json()
+    },
   })
 
   const product = detailQuery.data
@@ -117,9 +134,29 @@ function ProductDetailPage() {
     (f) => f.id === productId,
   )
 
+  const editInstantCartQuery = useQuery({
+    queryKey: ["cart", "INSTANT"],
+    queryFn: async () =>
+      (await CartsService.getMyCart({ path: { cart_type: "INSTANT" } })).data,
+    enabled: Boolean(editCartItemId && isLoggedIn()),
+  })
+  const editStandardCartQuery = useQuery({
+    queryKey: ["cart", "STANDARD"],
+    queryFn: async () =>
+      (await CartsService.getMyCart({ path: { cart_type: "STANDARD" } })).data,
+    enabled: Boolean(editCartItemId && isLoggedIn()),
+  })
+
+  const editingCartItem = useMemo(() => {
+    if (!editCartItemId) return null
+    const allItems = [
+      ...(editInstantCartQuery.data?.items ?? []),
+      ...(editStandardCartQuery.data?.items ?? []),
+    ]
+    return allItems.find((i) => i.id === editCartItemId) ?? null
+  }, [editCartItemId, editInstantCartQuery.data, editStandardCartQuery.data])
+
   useEffect(() => {
-    setQuantity(1)
-    setNote("")
     setPantryStep("base")
     setActivePhotoIdx(0)
     setStoreConflictMsg(null)
@@ -128,13 +165,61 @@ function ProductDetailPage() {
       setSelectedModifiers({})
       return
     }
+
+    // If editing an existing cart item, hydrate EXACT saved options onto the 3D pizza!
+    if (editingCartItem && editingCartItem.product_id === product.id) {
+      setViewMode(isPizza ? "3d" : "photo")
+      setQuantity(Math.max(1, editingCartItem.quantity))
+
+      const savedIds = new Set(
+        (editingCartItem.selected_modifier_ids ?? []).map((id) => String(id)),
+      )
+      const hydrated: Record<string, string[]> = {}
+      for (const grp of product.modifier_groups ?? []) {
+        hydrated[grp.id] = (grp.modifiers ?? [])
+          .filter((m) => savedIds.has(m.id))
+          .map((m) => m.id)
+      }
+      setSelectedModifiers(hydrated)
+
+      // Parse saved [Xốt (... vị): ...] tag back into 3D sauces + clean user note
+      const rawNote = editingCartItem.note ?? ""
+      const sauceMatch = rawNote.match(/^\[Xốt \(\d+ vị\): ([^\]]+)\](?:\s*·\s*)?(.*)$/)
+      if (sauceMatch) {
+        const labelToKey: Record<string, PizzaSauce3D> = {
+          "Cà chua Ý": "tomato",
+          "Pesto Húng Quế": "pesto",
+          "BBQ Khói": "bbq",
+          "Kem Truffle": "cream",
+        }
+        const parsedSauces = sauceMatch[1]
+          .split("+")
+          .map((s) => labelToKey[s.trim()])
+          .filter((s): s is PizzaSauce3D => Boolean(s))
+        setSelectedSauces(
+          parsedSauces.length > 0
+            ? parsedSauces
+            : [inferPizzaBaseFromProduct(product.name, product.category).sauce],
+        )
+        setNote(sauceMatch[2]?.trim() ?? "")
+      } else {
+        setSelectedSauces([
+          inferPizzaBaseFromProduct(product.name, product.category).sauce,
+        ])
+        setNote(rawNote)
+      }
+      return
+    }
+
+    // Otherwise initialize defaults for a new item
+    setQuantity(1)
+    setNote("")
     const inferred = inferPizzaBaseFromProduct(product.name, product.category)
     setSelectedSauces([inferred.sauce])
     const defaults: Record<string, string[]> = {}
     for (const grp of product.modifier_groups ?? []) {
       if (grp.is_required && grp.modifiers && grp.modifiers.length > 0) {
         const minNeed = Math.max(1, grp.min_select ?? 1)
-        // Prefer Size M if available for nice default
         const avail = grp.modifiers.filter((m) => m.is_available)
         const sizeM = avail.find((m) => m.name.toLowerCase().includes("size m"))
         defaults[grp.id] = sizeM
@@ -145,7 +230,7 @@ function ProductDetailPage() {
       }
     }
     setSelectedModifiers(defaults)
-  }, [product])
+  }, [product, editingCartItem, isPizza])
 
   const allSelectedModifierIds = useMemo(
     () => Object.values(selectedModifiers).flat(),
@@ -249,11 +334,12 @@ function ProductDetailPage() {
       return CartsService.addCartItem({
         body: {
           product_id: product!.id,
+          store_id: selectedBranch?.id,
           quantity,
           selected_modifier_ids: allSelectedModifierIds,
           note: combinedNote || undefined,
           replace_cart: replaceCart,
-        },
+        } as never,
       })
     },
     onSuccess: () => {
@@ -274,6 +360,42 @@ function ProductDetailPage() {
     },
   })
 
+  const updateCartItemMutation = useMutation({
+    mutationFn: async () => {
+      if (!editCartItemId) return
+      const sauceTag =
+        isPizza && selectedSauces.length > 0
+          ? `[Xốt (${selectedSauces.length} vị): ${selectedSauces.map((s) => SAUCE_LABELS[s]).join(" + ")}]`
+          : ""
+      const combinedNote = [sauceTag, note.trim()].filter(Boolean).join(" · ")
+      await api.patch(`/carts/items/${editCartItemId}`, {
+        quantity,
+        selected_modifier_ids: allSelectedModifierIds,
+        note: combinedNote,
+        update_note: true,
+      })
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["cart"] })
+      queryClient.invalidateQueries({ queryKey: ["checkout-voucher-options"] })
+      toast.success("Đã cập nhật món trong giỏ hàng!")
+      navigate({
+        to: "/products/$productId",
+        params: { productId },
+        search: { editCartItemId: undefined },
+        replace: true,
+      })
+      window.dispatchEvent(new CustomEvent("unopizza:open-cart"))
+    },
+    onError: (err) => {
+      const detail =
+        (err instanceof AxiosError
+          ? (err.response?.data as { detail?: string } | undefined)?.detail
+          : undefined) ?? "Không thể cập nhật món trong giỏ hàng"
+      toast.error(detail)
+    },
+  })
+
   const favMutation = useMutation({
     mutationFn: () =>
       CatalogService.toggleFavorite({ path: { product_id: productId } }),
@@ -283,6 +405,23 @@ function ProductDetailPage() {
   })
 
   const handleAddToCart = (replaceCart = false) => {
+    if (!selectedBranch) {
+      openPicker(
+        "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi thêm món vào giỏ hàng.",
+      )
+      return
+    }
+    if (
+      (product as { branch_available?: boolean } | undefined)
+        ?.branch_available === false
+    ) {
+      toast.error(
+        (product as { branch_unavailable_reason?: string | null })
+          ?.branch_unavailable_reason ||
+          `Món hiện tạm hết hàng tại chi nhánh ${selectedBranch.name}`,
+      )
+      return
+    }
     if (!isLoggedIn()) {
       toast.info("Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng")
       navigate({
@@ -1037,7 +1176,35 @@ function ProductDetailPage() {
             </div>
           )}
 
-          {/* Quantity + Add to Cart CTA */}
+          {/* Edit Mode Banner */}
+          {editingCartItem && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400 bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+              <span className="font-bold">
+                Đang chỉnh sửa món trong giỏ hàng — mọi thay đổi về Size, Đế,
+                Xốt, Topping 3D &amp; Ghi chú sẽ cập nhật trực tiếp vào dòng
+                món này.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 border-amber-500 bg-white text-xs font-bold text-amber-900 hover:bg-amber-100"
+                onClick={() => {
+                  navigate({
+                    to: "/products/$productId",
+                    params: { productId },
+                    search: { editCartItemId: undefined },
+                    replace: true,
+                  })
+                  window.dispatchEvent(new CustomEvent("unopizza:open-cart"))
+                }}
+              >
+                Hủy chỉnh sửa
+              </Button>
+            </div>
+          )}
+
+          {/* Quantity + Add/Update Cart CTA */}
           <div className="flex flex-wrap items-center gap-3 pt-2">
             <div className="flex items-center rounded-xl border bg-background">
               <Button
@@ -1059,17 +1226,39 @@ function ProductDetailPage() {
               </Button>
             </div>
 
-            <Button
-              size="lg"
-              className="flex-1 gap-2 bg-red-600 text-base font-bold text-white shadow-md hover:bg-red-700"
-              disabled={addMutation.isPending || Boolean(missingRequiredGroup)}
-              onClick={() => handleAddToCart(false)}
-            >
-              <ShoppingBag className="size-5" />
-              {missingRequiredGroup
-                ? `Vui lòng chọn ${missingRequiredGroup}`
-                : `Thêm vào giỏ · ${formatVnd(liveUnitPrice * quantity)}`}
-            </Button>
+            {editingCartItem ? (
+              <Button
+                size="lg"
+                className="flex-1 gap-2 bg-red-600 text-base font-bold text-white shadow-md hover:bg-red-700"
+                disabled={
+                  updateCartItemMutation.isPending ||
+                  Boolean(missingRequiredGroup)
+                }
+                onClick={() => {
+                  setBakingPulse((n) => n + 1)
+                  updateCartItemMutation.mutate()
+                }}
+              >
+                <ShoppingBag className="size-5" />
+                {updateCartItemMutation.isPending
+                  ? "Đang cập nhật..."
+                  : missingRequiredGroup
+                    ? `Vui lòng chọn ${missingRequiredGroup}`
+                    : `Cập nhật giỏ hàng · ${formatVnd(liveUnitPrice * quantity)}`}
+              </Button>
+            ) : (
+              <Button
+                size="lg"
+                className="flex-1 gap-2 bg-red-600 text-base font-bold text-white shadow-md hover:bg-red-700"
+                disabled={addMutation.isPending || Boolean(missingRequiredGroup)}
+                onClick={() => handleAddToCart(false)}
+              >
+                <ShoppingBag className="size-5" />
+                {missingRequiredGroup
+                  ? `Vui lòng chọn ${missingRequiredGroup}`
+                  : `Thêm vào giỏ · ${formatVnd(liveUnitPrice * quantity)}`}
+              </Button>
+            )}
           </div>
         </div>
       </div>

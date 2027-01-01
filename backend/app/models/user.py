@@ -45,12 +45,8 @@ class _StrEnumType(TypeDecorator[StrEnum]):
 
 class UserRole(StrEnum):
     CUSTOMER = "CUSTOMER"
-    MERCHANT = "MERCHANT"
     STAFF = "STAFF"
-    MARKETING = "MARKETING"
     STORE_MANAGER = "STORE_MANAGER"
-    KITCHEN_STAFF = "KITCHEN_STAFF"
-    DELIVERY_STAFF = "DELIVERY_STAFF"
     ADMIN = "ADMIN"
 
 

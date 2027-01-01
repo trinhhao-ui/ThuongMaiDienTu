@@ -40,16 +40,7 @@ const formSchema = z
   .object({
     email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
-    role: z.enum([
-      "CUSTOMER",
-      "MERCHANT",
-      "STAFF",
-      "MARKETING",
-      "STORE_MANAGER",
-      "KITCHEN_STAFF",
-      "DELIVERY_STAFF",
-      "ADMIN",
-    ]),
+    role: z.enum(["CUSTOMER", "STAFF", "STORE_MANAGER", "ADMIN"]),
     password: z
       .string()
       .min(8, { message: "Mật khẩu phải có ít nhất 8 ký tự" })
@@ -86,7 +77,11 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
     defaultValues: {
       email: user.email,
       full_name: user.full_name ?? undefined,
-      role: initialRole,
+      role: (["CUSTOMER", "STAFF", "STORE_MANAGER", "ADMIN"].includes(
+        initialRole,
+      )
+        ? initialRole
+        : "CUSTOMER") as FormData["role"],
       is_active: user.is_active,
     },
   })
@@ -189,7 +184,8 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                         onChange={field.onChange}
                       >
                         <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
-                        <option value="MERCHANT">Cửa hàng (MERCHANT)</option>
+                        <option value="STAFF">Nhân viên (STAFF)</option>
+                        <option value="STORE_MANAGER">Quản lý chi nhánh (STORE_MANAGER)</option>
                         <option value="ADMIN">Quản trị viên (ADMIN)</option>
                       </select>
                     </FormControl>

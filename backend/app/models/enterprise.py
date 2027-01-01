@@ -301,6 +301,10 @@ class SupportTicketCreate(SQLModel):
 class SupportTicketResolve(SQLModel):
     status: Literal["OPEN", "IN_PROGRESS", "RESOLVED", "REJECTED"]
     resolution_note: str | None = Field(default=None, max_length=500)
+    grant_voucher: bool = False
+    voucher_discount_amount: int | None = Field(default=None, ge=10_000, le=500_000)
+    voucher_min_order: int = Field(default=0, ge=0)
+    voucher_valid_days: int = Field(default=30, ge=1, le=180)
 
 
 class SupportTicketsPublic(SQLModel):

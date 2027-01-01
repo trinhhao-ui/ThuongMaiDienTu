@@ -63,6 +63,8 @@ export interface Pizza3DCanvasProps {
   toppings: ToppingKey3D[]
   bakingPulse?: number
   heightClass?: string
+  /** When true (Live Builder), starts with 0 auto-inferred toppings & only renders explicitly selected sauces/toppings */
+  blankCanvasMode?: boolean
 }
 
 function isWebGLAvailable(): boolean {
@@ -1495,11 +1497,12 @@ export function Pizza3DCanvas({
   toppings,
   bakingPulse = 0,
   heightClass = "h-[400px] sm:h-[500px]",
+  blankCanvasMode = false,
 }: Pizza3DCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [webglSupported] = useState(() => isWebGLAvailable())
   const [isReady, setIsReady] = useState(false)
-  const [autoRotate, setAutoRotate] = useState(false)
+  const [autoRotate, setAutoRotate] = useState(true)
   const [blenderPackReady, setBlenderPackReady] = useState(0)
   const [liftedSliceIndex, setLiftedSliceIndex] = useState<number | null>(null)
   const [dragToppingMode, setDragToppingMode] = useState(false)
@@ -1675,7 +1678,7 @@ export function Pizza3DCanvas({
     controls.minDistance = 2.0
     controls.maxDistance = 8.4
     controls.maxPolarAngle = Math.PI / 2.01 // Full horizontal side inspection
-    controls.autoRotate = false
+    controls.autoRotate = true
     controls.autoRotateSpeed = 0.55
 
     const onControlStart = () => {
@@ -2437,7 +2440,9 @@ export function Pizza3DCanvas({
     const activeSauces: PizzaSauce3D[] =
       sauces && sauces.length > 0
         ? Array.from(new Set<PizzaSauce3D>(sauces)).slice(0, 4)
-        : [sauceOverride ?? inferred.sauce]
+        : blankCanvasMode
+          ? []
+          : [sauceOverride ?? inferred.sauce]
     for (const sc of activeSauces) {
       if (!sceneRefs.current.sauceTexCache[sc]) {
         sceneRefs.current.sauceTexCache[sc] = createBrushedSauceTexture(sc)
@@ -2466,8 +2471,8 @@ export function Pizza3DCanvas({
       sauceOverlayMesh.visible = false
     }
 
-    const zoneSpan = (Math.PI * 2) / activeSauces.length
-    if (crustCrownGroup) {
+    const zoneSpan = activeSauces.length > 0 ? (Math.PI * 2) / activeSauces.length : 0
+    if (crustCrownGroup && activeSauces.length > 0) {
       for (let z = 0; z < activeSauces.length; z++) {
         const zStart = z * zoneSpan
         const zEnd = zStart + zoneSpan
@@ -2597,29 +2602,31 @@ export function Pizza3DCanvas({
       sliceGroup.add(sliceMesh)
 
       // Matching 1..4 sauce sector(s) on the lifted slice so exact sauce flavor(s) lift WITH the slice!
-      for (let z = 0; z < activeSauces.length; z++) {
-        const zStart = z * zoneSpan
-        const zEnd = zStart + zoneSpan
-        const a = Math.max(zStart, sliceSpec.start)
-        const b = Math.min(zEnd, sliceSpec.end)
-        if (b - a < 0.005) continue
-        const sliceSauceMesh = new THREE.Mesh(
-          buildSauceSectorGeometry(a, b - a, 1.56),
-          makeSauceMat(activeSauces[z]),
-        )
-        sliceSauceMesh.position.y = centerSurfaceY
-        sliceGroup.add(sliceSauceMesh)
-      }
+      if (activeSauces.length > 0) {
+        for (let z = 0; z < activeSauces.length; z++) {
+          const zStart = z * zoneSpan
+          const zEnd = zStart + zoneSpan
+          const a = Math.max(zStart, sliceSpec.start)
+          const b = Math.min(zEnd, sliceSpec.end)
+          if (b - a < 0.005) continue
+          const sliceSauceMesh = new THREE.Mesh(
+            buildSauceSectorGeometry(a, b - a, 1.56),
+            makeSauceMat(activeSauces[z]),
+          )
+          sliceSauceMesh.position.y = centerSurfaceY
+          sliceGroup.add(sliceSauceMesh)
+        }
 
-      // Matching top sauce drizzle on the lifted slice (1..4 colors)
-      const sliceDrizzle = buildSauceDrizzleGroup(
-        activeSauces,
-        topDrizzleY,
-        sliceSpec,
-        true,
-        sceneRefs.current.microFoodMap,
-      )
-      sliceGroup.add(sliceDrizzle)
+        // Matching top sauce drizzle on the lifted slice (1..4 colors)
+        const sliceDrizzle = buildSauceDrizzleGroup(
+          activeSauces,
+          topDrizzleY,
+          sliceSpec,
+          true,
+          sceneRefs.current.microFoodMap,
+        )
+        sliceGroup.add(sliceDrizzle)
+      }
 
       if (crustCrownGroup) {
         addCrustCrownBites(crustCrownGroup, sliceGroup)
@@ -2750,7 +2757,9 @@ export function Pizza3DCanvas({
     const { toppingsRoot, loader, shadowTex, toppingTexCache } = sceneRefs.current
     if (!toppingsRoot || !loader || !shadowTex) return
 
-    const { baseToppings } = inferPizzaBaseFromProduct(productName, category)
+    const baseToppings: ToppingKey3D[] = blankCanvasMode
+      ? []
+      : inferPizzaBaseFromProduct(productName, category).baseToppings
     // Keep recipe base toppings (`base:key`) separate from customer-added extra toppings (`extra:key`)
     // so ticking "Thêm ớt chuông" / "Thêm hành tây tím" ALWAYS drops an extra portion even when
     // the pizza's base recipe already includes them, and unticking lifts ONLY that extra portion!
@@ -2770,7 +2779,9 @@ export function Pizza3DCanvas({
     const portionMult = PIZZA_SIZE_SPECS[size].portionMultiplier
     const sliceCount = PIZZA_SIZE_SPECS[size].slices
     const baseCheeseY = crust === "thin" ? 0.098 : 0.238
-    const productKey = `${productName}::${category ?? ""}::glb${blenderPackReady}`
+    const productKey = blankCanvasMode
+      ? `builder::glb${blenderPackReady}`
+      : `${productName}::${category ?? ""}::glb${blenderPackReady}`
 
     // Full reset only when navigating to a different pizza product
     if (sceneRefs.current.lastProductKey !== productKey) {
@@ -3461,7 +3472,7 @@ export function Pizza3DCanvas({
             onClick={() => {
               setCameraView("top")
               setLiftedSliceIndex(null)
-              setAutoRotate(false)
+              setAutoRotate(true)
             }}
             title="Đưa về góc nhìn thẳng từ trên xuống"
           >
@@ -3471,8 +3482,12 @@ export function Pizza3DCanvas({
           <Button
             type="button"
             size="sm"
-            variant={autoRotate ? "secondary" : "ghost"}
-            className="h-7 px-2 text-xs"
+            variant="ghost"
+            className={
+              autoRotate
+                ? "h-7 bg-white px-2.5 text-xs font-semibold text-stone-950 hover:bg-stone-200 hover:text-stone-950"
+                : "h-7 bg-white/10 px-2.5 text-xs font-medium text-stone-100 hover:bg-white/20 hover:text-white"
+            }
             onClick={() => setAutoRotate((v) => !v)}
           >
             <RotateCcw className="mr-1 size-3" />

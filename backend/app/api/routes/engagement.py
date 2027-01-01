@@ -374,18 +374,71 @@ def resolve_support_ticket(
     ticket = session.get(SupportTicket, ticket_id)
     if not ticket:
         raise HTTPException(status_code=404, detail="Support ticket not found")
+
+    now = get_datetime_utc()
+    granted_voucher_code: str | None = None
+    if body.grant_voucher and body.voucher_discount_amount:
+        k_val = max(1, body.voucher_discount_amount // 1000)
+        granted_voucher_code = f"SORRY{k_val}K-{secrets.token_hex(2).upper()}"
+        while session.exec(
+            select(Voucher).where(Voucher.code == granted_voucher_code)
+        ).first():
+            granted_voucher_code = f"SORRY{k_val}K-{secrets.token_hex(2).upper()}"
+
+        session.add(
+            Voucher(
+                code=granted_voucher_code,
+                scope=VoucherScope.PLATFORM,
+                store_id=None,
+                discount_type=DiscountType.FIXED,
+                discount_value=body.voucher_discount_amount,
+                max_discount=body.voucher_discount_amount,
+                min_order_amount=body.voucher_min_order,
+                usage_limit=1,
+                max_uses_per_user=1,
+                used_count=0,
+                valid_from=now - timedelta(minutes=1),
+                valid_to=now + timedelta(days=body.voucher_valid_days),
+                is_active=True,
+                first_order_only=False,
+            )
+        )
+
     ticket.status = body.status
-    if body.resolution_note is not None:
-        ticket.resolution_note = body.resolution_note.strip()[:500]
+    base_note = (body.resolution_note or "").strip()
+    if granted_voucher_code and body.voucher_discount_amount:
+        voucher_suffix = (
+            f" [Tặng Voucher xin lỗi: {granted_voucher_code} "
+            f"- giảm {body.voucher_discount_amount:,}đ, HSD {body.voucher_valid_days} ngày]"
+        )
+        combined = f"{base_note}{voucher_suffix}".strip()
+        ticket.resolution_note = combined[:500]
+    elif body.resolution_note is not None:
+        ticket.resolution_note = base_note[:500]
+
     ticket.resolved_by_id = current_user.id
-    ticket.updated_at = get_datetime_utc()
+    ticket.updated_at = now
     session.add(ticket)
+
     if ticket.user_id is not None:
+        if granted_voucher_code and body.voucher_discount_amount:
+            notif_title = f"UnoPizza tặng bạn Voucher {granted_voucher_code} ({body.voucher_discount_amount:,}đ)"
+            notif_msg = (
+                f"Thành thật xin lỗi về sự cố sản phẩm! UnoPizza gửi tặng bạn mã giảm giá "
+                f"{granted_voucher_code} trị giá {body.voucher_discount_amount:,}đ "
+                f"(đơn từ {body.voucher_min_order:,}đ, HSD {body.voucher_valid_days} ngày)."
+            )
+        else:
+            notif_title = f"Cập nhật yêu cầu hỗ trợ ({ticket.status})"
+            notif_msg = (
+                ticket.resolution_note
+                or f"Trạng thái khiếu nại đã chuyển sang {ticket.status}."
+            )
         session.add(
             Notification(
                 user_id=ticket.user_id,
-                title=f"Cập nhật yêu cầu hỗ trợ ({ticket.status})",
-                message=ticket.resolution_note or f"Trạng thái khiếu nại đã chuyển sang {ticket.status}.",
+                title=notif_title,
+                message=notif_msg,
                 notif_type="SUPPORT",
                 link_url="/support",
             )

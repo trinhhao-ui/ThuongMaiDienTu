@@ -2,57 +2,61 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
+  ChefHat,
   Flame,
-  Loader2,
   Minus,
   Plus,
+  Redo2,
   RotateCcw,
-  RotateCw,
-  Upload,
+  ShoppingBag,
+  Sparkles,
+  Undo2,
   X,
 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { CartsService } from "@/client"
 import { QueryErrorState } from "@/components/Common/QueryState"
+import { IngredientThumb } from "@/components/PizzaBuilder/LivePizzaCanvas"
 import {
-  type BakePhase,
-  IngredientThumb,
-  LivePizzaCanvas,
-} from "@/components/PizzaBuilder/LivePizzaCanvas"
+  Pizza3DCanvas,
+  type PizzaCrust3D,
+  type PizzaSauce3D,
+  type ToppingKey3D,
+} from "@/components/Pizza3D/Pizza3DCanvas"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { useBranch } from "@/contexts/BranchContext"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 import {
   addCustomPizzaToCart,
-  createIngredient,
   CUSTOM_PIZZA_BASE_PRICE,
   type CustomPizzaConfig,
-  type CustomPizzaIngredientSnapshot,
   fetchIngredients,
   type IngredientCategory,
   type IngredientItem,
   PIZZA_SIZE_OPTIONS,
   type PizzaSize,
   updateCustomPizzaInCart,
-  uploadIngredientImage,
 } from "@/lib/pizzaBuilderApi"
 
-type BuilderStep = 1 | 2 | 3 | 4
-type DeliveryMode = "PICKUP" | "DELIVERY"
+type BuilderStep = 1 | 2 | 3 | 4 | 5
 
-/** Parse "English (Tiếng Việt)" into clear Vietnamese primary name + optional English subtitle */
+interface BuilderSnapshot {
+  size: PizzaSize
+  crustId: string | null
+  borderId: string | null
+  sauceId: string | null
+  cheeseId: string | null
+  toppingIds: string[]
+}
+
 function parseIngredientLabel(rawName: string): { vi: string; en: string | null } {
   const m = rawName.match(/^(.+?)\s*\((.+?)\)\s*$/)
   if (m) {
@@ -61,7 +65,6 @@ function parseIngredientLabel(rawName: string): { vi: string; en: string | null 
   return { vi: rawName.trim(), en: null }
 }
 
-/** Auto-generate a natural Vietnamese dish name based on the user's current selections */
 function buildAutoPizzaName(
   crust: IngredientItem | null,
   sauce: IngredientItem | null,
@@ -73,7 +76,7 @@ function buildAutoPizzaName(
       .slice(0, 2)
       .map((t) => parseIngredientLabel(t.name).vi)
       .join(", ")
-    return `Pizza Thập Cẩm (${top2} + ${toppings.length - 2} vị)`
+    return `Pizza Tự Tạo (${top2} + ${toppings.length - 2} vị)`
   }
   if (toppings.length > 0) {
     const names = toppings.map((t) => parseIngredientLabel(t.name).vi)
@@ -82,81 +85,61 @@ function buildAutoPizzaName(
   const parts: string[] = []
   if (cheese) parts.push(parseIngredientLabel(cheese.name).vi)
   if (sauce) parts.push(parseIngredientLabel(sauce.name).vi)
-  if (parts.length > 0) {
-    return `Pizza ${parts.join(" · ")}`
-  }
-  if (crust) {
-    return `Pizza ${parseIngredientLabel(crust.name).vi}`
-  }
+  if (parts.length > 0) return `Pizza ${parts.join(" · ")}`
+  if (crust) return `Pizza ${parseIngredientLabel(crust.name).vi}`
   return "UnoPizza Tự Tạo"
 }
 
 export const Route = createFileRoute("/_layout/builder")({
   component: PizzaBuilderPage,
-  validateSearch: (search: Record<string, unknown>) => ({
-    editItemId:
-      typeof search.editItemId === "string" ? search.editItemId : undefined,
-  }),
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { editItemId?: string } =>
+    typeof search.editItemId === "string"
+      ? { editItemId: search.editItemId }
+      : {},
   head: () => ({
     meta: [{ title: "Tự tạo Pizza (Live Builder) - UnoPizza" }],
   }),
 })
 
-const STEP_META: Record<
-  BuilderStep,
-  { short: string; title: string; subtitle: string }
-> = {
-  1: {
-    short: "Đế bánh",
-    title: "Chọn đế bánh.",
-    subtitle: "Cán tay thủ công mỗi sáng — chọn độ giòn bạn thích.",
+const STEPS: {
+  id: BuilderStep
+  label: string
+  title: string
+  subtitle: string
+}[] = [
+  {
+    id: 1,
+    label: "Đế bánh",
+    title: "Bước 1: Chọn đế bánh",
+    subtitle: "Bột tươi ủ lạnh 48 giờ — chọn độ mỏng dày bạn yêu thích.",
   },
-  2: {
-    short: "Sốt",
-    title: "Phết lớp sốt.",
-    subtitle: "Chọn 1 loại sốt nền. Nhấn lại để bỏ chọn.",
+  {
+    id: 2,
+    label: "Sốt nền",
+    title: "Bước 2: Chọn sốt nền",
+    subtitle: "Phết 1 loại sốt lên mặt bánh. Nhấn lại để bỏ chọn.",
   },
-  3: {
-    short: "Phô mai",
-    title: "Rắc phô mai.",
-    subtitle: "Phô mai tươi phủ lên sốt — lò 450°C sẽ làm tan chảy.",
+  {
+    id: 3,
+    label: "Phô mai",
+    title: "Bước 3: Chọn phô mai",
+    subtitle: "Rắc lớp phô mai tươi tan chảy. Nhấn lại để bỏ chọn.",
   },
-  4: {
-    short: "Topping",
-    title: "Thêm topping.",
-    subtitle: "Nhấn để thả nguyên liệu rơi trực tiếp lên mặt bánh!",
+  {
+    id: 4,
+    label: "Topping",
+    title: "Bước 4: Chọn topping yêu thích",
+    subtitle: "Chỉ những nguyên liệu bạn chọn mới xuất hiện trực tiếp trên bánh 3D.",
   },
-}
-
-/** Smooth rolling number animation just like the reference video total */
-function useAnimatedNumber(target: number, durationMs = 260) {
-  const [display, setDisplay] = useState(target)
-  const prevRef = useRef(target)
-
-  useEffect(() => {
-    const startVal = prevRef.current
-    if (startVal === target) return
-    const startTime = performance.now()
-    let raf = 0
-
-    const tick = (now: number) => {
-      const progress = Math.min(1, (now - startTime) / durationMs)
-      const eased = 1 - (1 - progress) ** 3
-      const next = Math.round(startVal + (target - startVal) * eased)
-      setDisplay(next)
-      if (progress < 1) {
-        raf = requestAnimationFrame(tick)
-      } else {
-        prevRef.current = target
-      }
-    }
-
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [target, durationMs])
-
-  return display
-}
+  {
+    id: 5,
+    label: "Viền bánh",
+    title: "Bước 5: Chọn viền bánh",
+    subtitle: "Nâng cấp viền phô mai béo ngậy hoặc giữ viền nướng củi nguyên bản.",
+  },
+]
 
 function PizzaBuilderPage() {
   const { editItemId } = Route.useSearch()
@@ -164,115 +147,96 @@ function PizzaBuilderPage() {
   const queryClient = useQueryClient()
   const loggedIn = isLoggedIn()
   const { user: currentUser } = useAuth()
-  const canManageIngredients = Boolean(
+  const { selectedBranch, openPicker } = useBranch()
+
+  const isOpsUser = Boolean(
     loggedIn &&
       (currentUser?.is_superuser ||
-        currentUser?.role === "ADMIN" ||
-        currentUser?.role === "MERCHANT"),
+        ["ADMIN", "STORE_MANAGER", "STAFF"].includes(currentUser?.role ?? "")),
   )
 
-  // Quick Add Ingredient Modal state (Admin & Staff directly inside /builder!)
-  const [addOpen, setAddOpen] = useState(false)
-  const [newCat, setNewCat] = useState<IngredientCategory>("CRUST")
-  const [newName, setNewName] = useState("")
-  const [newPrice, setNewPrice] = useState("15000")
-  const [newImageUrl, setNewImageUrl] = useState("")
-  const [newLayerUrl, setNewLayerUrl] = useState("")
-  const addFileRef = useRef<HTMLInputElement | null>(null)
-
-  const openQuickAdd = (cat: IngredientCategory) => {
-    setNewCat(cat)
-    setNewName("")
-    setNewPrice(cat === "CRUST" ? "20000" : cat === "SAUCE" ? "15000" : "25000")
-    setNewImageUrl("")
-    setNewLayerUrl("")
-    if (addFileRef.current) addFileRef.current.value = ""
-    setAddOpen(true)
-  }
-
-  const quickUploadMutation = useMutation({
-    mutationFn: (file: File) => uploadIngredientImage(file, newCat, true),
-    onSuccess: (res) => {
-      setNewImageUrl(res.image_url)
-      setNewLayerUrl(res.layer_image_url)
-      toast.success("Đã tải ảnh & tách nền PNG trong suốt thành công!")
-    },
-    onError: (err) => {
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Tải ảnh thất bại (chỉ nhận JPG/PNG/WebP ≤ 5MB)")
-    },
-  })
-
-  const quickCreateIngMutation = useMutation({
-    mutationFn: () => {
-      const slug =
-        newName
-          .toLowerCase()
-          .normalize("NFD")
-          .replace(/[\u0300-\u036f]/g, "")
-          .replace(/[^a-z0-9]+/g, "_")
-          .replace(/^_|_$/g, "")
-          .slice(0, 48) || "custom_item"
-      return createIngredient({
-        name: newName.trim(),
-        category: newCat,
-        price: Math.max(0, Number(newPrice) || 0),
-        visual_key: slug,
-        color_hex: "#C84B2E",
-        image_url: newImageUrl || null,
-        layer_image_url: newLayerUrl || null,
-        is_available: true,
-        sort_order: 100,
-      })
-    },
-    onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ["ingredients"] })
-      queryClient.invalidateQueries({ queryKey: ["admin-ingredients"] })
-      setAddOpen(false)
-      toast.success(`Đã thêm "${created.name}" thành công!`)
-      if (created.category === "CRUST") setCrustId(created.id)
-      else if (created.category === "SAUCE") setSauceId(created.id)
-      else if (created.category === "CHEESE") setCheeseId(created.id)
-      else setToppingIds((prev) => [...prev, created.id])
-    },
-    onError: () => toast.error("Không thể thêm nguyên liệu mới"),
-  })
-
   const [step, setStep] = useState<BuilderStep>(1)
-  const [pizzaName, setPizzaName] = useState("Pizza Đế mỏng giòn")
+  const [pizzaName, setPizzaName] = useState("UnoPizza Tự Tạo")
   const [isCustomName, setIsCustomName] = useState(false)
   const [size, setSize] = useState<PizzaSize>("M")
-  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>("PICKUP")
-  const [quantity, setQuantity] = useState(1)
   const [crustId, setCrustId] = useState<string | null>(null)
+  const [borderId, setBorderId] = useState<string | null>(null)
   const [sauceId, setSauceId] = useState<string | null>(null)
   const [cheeseId, setCheeseId] = useState<string | null>(null)
   const [toppingIds, setToppingIds] = useState<string[]>([])
-  const [rotationDeg, setRotationDeg] = useState(0)
-  const [bakePhase, setBakePhase] = useState<BakePhase>("idle")
-  const [bakeCountdown, setBakeCountdown] = useState("01:02")
-  const [isBakedPreview, setIsBakedPreview] = useState(false)
+  const [quantity, setQuantity] = useState(1)
+  const [bakingPulse, setBakingPulse] = useState(0)
   const [initialized, setInitialized] = useState(false)
 
+  // Undo / Redo history stack
+  const [undoStack, setUndoStack] = useState<BuilderSnapshot[]>([])
+  const [redoStack, setRedoStack] = useState<BuilderSnapshot[]>([])
+  const currentSnapshotRef = useRef<BuilderSnapshot>({
+    size: "M",
+    crustId: null,
+    borderId: null,
+    sauceId: null,
+    cheeseId: null,
+    toppingIds: [],
+  })
+
+  useEffect(() => {
+    currentSnapshotRef.current = {
+      size,
+      crustId,
+      borderId,
+      sauceId,
+      cheeseId,
+      toppingIds,
+    }
+  }, [size, crustId, borderId, sauceId, cheeseId, toppingIds])
+
+  const pushHistory = useCallback(() => {
+    setUndoStack((prev) => [...prev.slice(-24), currentSnapshotRef.current])
+    setRedoStack([])
+  }, [])
+
+  const applySnapshot = useCallback((snap: BuilderSnapshot) => {
+    setSize(snap.size)
+    setCrustId(snap.crustId)
+    setBorderId(snap.borderId)
+    setSauceId(snap.sauceId)
+    setCheeseId(snap.cheeseId)
+    setToppingIds(snap.toppingIds)
+  }, [])
+
+  const handleUndo = () => {
+    if (undoStack.length === 0) return
+    const prevSnap = undoStack[undoStack.length - 1]
+    setUndoStack((s) => s.slice(0, -1))
+    setRedoStack((r) => [...r, currentSnapshotRef.current])
+    applySnapshot(prevSnap)
+  }
+
+  const handleRedo = () => {
+    if (redoStack.length === 0) return
+    const nextSnap = redoStack[redoStack.length - 1]
+    setRedoStack((r) => r.slice(0, -1))
+    setUndoStack((s) => [...s, currentSnapshotRef.current])
+    applySnapshot(nextSnap)
+  }
+
   const ingredientsQuery = useQuery({
-    queryKey: ["ingredients"],
-    queryFn: () => fetchIngredients(false),
+    queryKey: ["builder-ingredients"],
+    queryFn: () => fetchIngredients(),
   })
 
   const instantCartQuery = useQuery({
     queryKey: ["cart", "INSTANT"],
     queryFn: async () =>
       (await CartsService.getMyCart({ path: { cart_type: "INSTANT" } })).data,
-    enabled: Boolean(editItemId) && loggedIn,
+    enabled: Boolean(editItemId && loggedIn),
   })
 
   const ingredients = ingredientsQuery.data?.data ?? []
 
   const byCategory = useMemo(() => {
-    const map: Record<string, IngredientItem[]> = {
+    const map: Record<IngredientCategory, IngredientItem[]> = {
       CRUST: [],
       SAUCE: [],
       CHEESE: [],
@@ -280,61 +244,109 @@ function PizzaBuilderPage() {
       VEGGIE: [],
     }
     for (const ing of ingredients) {
-      if (map[ing.category]) {
+      if (ing.is_available && map[ing.category]) {
         map[ing.category].push(ing)
       }
     }
     return map
   }, [ingredients])
 
+  // Split CRUST ingredients into base crusts vs stuffed borders (e.g. cheese_burst)
+  const baseCrusts = useMemo(
+    () =>
+      byCategory.CRUST.filter(
+        (c) =>
+          !c.visual_key.toLowerCase().includes("burst") &&
+          !c.name.toLowerCase().includes("viền"),
+      ),
+    [byCategory.CRUST],
+  )
+  const borderOptions = useMemo(
+    () =>
+      byCategory.CRUST.filter(
+        (c) =>
+          c.visual_key.toLowerCase().includes("burst") ||
+          c.name.toLowerCase().includes("viền"),
+      ),
+    [byCategory.CRUST],
+  )
+
   const ingById = useMemo(
     () => new Map(ingredients.map((i) => [i.id, i])),
     [ingredients],
   )
 
+  // Initialize: default to ONLY base crust (0 toppings, 0 sauce, 0 extra cheese) OR hydrate from cart editItemId
   useEffect(() => {
-    if (ingredients.length === 0) return
-
-    if (editItemId && instantCartQuery.data) {
-      const target = instantCartQuery.data.items?.find(
-        (it) => it.id === editItemId,
+    if (initialized || ingredients.length === 0) return
+    if (editItemId) {
+      const cartItem = instantCartQuery.data?.items?.find(
+        (i) => i.id === editItemId,
       )
-      const cfg = (target as { custom_config?: CustomPizzaConfig } | undefined)
-        ?.custom_config
-      if (cfg && cfg.is_custom_builder) {
-        setPizzaName(cfg.pizza_name || "UnoPizza Tự Tạo")
-        setIsCustomName(true)
-        setSize(cfg.size || "M")
-        setQuantity(target?.quantity ?? 1)
-        const cIng = cfg.ingredients.find((i) => i.category === "CRUST")
-        const sIng = cfg.ingredients.find((i) => i.category === "SAUCE")
-        const chIng = cfg.ingredients.find((i) => i.category === "CHEESE")
-        const tIngs = cfg.ingredients.filter(
-          (i) => i.category === "MEAT" || i.category === "VEGGIE",
-        )
-        setCrustId(cIng?.id ?? byCategory.CRUST[0]?.id ?? null)
-        setSauceId(sIng?.id ?? null)
-        setCheeseId(chIng?.id ?? null)
-        setToppingIds(tIngs.map((t) => t.id))
-        setInitialized(true)
-        return
+      if (!cartItem) {
+        if (instantCartQuery.isLoading) return
+      } else {
+        const cfg = (
+          cartItem as { custom_config?: CustomPizzaConfig | null }
+        ).custom_config
+        if (cfg?.is_custom_builder) {
+          setPizzaName(cfg.pizza_name || "UnoPizza Tự Tạo")
+          setIsCustomName(true)
+          setSize(cfg.size || "M")
+          setQuantity(cartItem.quantity)
+          const crustIng = cfg.ingredients.find((i) => i.category === "CRUST")
+          if (crustIng) {
+            const isBorder =
+              crustIng.visual_key.toLowerCase().includes("burst") ||
+              crustIng.name.toLowerCase().includes("viền")
+            if (isBorder) {
+              setBorderId(crustIng.id)
+              setCrustId(baseCrusts[0]?.id ?? null)
+            } else {
+              setCrustId(crustIng.id)
+              setBorderId(null)
+            }
+          }
+          const sauceIng = cfg.ingredients.find((i) => i.category === "SAUCE")
+          const cheeseIng = cfg.ingredients.find((i) => i.category === "CHEESE")
+          const tops = cfg.ingredients
+            .filter((i) => i.category === "MEAT" || i.category === "VEGGIE")
+            .map((i) => i.id)
+          setSauceId(sauceIng?.id ?? null)
+          setCheeseId(cheeseIng?.id ?? null)
+          setToppingIds(tops)
+          setInitialized(true)
+          return
+        }
       }
     }
 
-    if (!initialized && !editItemId) {
-      const defaultCrust =
-        byCategory.CRUST.find((c) => c.visual_key === "thin_crust") ??
-        byCategory.CRUST[0]
-      setCrustId(defaultCrust?.id ?? null)
-      setSauceId(null)
-      setCheeseId(null)
-      setInitialized(true)
-    }
-  }, [ingredients, editItemId, instantCartQuery.data, initialized, byCategory])
+    // Fresh builder: ONLY default base crust, 0 toppings, 0 sauce, 0 cheese
+    const defaultCrust =
+      baseCrusts.find((c) => c.visual_key === "thin_crust") ??
+      baseCrusts[0] ??
+      byCategory.CRUST[0] ??
+      null
+    setCrustId(defaultCrust?.id ?? null)
+    setBorderId(null)
+    setSauceId(null)
+    setCheeseId(null)
+    setToppingIds([])
+    setInitialized(true)
+  }, [
+    initialized,
+    ingredients,
+    editItemId,
+    instantCartQuery.data,
+    instantCartQuery.isLoading,
+    baseCrusts,
+    byCategory.CRUST,
+  ])
 
-  const selectedCrust = crustId ? ingById.get(crustId) ?? null : null
-  const selectedSauce = sauceId ? ingById.get(sauceId) ?? null : null
-  const selectedCheese = cheeseId ? ingById.get(cheeseId) ?? null : null
+  const selectedCrust = crustId ? (ingById.get(crustId) ?? null) : null
+  const selectedBorder = borderId ? (ingById.get(borderId) ?? null) : null
+  const selectedSauce = sauceId ? (ingById.get(sauceId) ?? null) : null
+  const selectedCheese = cheeseId ? (ingById.get(cheeseId) ?? null) : null
   const selectedToppings = useMemo(
     () =>
       toppingIds
@@ -343,7 +355,6 @@ function PizzaBuilderPage() {
     [toppingIds, ingById],
   )
 
-  // Auto-update dish name to match the selected ingredients (unless user manually edited it)
   useEffect(() => {
     if (!initialized || isCustomName) return
     setPizzaName(
@@ -363,135 +374,198 @@ function PizzaBuilderPage() {
     selectedToppings,
   ])
 
-  const toppingSnapshots: CustomPizzaIngredientSnapshot[] = useMemo(
-    () =>
-      selectedToppings.map((t) => ({
-        id: t.id,
-        name: t.name,
-        category: t.category,
-        price: t.price,
-        visual_key: t.visual_key,
-        color_hex: t.color_hex,
-        image_url: t.image_url,
-        layer_image_url: t.layer_image_url,
-      })),
-    [selectedToppings],
-  )
+  // Exact mapping to 3D Canvas (blankCanvasMode=true -> ZERO auto toppings!)
+  const builder3DProps = useMemo(() => {
+    let crust3D: PizzaCrust3D = "thin"
+    if (selectedBorder) {
+      const bKey = selectedBorder.visual_key.toLowerCase()
+      const bName = selectedBorder.name.toLowerCase()
+      crust3D =
+        bKey.includes("sausage") || bName.includes("xúc xích")
+          ? "sausage"
+          : "cheese"
+    } else if (selectedCrust) {
+      const cKey = selectedCrust.visual_key.toLowerCase()
+      const cName = selectedCrust.name.toLowerCase()
+      if (cKey.includes("thick") || cKey.includes("original") || cName.includes("dày") || cName.includes("truyền thống")) {
+        crust3D = "thick"
+      } else {
+        crust3D = "thin"
+      }
+    }
+
+    const sauces3D: PizzaSauce3D[] = []
+    if (selectedSauce) {
+      const sKey = selectedSauce.visual_key.toLowerCase()
+      if (sKey.includes("pesto")) sauces3D.push("pesto")
+      else if (sKey.includes("bbq")) sauces3D.push("bbq")
+      else if (sKey.includes("cream")) sauces3D.push("cream")
+      else sauces3D.push("tomato")
+    }
+
+    const toppingSet = new Set<ToppingKey3D>()
+    if (selectedCheese) {
+      toppingSet.add("extra_cheese")
+    }
+    for (const t of selectedToppings) {
+      const k = t.visual_key.toLowerCase()
+      const n = t.name.toLowerCase()
+      if (k.includes("pepperoni")) toppingSet.add("pepperoni")
+      else if (k.includes("sausage") || k.includes("beef") || k.includes("chicken"))
+        toppingSet.add("sausage")
+      else if (k.includes("ham") || k.includes("bacon")) toppingSet.add("ham")
+      else if (k.includes("seafood") || k.includes("shrimp") || n.includes("tôm"))
+        toppingSet.add("shrimp")
+      else if (k.includes("mushroom") || n.includes("nấm"))
+        toppingSet.add("mushroom")
+      else if (k.includes("onion") || n.includes("hành")) toppingSet.add("onion")
+      else if (k.includes("bell_pepper") || n.includes("ớt chuông"))
+        toppingSet.add("bell_pepper")
+      else if (k.includes("olive") || n.includes("ô liu")) toppingSet.add("olive")
+      else if (k.includes("basil") || n.includes("húng quế"))
+        toppingSet.add("basil")
+      else if (k.includes("pineapple") || k.includes("corn") || n.includes("dứa"))
+        toppingSet.add("pineapple")
+    }
+
+    return {
+      crust3D,
+      sauces3D,
+      toppings3D: Array.from(toppingSet),
+    }
+  }, [selectedCrust, selectedBorder, selectedSauce, selectedCheese, selectedToppings])
 
   const sizeInfo =
     PIZZA_SIZE_OPTIONS.find((s) => s.size === size) ?? PIZZA_SIZE_OPTIONS[1]
 
-  const deliveryFeePreview = deliveryMode === "DELIVERY" ? 18_000 : 0
+  // Active crust sent to backend: if border (cheese_burst) is selected, use it as the CRUST ingredient; otherwise use selectedCrust
+  const effectiveCrustForCart = selectedBorder ?? selectedCrust
 
   const unitPrice = useMemo(() => {
     const ingSum =
-      (selectedCrust?.price ?? 0) +
+      (effectiveCrustForCart?.price ?? 0) +
       (selectedSauce?.price ?? 0) +
       (selectedCheese?.price ?? 0) +
       selectedToppings.reduce((acc, t) => acc + t.price, 0)
     return CUSTOM_PIZZA_BASE_PRICE + sizeInfo.price + ingSum
-  }, [selectedCrust, selectedSauce, selectedCheese, selectedToppings, sizeInfo])
+  }, [
+    effectiveCrustForCart,
+    selectedSauce,
+    selectedCheese,
+    selectedToppings,
+    sizeInfo.price,
+  ])
 
-  const totalPrice = unitPrice * quantity + deliveryFeePreview
-  const animatedTotal = useAnimatedNumber(totalPrice)
+  const totalPrice = unitPrice * quantity
+
+  // Completion progress (5 steps)
+  const completedStepsCount = [
+    Boolean(selectedCrust),
+    Boolean(selectedSauce),
+    Boolean(selectedCheese),
+    selectedToppings.length > 0,
+    Boolean(selectedBorder || step === 5),
+  ].filter(Boolean).length
 
   const toggleTopping = (id: string) => {
+    pushHistory()
     setToppingIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
     )
   }
 
   const handleReset = () => {
+    pushHistory()
     const defaultCrust =
-      byCategory.CRUST.find((c) => c.visual_key === "thin_crust") ??
-      byCategory.CRUST[0]
-    setPizzaName("Pizza Đế mỏng giòn")
+      baseCrusts.find((c) => c.visual_key === "thin_crust") ??
+      baseCrusts[0] ??
+      null
     setIsCustomName(false)
     setSize("M")
-    setQuantity(1)
     setCrustId(defaultCrust?.id ?? null)
+    setBorderId(null)
     setSauceId(null)
     setCheeseId(null)
     setToppingIds([])
-    setRotationDeg(0)
-    setIsBakedPreview(false)
-    setBakePhase("idle")
+    setQuantity(1)
     setStep(1)
-    toast.info("Đã đặt lại về đế bánh nguyên bản")
+    toast.info("Đã đặt lại về đế bánh nguyên bản (0 topping)")
   }
 
   const savePizzaMutation = useMutation({
     mutationFn: async () => {
       const allIds = [
-        ...(crustId ? [crustId] : []),
-        ...(sauceId ? [sauceId] : []),
-        ...(cheeseId ? [cheeseId] : []),
+        ...(effectiveCrustForCart ? [effectiveCrustForCart.id] : []),
+        ...(selectedSauce ? [selectedSauce.id] : []),
+        ...(selectedCheese ? [selectedCheese.id] : []),
         ...toppingIds,
       ]
       if (editItemId) {
         return updateCustomPizzaInCart(editItemId, {
-          pizza_name: pizzaName.trim() || "UnoPizza #101",
+          pizza_name: pizzaName.trim() || "UnoPizza Tự Tạo",
           size,
           ingredient_ids: allIds,
           quantity,
         })
       }
+      if (!selectedBranch) {
+        openPicker(
+          "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi thêm bánh tự tạo vào giỏ hàng.",
+        )
+        throw new Error("Vui lòng chọn chi nhánh UnoPizza trước.")
+      }
       return addCustomPizzaToCart({
-        pizza_name: pizzaName.trim() || "UnoPizza #101",
+        pizza_name: pizzaName.trim() || "UnoPizza Tự Tạo",
         size,
         ingredient_ids: allIds,
         quantity,
-        replace_cart: true,
+        store_id: selectedBranch.id,
+        replace_cart: false,
       })
     },
     onSuccess: () => {
+      setBakingPulse((n) => n + 1)
       queryClient.invalidateQueries({ queryKey: ["cart"] })
-      setBakePhase("boxing")
-      setIsBakedPreview(true)
-      window.setTimeout(() => {
-        setBakePhase("idle")
-        toast.success(
-          editItemId
-            ? `${pizzaName} đã được lưu & nướng lại!`
-            : `${pizzaName} đã đóng hộp và thêm vào giỏ hàng!`,
-        )
-        window.dispatchEvent(new CustomEvent("unopizza:open-cart"))
-        if (editItemId) {
-          navigate({ to: "/builder", search: { editItemId: undefined } })
-        }
-      }, 950)
+      toast.success(
+        editItemId
+          ? `Đã cập nhật "${pizzaName}" trong giỏ hàng!`
+          : `Đã thêm "${pizzaName}" vào giỏ hàng!`,
+      )
+      if (editItemId) {
+        navigate({ to: "/builder", search: {}, replace: true })
+      }
+      window.dispatchEvent(new CustomEvent("unopizza:open-cart"))
     },
     onError: (err) => {
-      setBakePhase("idle")
+      const status = err instanceof AxiosError ? err.response?.status : undefined
       const detail =
         err instanceof AxiosError
           ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Không thể thêm pizza vào giỏ hàng")
+          : err instanceof Error
+            ? err.message
+            : undefined
+      toast.error(detail || "Không thể lưu bánh vào giỏ hàng")
+      if (status === 409) {
+        openPicker(
+          detail ||
+            "Giỏ hàng đang gắn với chi nhánh khác. Vui lòng chọn lại chi nhánh phù hợp.",
+        )
+      }
     },
   })
 
-  const handleBakeAndAdd = () => {
+  const handleSubmitCart = () => {
     if (!loggedIn) {
-      toast.info("Vui lòng đăng nhập để nướng & thêm pizza vào giỏ hàng")
-      navigate({ to: "/login" })
+      toast.info("Vui lòng đăng nhập để thêm Pizza tự tạo vào giỏ hàng")
+      navigate({ to: "/login", search: { redirect: "/builder" } })
       return
     }
-    if (!crustId) {
-      toast.warning("Vui lòng chọn loại đế bánh trước khi nướng")
+    if (!effectiveCrustForCart) {
+      toast.error("Vui lòng chọn đế bánh trước khi thêm vào giỏ")
       setStep(1)
       return
     }
-    // 2-stage video animation: Baking (countdown) -> Boxing (3D box lid close) -> Cart
-    setBakePhase("baking")
-    setIsBakedPreview(false)
-    setBakeCountdown("01:02")
-    window.setTimeout(() => setBakeCountdown("00:34"), 350)
-    window.setTimeout(() => setBakeCountdown("00:11"), 700)
-    window.setTimeout(() => {
-      setBakeCountdown("00:00")
-      savePizzaMutation.mutate()
-    }, 1050)
+    savePizzaMutation.mutate()
   }
 
   if (ingredientsQuery.isError) {
@@ -503,22 +577,11 @@ function PizzaBuilderPage() {
     )
   }
 
-  const stepCounts: Record<BuilderStep, number> = {
-    1: crustId ? 1 : 0,
-    2: sauceId ? 1 : 0,
-    3: cheeseId ? 1 : 0,
-    4: toppingIds.length,
-  }
+  const activeStepMeta = STEPS.find((s) => s.id === step) ?? STEPS[0]
 
-  const boxSummaryLines = [
-    selectedSauce ? parseIngredientLabel(selectedSauce.name).vi : null,
-    selectedCheese ? parseIngredientLabel(selectedCheese.name).vi : null,
-    ...selectedToppings.map((t) => parseIngredientLabel(t.name).vi),
-  ].filter((x): x is string => Boolean(x))
-
-  const renderIngredientCard = (
+  const renderCard = (
     ing: IngredientItem,
-    selected: boolean,
+    isSelected: boolean,
     onClick: () => void,
   ) => {
     const label = parseIngredientLabel(ing.name)
@@ -527,32 +590,29 @@ function PizzaBuilderPage() {
         key={ing.id}
         type="button"
         onClick={onClick}
-        className={`group relative flex flex-col items-center gap-1 rounded-xl border p-2.5 text-center transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md active:scale-95 ${
-          selected
-            ? "border-[#C84B2E] bg-[#FFF4F0] ring-2 ring-[#C84B2E]/25"
-            : "border-[#EAE0D2] bg-white hover:border-[#D9A77A]"
+        className={`group relative flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-center transition-all duration-150 ${
+          isSelected
+            ? "border-[#D9362B] bg-[#FFF2EE] shadow-sm ring-1 ring-[#D9362B]"
+            : "border-[#E6D3BF] bg-white hover:-translate-y-0.5 hover:border-[#C99A56] hover:bg-[#FFFBF5]"
         }`}
       >
-        {selected && (
-          <span className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full bg-[#C84B2E] text-white shadow-xs animate-in zoom-in-50 duration-150">
-            <Check className="size-2.5 stroke-[3]" />
+        {isSelected && (
+          <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-[#D9362B] text-white shadow-xs">
+            <Check className="size-3" />
           </span>
         )}
-        <IngredientThumb
-          visualKey={ing.visual_key}
-          colorHex={ing.color_hex}
-          imageUrl={ing.image_url}
-          name={label.vi}
-        />
-        <span className="mt-0.5 line-clamp-2 text-[11px] font-bold leading-tight text-[#2F1E16]">
+        <div className="flex size-12 items-center justify-center overflow-hidden rounded-full border border-[#F0E2D2] bg-[#FFF8F0]">
+          <IngredientThumb
+            visualKey={ing.visual_key}
+            colorHex={ing.color_hex}
+            imageUrl={ing.image_url}
+            name={label.vi}
+          />
+        </div>
+        <span className="line-clamp-2 text-xs font-bold leading-snug text-[#241B18]">
           {label.vi}
         </span>
-        {label.en && (
-          <span className="line-clamp-1 text-[9px] leading-tight text-[#9A7F6A]">
-            {label.en}
-          </span>
-        )}
-        <span className="text-[10px] font-semibold text-[#C84B2E]">
+        <span className="text-[11px] font-bold text-[#D9362B]">
           {ing.price > 0 ? `+${formatVnd(ing.price)}` : "Miễn phí"}
         </span>
       </button>
@@ -560,403 +620,215 @@ function PizzaBuilderPage() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5">
-      {/* 3-COLUMN WORKSPACE MATCHED TO unopizza.mp4 */}
-      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[275px_minmax(0,1fr)_375px] xl:grid-cols-[290px_minmax(0,1fr)_405px]">
-        {/* ================= LEFT COLUMN: YOUR CREATION (RECEIPT TICKET) ================= */}
-        <aside className="rounded-2xl border border-[#E6D9C6] bg-[#FFFDF9] p-5 shadow-[0_8px_30px_rgba(47,30,22,0.06)] lg:sticky lg:top-20">
-          <div className="border-b border-dashed border-[#E0D1BC] pb-3">
-            <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A5B36]">
-              UNOPIZZA · {editItemId ? "CHỈNH SỬA" : "ĐƠN HÀNG #101"}
-            </p>
-            <h1 className="mt-0.5 font-serif text-2xl font-bold text-[#2F1E16]">
-              {editItemId ? "Đang chỉnh sửa" : "Chiếc bánh của bạn"}
-            </h1>
-          </div>
-
-          {/* Pizza Name + Size S/M/L */}
-          <div className="mt-3.5 space-y-3">
-            <Input
-              aria-label="Tên chiếc pizza"
-              value={pizzaName}
-              onChange={(e) => {
-                const v = e.target.value
-                setPizzaName(v)
-                setIsCustomName(v.trim().length > 0)
-              }}
-              maxLength={80}
-              className="h-8 border-[#E6D9C6] bg-white text-xs font-semibold text-[#2F1E16]"
-            />
-            <div className="grid grid-cols-3 gap-1.5">
-              {PIZZA_SIZE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.size}
-                  type="button"
-                  onClick={() => setSize(opt.size)}
-                  className={`rounded-lg border px-2 py-1.5 text-center transition ${
-                    size === opt.size
-                      ? "border-[#C84B2E] bg-[#C84B2E] text-white shadow-xs"
-                      : "border-[#E6D9C6] bg-white text-[#3B261D] hover:border-[#C84B2E]/50"
-                  }`}
-                >
-                  <div className="text-[11px] font-bold">{opt.label}</div>
-                  <div
-                    className={`text-[9px] ${
-                      size === opt.size ? "text-orange-100" : "text-[#8C6D56]"
-                    }`}
-                  >
-                    {opt.diameter}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Receipt Line Items */}
-          <div className="mt-4 space-y-2.5 border-y border-dashed border-[#E0D1BC] py-3.5 text-xs">
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#9A7F6A]">
-                ĐẾ BÁNH &amp; CỠ BÁNH
-              </p>
-              <div className="mt-0.5 flex items-center justify-between text-[#2F1E16]">
-                <span className="font-medium">
-                  {selectedCrust
-                    ? parseIngredientLabel(selectedCrust.name).vi
-                    : "Chưa chọn"}{" "}
-                  ({size})
-                </span>
-                <span className="font-semibold">
-                  {formatVnd(
-                    CUSTOM_PIZZA_BASE_PRICE +
-                      sizeInfo.price +
-                      (selectedCrust?.price ?? 0),
-                  )}
-                </span>
-              </div>
-            </div>
-
-            {selectedSauce && (
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#9A7F6A]">
-                  SỐT NỀN
-                </p>
-                <div className="mt-0.5 flex items-center justify-between text-[#2F1E16]">
-                  <span className="font-medium">
-                    {parseIngredientLabel(selectedSauce.name).vi}
-                  </span>
-                  <span className="font-semibold">
-                    {selectedSauce.price > 0
-                      ? `+${formatVnd(selectedSauce.price)}`
-                      : "0đ"}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {selectedCheese && (
-              <div>
-                <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#9A7F6A]">
-                  PHÔ MAI
-                </p>
-                <div className="mt-0.5 flex items-center justify-between text-[#2F1E16]">
-                  <span className="font-medium">
-                    {parseIngredientLabel(selectedCheese.name).vi}
-                  </span>
-                  <span className="font-semibold">
-                    {selectedCheese.price > 0
-                      ? `+${formatVnd(selectedCheese.price)}`
-                      : "0đ"}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div>
-              <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#9A7F6A]">
-                TOPPING ĐÃ CHỌN ({selectedToppings.length})
-              </p>
-              {selectedToppings.length === 0 ? (
-                <p className="mt-1 italic text-[#A08A78]">
-                  Chọn topping ở cột phải để thả lên bánh
-                </p>
-              ) : (
-                <ul className="mt-1 max-h-36 space-y-1 overflow-y-auto pr-1">
-                  {selectedToppings.map((t) => (
-                    <li
-                      key={t.id}
-                      className="flex items-center justify-between gap-2 text-[#2F1E16]"
-                    >
-                      <span className="truncate font-medium">
-                        {parseIngredientLabel(t.name).vi}
-                      </span>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <span className="font-semibold text-[#C84B2E]">
-                          +{formatVnd(t.price)}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Bỏ ${t.name}`}
-                          onClick={() => toggleTopping(t.id)}
-                          className="rounded-full p-0.5 text-[#8C7362] hover:bg-[#F3E6D5] hover:text-[#C84B2E]"
-                        >
-                          <X className="size-3" />
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+    <div className="space-y-5 pb-24 font-sans text-[#241B18]">
+      {/* ================= KHU VỰC 1: THÔNG TIN PIZZA & TIẾN TRÌNH ================= */}
+      <section className="rounded-3xl border border-[#E6D3BF] bg-gradient-to-r from-[#241B18] via-[#4A1C16] to-[#922820] p-5 text-white shadow-lg">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex-1 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="gap-1 bg-amber-400 font-extrabold text-[#241B18] hover:bg-amber-400">
+                <ChefHat className="size-3.5" />
+                LIVE PIZZA BUILDER
+              </Badge>
+              <span className="text-xs font-medium text-amber-100/90">
+                Giá cơ bản: <strong>{formatVnd(CUSTOM_PIZZA_BASE_PRICE)}</strong>{" "}
+                · Bước {step}/5
+              </span>
+              {editItemId && (
+                <Badge className="bg-emerald-500 text-xs font-bold text-white">
+                  Đang chỉnh sửa bánh trong giỏ
+                </Badge>
               )}
             </div>
-          </div>
 
-          {/* Pickup / Delivery toggle (matched to video 00:33-00:34) */}
-          <div className="mt-3.5 grid grid-cols-2 gap-1 rounded-xl bg-[#F3EAD9] p-1 text-[11px] font-semibold">
-            <button
-              type="button"
-              onClick={() => setDeliveryMode("PICKUP")}
-              className={`rounded-lg py-1.5 transition ${
-                deliveryMode === "PICKUP"
-                  ? "bg-white text-[#2F1E16] shadow-xs"
-                  : "text-[#7A5C48] hover:text-[#2F1E16]"
-              }`}
-            >
-              Nhận tại quán
-            </button>
-            <button
-              type="button"
-              onClick={() => setDeliveryMode("DELIVERY")}
-              className={`rounded-lg py-1.5 transition ${
-                deliveryMode === "DELIVERY"
-                  ? "bg-white text-[#2F1E16] shadow-xs"
-                  : "text-[#7A5C48] hover:text-[#2F1E16]"
-              }`}
-            >
-              Giao hàng +18k
-            </button>
-          </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                value={pizzaName}
+                onChange={(e) => {
+                  setPizzaName(e.target.value)
+                  setIsCustomName(true)
+                }}
+                maxLength={80}
+                aria-label="Tên chiếc Pizza của bạn"
+                className="h-10 max-w-sm border-white/25 bg-white/10 text-base font-extrabold text-white placeholder:text-white/60 focus-visible:ring-amber-300"
+                placeholder="Đặt tên cho chiếc Pizza của bạn..."
+              />
 
-          {/* Quantity + Rolling Total */}
-          <div className="mt-3 flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#7A5C48]">
-              Số lượng
-            </span>
-            <div className="flex items-center gap-1.5">
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                className="size-6 border-[#DFCBB2]"
-                disabled={quantity <= 1}
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-              >
-                <Minus className="size-3" />
-              </Button>
-              <span className="w-5 text-center text-xs font-bold text-[#2F1E16]">
-                {quantity}
-              </span>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                className="size-6 border-[#DFCBB2]"
-                onClick={() => setQuantity((q) => q + 1)}
-              >
-                <Plus className="size-3" />
-              </Button>
+              {/* Size Selector S / M / L */}
+              <div className="flex items-center gap-1.5 rounded-xl bg-black/25 p-1">
+                {PIZZA_SIZE_OPTIONS.map((opt) => {
+                  const active = size === opt.size
+                  return (
+                    <button
+                      key={opt.size}
+                      type="button"
+                      onClick={() => {
+                        pushHistory()
+                        setSize(opt.size)
+                      }}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? "bg-amber-400 text-[#241B18] shadow-xs"
+                          : "text-amber-100 hover:bg-white/10"
+                      }`}
+                    >
+                      {opt.label} ({opt.diameter})
+                      {opt.price > 0 ? ` +${Math.round(opt.price / 1000)}K` : ""}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
 
-          <div className="mt-3.5 flex items-baseline justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#8C6D56]">
-              TỔNG CỘNG
-            </span>
-            <span
-              data-testid="builder-total-price"
-              className="font-serif text-2xl font-extrabold text-[#2F1E16]"
-            >
-              {formatVnd(animatedTotal)}
-            </span>
-          </div>
-
-          {canManageIngredients ? (
-            <div className="mt-4 space-y-2.5 rounded-xl border border-[#C84B2E]/25 bg-[#FFF5F0] p-3 text-xs text-[#5C3D2E]">
-              <p className="font-bold text-[#C84B2E]">
-                Chế độ Xem trước &amp; Quản lý (
-                {currentUser?.is_superuser || currentUser?.role === "ADMIN"
-                  ? "Admin"
-                  : "Nhân viên"}
-                )
-              </p>
-              <p className="leading-relaxed text-[#7A5C48]">
-                Tài khoản nội bộ không đặt hàng hay thêm vào giỏ. Hãy bấm các ô{" "}
-                <strong>+ Thêm</strong> ở cột bên phải để thêm Đế bánh, Sốt,
-                Phô mai hoặc Topping mới.
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                className="w-full rounded-xl bg-[#C84B2E] font-bold text-white hover:bg-[#AE3C21]"
-                onClick={() =>
-                  navigate({
-                    to:
-                      currentUser?.is_superuser || currentUser?.role === "ADMIN"
-                        ? "/admin"
-                        : "/merchant",
-                  })
-                }
-              >
-                Mở trang Quản lý Hình ảnh &amp; Giá →
-              </Button>
-            </div>
-          ) : (
-            <>
-              <Button
-                type="button"
-                size="lg"
-                disabled={bakePhase !== "idle" || savePizzaMutation.isPending}
-                onClick={handleBakeAndAdd}
-                className="mt-4 w-full gap-2 rounded-xl bg-[#C84B2E] py-5 text-sm font-bold text-white shadow-md transition hover:bg-[#AA3920]"
-              >
-                <Flame className="size-4" />
-                {bakePhase === "baking"
-                  ? "Baking..."
-                  : bakePhase === "boxing"
-                    ? "Boxing..."
-                    : editItemId
-                      ? "Lưu & Nướng lại →"
-                      : "Vào lò nướng →"}
-              </Button>
-              <p className="mt-2 text-center text-[10px] text-[#9A7F6A]">
-                Giảm ngay 30% khi áp mã{" "}
-                <strong className="text-[#C84B2E]">UNOPIZZA30</strong> lúc thanh
-                toán
-              </p>
-            </>
-          )}
-        </aside>
-
-        {/* ================= CENTER COLUMN: MADE BY YOU (LIVE PIZZA BOX) ================= */}
-        <section className="flex flex-col items-center justify-center py-2 text-center">
-          <h2 className="font-serif text-3xl font-bold tracking-tight text-[#2F1E16]">
-            {pizzaName}
-          </h2>
-          <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.18em] text-[#8C6D56]">
-            {selectedCrust
-              ? parseIngredientLabel(selectedCrust.name).vi
-              : "Đế truyền thống"}{" "}
-            · {sizeInfo.diameter}
-          </p>
-
-          <div className="my-5 w-full">
-            <LivePizzaCanvas
-              size={size}
-              crustKey={selectedCrust?.visual_key ?? "original_crust"}
-              crustLayerUrl={selectedCrust?.layer_image_url ?? null}
-              sauceKey={selectedSauce?.visual_key ?? null}
-              sauceLayerUrl={selectedSauce?.layer_image_url ?? null}
-              cheeseKey={selectedCheese?.visual_key ?? null}
-              cheeseLayerUrl={selectedCheese?.layer_image_url ?? null}
-              toppings={toppingSnapshots}
-              pizzaName={pizzaName}
-              crustLabel={
-                selectedCrust
-                  ? parseIngredientLabel(selectedCrust.name).vi
-                  : "Đế truyền thống"
-              }
-              summaryLines={boxSummaryLines}
-              rotationDeg={rotationDeg}
-              bakePhase={bakePhase}
-              bakeCountdown={bakeCountdown}
-              isBaked={isBakedPreview}
-            />
-          </div>
-
-          {/* Rotate / Preview / Reset controls below pizza box (matched to 00:28-00:32) */}
-          <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-[#7A5C48]">
+          {/* Undo / Redo / Reset + Progress */}
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
-              size="icon"
+              size="sm"
               variant="outline"
-              aria-label="Xoay pizza sang trái"
-              className="size-8 rounded-full border-[#DFCBB2] bg-white text-[#5C3D2E] hover:bg-[#FAF1E4]"
-              onClick={() => setRotationDeg((d) => d - 35)}
+              disabled={undoStack.length === 0}
+              onClick={handleUndo}
+              className="h-9 gap-1 border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+            >
+              <Undo2 className="size-3.5" />
+              Hoàn tác
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={redoStack.length === 0}
+              onClick={handleRedo}
+              className="h-9 gap-1 border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
+            >
+              <Redo2 className="size-3.5" />
+              Làm lại
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleReset}
+              className="h-9 gap-1 border-white/25 bg-white/10 text-xs font-semibold text-white hover:bg-white/20 hover:text-white"
             >
               <RotateCcw className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              size="icon"
-              variant="outline"
-              aria-label="Xoay pizza sang phải"
-              className="size-8 rounded-full border-[#DFCBB2] bg-white text-[#5C3D2E] hover:bg-[#FAF1E4]"
-              onClick={() => setRotationDeg((d) => d + 35)}
-            >
-              <RotateCw className="size-3.5" />
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 rounded-full border-[#DFCBB2] bg-white px-3 text-xs text-[#5C3D2E] hover:bg-[#FAF1E4]"
-              onClick={() => setIsBakedPreview((v) => !v)}
-            >
-              <Flame className="mr-1 size-3.5 text-[#C84B2E]" />
-              {isBakedPreview ? "Xem bột tươi" : "Xem sau khi nướng"}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 rounded-full px-3 text-xs text-[#8C6D56]"
-              onClick={handleReset}
-            >
               Đặt lại
             </Button>
           </div>
-          <p className="mt-2 text-[11px] text-[#9A7F6A]">
-            Nhấn nguyên liệu bên phải để thả rơi trực tiếp lên bánh · Xoay để
-            ngắm mọi góc độ
-          </p>
+        </div>
+
+        {/* 5-step progress bar */}
+        <div className="mt-4 space-y-1">
+          <div className="flex justify-between text-[11px] font-medium text-amber-100/85">
+            <span>Tiến trình hoàn thiện chiếc bánh của bạn</span>
+            <span>{completedStepsCount}/5 nhóm nguyên liệu</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-white/15">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-amber-300 to-orange-400 transition-all duration-300"
+              style={{ width: `${Math.max(20, (step / 5) * 100)}%` }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* ================= MAIN WORKSPACE: 3D STAGE + 5-STEP INGREDIENTS + SUMMARY ================= */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* KHU VỰC 2 – KHÔNG GIAN SÁNG TẠO PIZZA 3D */}
+        <section className="space-y-3 lg:col-span-5">
+          <div className="overflow-hidden rounded-3xl border border-[#E6D3BF] bg-white p-3 shadow-sm">
+            <Pizza3DCanvas
+              productName={pizzaName}
+              category="PIZZA_CUSTOM"
+              size={size}
+              crust={builder3DProps.crust3D}
+              sauces={builder3DProps.sauces3D}
+              toppings={builder3DProps.toppings3D}
+              bakingPulse={bakingPulse}
+              blankCanvasMode
+              heightClass="h-[380px] sm:h-[440px]"
+            />
+
+            {/* Live layer status badges directly synced to user selections */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 rounded-2xl border border-[#F0E2D2] bg-[#FFF8F0] p-3 text-xs">
+              <Badge variant="outline" className="border-[#DFCBB2] bg-white font-semibold text-[#241B18]">
+                Đế:{" "}
+                {selectedCrust
+                  ? parseIngredientLabel(selectedCrust.name).vi
+                  : "Chưa chọn"}
+              </Badge>
+              <Badge variant="outline" className="border-[#DFCBB2] bg-white font-semibold text-[#241B18]">
+                Sốt:{" "}
+                {selectedSauce
+                  ? parseIngredientLabel(selectedSauce.name).vi
+                  : "Chưa chọn"}
+              </Badge>
+              <Badge variant="outline" className="border-[#DFCBB2] bg-white font-semibold text-[#241B18]">
+                Phô mai:{" "}
+                {selectedCheese
+                  ? parseIngredientLabel(selectedCheese.name).vi
+                  : "Chưa chọn"}
+              </Badge>
+              <Badge className="bg-[#D9362B] font-bold text-white hover:bg-[#D9362B]">
+                Topping: {selectedToppings.length} món
+              </Badge>
+              {selectedBorder && (
+                <Badge className="bg-amber-500 font-bold text-[#241B18] hover:bg-amber-500">
+                  {parseIngredientLabel(selectedBorder.name).vi}
+                </Badge>
+              )}
+            </div>
+          </div>
         </section>
 
-        {/* ================= RIGHT COLUMN: CHOOSE INGREDIENTS ================= */}
-        <section className="rounded-2xl border border-[#E6D9C6] bg-[#FFFDF9] p-5 shadow-[0_8px_30px_rgba(47,30,22,0.06)]">
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#9A5B36]">
-            CHỌN NGUYÊN LIỆU TƯƠI
-          </p>
-          <h3 className="mt-0.5 font-serif text-2xl font-bold text-[#2F1E16]">
-            {STEP_META[step].title}
-          </h3>
-          <p className="mt-0.5 text-xs text-[#7A5C48]">
-            {STEP_META[step].subtitle}
-          </p>
-
-          {/* 4 Pill Tabs with Count Badges (matched to video 00:08–00:25) */}
-          <div className="mt-4 flex flex-wrap gap-1.5 border-b border-[#EFE3D3] pb-3.5">
-            {([1, 2, 3, 4] as BuilderStep[]).map((s) => {
-              const active = step === s
-              const cnt = stepCounts[s]
+        {/* KHU VỰC 3 – DANH SÁCH NGUYÊN LIỆU 5 BƯỚC */}
+        <section className="flex flex-col rounded-3xl border border-[#E6D3BF] bg-white p-5 shadow-sm lg:col-span-4">
+          {/* 5 Step Tabs */}
+          <div className="flex flex-wrap gap-1.5 border-b border-[#F3E5D5] pb-3">
+            {STEPS.map((s) => {
+              const active = step === s.id
+              const badgeCount =
+                s.id === 1
+                  ? selectedCrust
+                    ? 1
+                    : 0
+                  : s.id === 2
+                    ? selectedSauce
+                      ? 1
+                      : 0
+                    : s.id === 3
+                      ? selectedCheese
+                        ? 1
+                        : 0
+                      : s.id === 4
+                        ? selectedToppings.length
+                        : selectedBorder
+                          ? 1
+                          : 0
               return (
                 <button
-                  key={s}
+                  key={s.id}
                   type="button"
-                  onClick={() => setStep(s)}
-                  className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition ${
+                  onClick={() => setStep(s.id)}
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition ${
                     active
-                      ? "bg-[#C84B2E] text-white shadow-xs"
-                      : "bg-[#F3EAD9] text-[#5C3D2E] hover:bg-[#EAE0CE]"
+                      ? "bg-[#D9362B] text-white shadow-xs"
+                      : "bg-[#FFF4E5] text-[#5C3D2E] hover:bg-[#FDE5CC]"
                   }`}
                 >
-                  <span>{STEP_META[s].short}</span>
-                  {cnt > 0 && (
+                  <span>
+                    {s.id}. {s.label}
+                  </span>
+                  {badgeCount > 0 && (
                     <span
-                      className={`flex size-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                      className={`rounded-full px-1.5 text-[10px] font-extrabold ${
                         active
-                          ? "bg-white text-[#C84B2E]"
-                          : "bg-[#C84B2E]/15 text-[#C84B2E]"
+                          ? "bg-white/25 text-white"
+                          : "bg-[#D9362B] text-white"
                       }`}
                     >
-                      {cnt}
+                      {badgeCount}
                     </span>
                   )}
                 </button>
@@ -964,264 +836,348 @@ function PizzaBuilderPage() {
             })}
           </div>
 
-          {/* 3-Column Real Photo Ingredient Grid */}
-          <div className="mt-4">
+          <div className="mt-3.5">
+            <h2 className="text-lg font-extrabold tracking-tight text-[#241B18]">
+              {activeStepMeta.title}
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-500">
+              {activeStepMeta.subtitle}
+            </p>
+          </div>
+
+          {/* Step Content */}
+          <div className="mt-4 flex-1">
             {ingredientsQuery.isLoading ? (
-              <div className="grid grid-cols-3 gap-2.5">
-                {Array.from({ length: 6 }).map((_, idx) => (
+              <div className="grid grid-cols-2 gap-2.5">
+                {[1, 2, 3, 4].map((i) => (
                   <div
-                    key={idx}
-                    className="h-28 animate-pulse rounded-xl bg-[#F2E8DC]"
+                    key={i}
+                    className="h-28 animate-pulse rounded-2xl bg-stone-100"
                   />
                 ))}
               </div>
             ) : step === 1 ? (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                {byCategory.CRUST.map((ing) =>
-                  renderIngredientCard(ing, crustId === ing.id, () =>
-                    setCrustId(ing.id),
-                  ),
-                )}
-                {canManageIngredients && (
-                  <button
-                    type="button"
-                    onClick={() => openQuickAdd("CRUST")}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#C84B2E]/50 bg-[#FFF8F5] p-3 text-center text-[#C84B2E] transition hover:border-[#C84B2E] hover:bg-[#FFF0EA]"
-                  >
-                    <Plus className="size-6" />
-                    <span className="text-[11px] font-bold">Thêm đế bánh</span>
-                  </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                {baseCrusts.map((ing) =>
+                  renderCard(ing, crustId === ing.id, () => {
+                    pushHistory()
+                    setCrustId(ing.id)
+                  }),
                 )}
               </div>
             ) : step === 2 ? (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 {byCategory.SAUCE.map((ing) =>
-                  renderIngredientCard(ing, sauceId === ing.id, () =>
-                    setSauceId((prev) => (prev === ing.id ? null : ing.id)),
-                  ),
-                )}
-                {canManageIngredients && (
-                  <button
-                    type="button"
-                    onClick={() => openQuickAdd("SAUCE")}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#C84B2E]/50 bg-[#FFF8F5] p-3 text-center text-[#C84B2E] transition hover:border-[#C84B2E] hover:bg-[#FFF0EA]"
-                  >
-                    <Plus className="size-6" />
-                    <span className="text-[11px] font-bold">Thêm sốt mới</span>
-                  </button>
+                  renderCard(ing, sauceId === ing.id, () => {
+                    pushHistory()
+                    setSauceId((prev) => (prev === ing.id ? null : ing.id))
+                  }),
                 )}
               </div>
             ) : step === 3 ? (
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-2 gap-2.5">
                 {byCategory.CHEESE.map((ing) =>
-                  renderIngredientCard(ing, cheeseId === ing.id, () =>
-                    setCheeseId((prev) => (prev === ing.id ? null : ing.id)),
-                  ),
-                )}
-                {canManageIngredients && (
-                  <button
-                    type="button"
-                    onClick={() => openQuickAdd("CHEESE")}
-                    className="flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 border-dashed border-[#C84B2E]/50 bg-[#FFF8F5] p-3 text-center text-[#C84B2E] transition hover:border-[#C84B2E] hover:bg-[#FFF0EA]"
-                  >
-                    <Plus className="size-6" />
-                    <span className="text-[11px] font-bold">Thêm phô mai</span>
-                  </button>
+                  renderCard(ing, cheeseId === ing.id, () => {
+                    pushHistory()
+                    setCheeseId((prev) => (prev === ing.id ? null : ing.id))
+                  }),
                 )}
               </div>
-            ) : (
-              <div className="max-h-[430px] space-y-4 overflow-y-auto pr-1">
+            ) : step === 4 ? (
+              <div className="max-h-[380px] space-y-4 overflow-y-auto pr-1">
                 <div>
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#C84B2E]">
+                  <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[#922820]">
                     Thịt &amp; Hải sản ({byCategory.MEAT.length})
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {byCategory.MEAT.map((ing) =>
-                      renderIngredientCard(
-                        ing,
-                        toppingIds.includes(ing.id),
-                        () => toggleTopping(ing.id),
+                      renderCard(ing, toppingIds.includes(ing.id), () =>
+                        toggleTopping(ing.id),
                       ),
-                    )}
-                    {canManageIngredients && (
-                      <button
-                        type="button"
-                        onClick={() => openQuickAdd("MEAT")}
-                        className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#C84B2E]/50 bg-[#FFF8F5] p-2.5 text-center text-[#C84B2E] transition hover:border-[#C84B2E]"
-                      >
-                        <Plus className="size-5" />
-                        <span className="text-[10px] font-bold">Thêm thịt</span>
-                      </button>
                     )}
                   </div>
                 </div>
-
                 <div>
-                  <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#2E7D32]">
-                    Rau củ &amp; Thảo mộc ({byCategory.VEGGIE.length})
+                  <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">
+                    Rau củ &amp; Nấm tươi ({byCategory.VEGGIE.length})
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2.5">
                     {byCategory.VEGGIE.map((ing) =>
-                      renderIngredientCard(
-                        ing,
-                        toppingIds.includes(ing.id),
-                        () => toggleTopping(ing.id),
+                      renderCard(ing, toppingIds.includes(ing.id), () =>
+                        toggleTopping(ing.id),
                       ),
-                    )}
-                    {canManageIngredients && (
-                      <button
-                        type="button"
-                        onClick={() => openQuickAdd("VEGGIE")}
-                        className="flex flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-emerald-600/50 bg-emerald-50/40 p-2.5 text-center text-emerald-700 transition hover:border-emerald-600"
-                      >
-                        <Plus className="size-5" />
-                        <span className="text-[10px] font-bold">Thêm rau củ</span>
-                      </button>
                     )}
                   </div>
                 </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    pushHistory()
+                    setBorderId(null)
+                  }}
+                  className={`relative flex flex-col items-center gap-1.5 rounded-2xl border p-3 text-center transition-all ${
+                    borderId === null
+                      ? "border-[#D9362B] bg-[#FFF2EE] shadow-sm ring-1 ring-[#D9362B]"
+                      : "border-[#E6D3BF] bg-white hover:border-[#C99A56]"
+                  }`}
+                >
+                  {borderId === null && (
+                    <span className="absolute top-2 right-2 flex size-5 items-center justify-center rounded-full bg-[#D9362B] text-white">
+                      <Check className="size-3" />
+                    </span>
+                  )}
+                  <div className="flex size-12 items-center justify-center rounded-full bg-[#FFF4E5] text-[#D9362B]">
+                    <Flame className="size-6" />
+                  </div>
+                  <span className="text-xs font-bold text-[#241B18]">
+                    Viền nướng củi nguyên bản
+                  </span>
+                  <span className="text-[11px] font-bold text-[#D9362B]">
+                    Miễn phí
+                  </span>
+                </button>
+                {borderOptions.map((ing) =>
+                  renderCard(ing, borderId === ing.id, () => {
+                    pushHistory()
+                    setBorderId((prev) => (prev === ing.id ? null : ing.id))
+                  }),
+                )}
               </div>
             )}
           </div>
+
+          {/* Step Navigation Footer */}
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-dashed border-[#EADBC8] pt-3.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={step === 1}
+              onClick={() => setStep((s) => Math.max(1, s - 1) as BuilderStep)}
+              className="gap-1 border-[#DFCBB2] text-xs font-bold"
+            >
+              <ArrowLeft className="size-3.5" />
+              Bước trước
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={step === 5}
+              onClick={() => setStep((s) => Math.min(5, s + 1) as BuilderStep)}
+              className="gap-1 bg-[#241B18] text-xs font-bold text-white hover:bg-[#3A2B24]"
+            >
+              Bước tiếp theo
+              <ArrowRight className="size-3.5" />
+            </Button>
+          </div>
         </section>
-      </div>
 
-      {/* Inline Quick Add Ingredient Dialog (Admin & Staff ONLY) */}
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>
-              Thêm{" "}
-              {newCat === "CRUST"
-                ? "Đế bánh"
-                : newCat === "SAUCE"
-                  ? "Nước sốt"
-                  : newCat === "CHEESE"
-                    ? "Phô mai"
-                    : newCat === "MEAT"
-                      ? "Topping Thịt"
-                      : "Topping Rau củ"}{" "}
-              mới
-            </DialogTitle>
-            <DialogDescription>
-              Dành riêng cho Admin &amp; Nhân viên. Nguyên liệu mới sẽ xuất hiện
-              ngay trên Pizza Builder.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!newName.trim()) {
-                toast.warning("Vui lòng nhập tên nguyên liệu")
-                return
-              }
-              quickCreateIngMutation.mutate()
-            }}
-            className="space-y-4"
-          >
-            <div>
-              <Label className="text-xs font-semibold">Tên nguyên liệu *</Label>
-              <Input
-                placeholder={
-                  newCat === "CRUST"
-                    ? "vd: Đế than tre giòn"
-                    : newCat === "SAUCE"
-                      ? "vd: Sốt nấm Truffle"
-                      : "vd: Xúc xích phô mai"
-                }
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-
-            <div>
-              <Label className="text-xs font-semibold">Giá phụ thu (VND)</Label>
-              <Input
-                type="number"
-                min={0}
-                step={1000}
-                value={newPrice}
-                onChange={(e) => setNewPrice(e.target.value)}
-                className="mt-1"
-              />
-            </div>
-
-            <div className="space-y-2 rounded-xl border border-dashed border-[#DFCBB2] bg-[#FAF4EA] p-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#3B261D]">
-                  Ảnh nguyên liệu (JPG/PNG/WebP ≤ 5MB)
-                </span>
-                <input
-                  ref={addFileRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0]
-                    if (f) quickUploadMutation.mutate(f)
-                  }}
-                />
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={quickUploadMutation.isPending}
-                  onClick={() => addFileRef.current?.click()}
-                  className="gap-1.5 bg-white text-xs"
-                >
-                  {quickUploadMutation.isPending ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin" />
-                      Đang tải...
-                    </>
-                  ) : (
-                    <>
-                      <Upload className="size-3.5" />
-                      {newImageUrl ? "Đổi ảnh" : "Tải ảnh lên"}
-                    </>
-                  )}
-                </Button>
+        {/* KHU VỰC 4 – TÓM TẮT ĐƠN HÀNG */}
+        <aside className="flex flex-col justify-between rounded-3xl border border-[#E6D3BF] bg-white p-5 shadow-sm lg:col-span-3">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between border-b border-[#F3E5D5] pb-3">
+              <div>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#922820]">
+                  Tóm tắt chiếc bánh
+                </p>
+                <h3 className="text-base font-extrabold text-[#241B18]">
+                  {pizzaName}
+                </h3>
               </div>
-              {newImageUrl && (
-                <div className="flex items-center gap-3 pt-1">
-                  <img
-                    src={newImageUrl}
-                    alt="Xem trước"
-                    className="size-12 rounded-full border object-cover"
-                  />
-                  <span className="text-xs font-medium text-emerald-700">
-                    Đã tạo ảnh đại diện &amp; lớp PNG trong suốt!
+              <Sparkles className="size-5 text-amber-500" />
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-stone-600">
+                  Cỡ bánh ({sizeInfo.label} · {sizeInfo.diameter})
+                </span>
+                <span className="font-bold">
+                  {formatVnd(CUSTOM_PIZZA_BASE_PRICE + sizeInfo.price)}
+                </span>
+              </div>
+
+              <div className="flex justify-between">
+                <span className="text-stone-600">
+                  {selectedBorder
+                    ? parseIngredientLabel(selectedBorder.name).vi
+                    : selectedCrust
+                      ? parseIngredientLabel(selectedCrust.name).vi
+                      : "Đế bánh"}
+                </span>
+                <span className="font-bold">
+                  {(effectiveCrustForCart?.price ?? 0) > 0
+                    ? `+${formatVnd(effectiveCrustForCart!.price)}`
+                    : "Miễn phí"}
+                </span>
+              </div>
+
+              {selectedSauce && (
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-stone-600">
+                    Sốt: {parseIngredientLabel(selectedSauce.name).vi}
                   </span>
+                  <div className="flex items-center gap-1">
+                    <span className="font-bold">
+                      {selectedSauce.price > 0
+                        ? `+${formatVnd(selectedSauce.price)}`
+                        : "Miễn phí"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pushHistory()
+                        setSauceId(null)
+                      }}
+                      className="text-stone-400 hover:text-red-600"
+                      title="Bỏ sốt"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
                 </div>
               )}
+
+              {selectedCheese && (
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-stone-600">
+                    Phô mai: {parseIngredientLabel(selectedCheese.name).vi}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <span className="font-bold">
+                      {selectedCheese.price > 0
+                        ? `+${formatVnd(selectedCheese.price)}`
+                        : "Miễn phí"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        pushHistory()
+                        setCheeseId(null)
+                      }}
+                      className="text-stone-400 hover:text-red-600"
+                      title="Bỏ phô mai"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="border-t border-dashed border-[#EADBC8] pt-2">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-stone-500">
+                  Topping đã chọn ({selectedToppings.length})
+                </p>
+                {selectedToppings.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-[#E6D3BF] bg-[#FFFBF7] px-3 py-2 text-[11px] text-stone-500">
+                    Chưa chọn topping nào. Chuyển sang bước 4 để thêm topping lên
+                    bánh!
+                  </p>
+                ) : (
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+                    {selectedToppings.map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between gap-1 rounded-lg bg-[#FFF8F0] px-2.5 py-1.5"
+                      >
+                        <span className="truncate font-semibold text-[#241B18]">
+                          {parseIngredientLabel(t.name).vi}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-bold text-[#D9362B]">
+                            +{formatVnd(t.price)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => toggleTopping(t.id)}
+                            className="text-stone-400 hover:text-red-600"
+                            title="Bỏ topping này"
+                          >
+                            <X className="size-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-5 space-y-3 border-t border-[#EADBC8] pt-4">
+            {/* Quantity */}
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-stone-600">Số lượng</span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="size-7 rounded-lg border-[#DFCBB2]"
+                  disabled={quantity <= 1}
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                >
+                  <Minus className="size-3.5" />
+                </Button>
+                <span className="w-6 text-center text-sm font-extrabold">
+                  {quantity}
+                </span>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  className="size-7 rounded-lg border-[#DFCBB2]"
+                  onClick={() => setQuantity((q) => q + 1)}
+                >
+                  <Plus className="size-3.5" />
+                </Button>
+              </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            {/* Total */}
+            <div className="flex items-baseline justify-between rounded-xl bg-[#FFF4E5] px-3.5 py-2.5">
+              <span className="text-xs font-bold uppercase text-[#7A3520]">
+                Tổng cộng
+              </span>
+              <span
+                data-testid="builder-total-price"
+                className="text-xl font-black text-[#D9362B]"
+              >
+                {formatVnd(totalPrice)}
+              </span>
+            </div>
+
+            {isOpsUser ? (
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setAddOpen(false)}
+                className="w-full border-[#D9362B] font-bold text-[#D9362B] hover:bg-[#FFF4E5]"
+                onClick={() => navigate({ to: "/admin" })}
               >
-                Hủy
+                Chế độ xem trước (Mở trang Quản trị)
               </Button>
+            ) : (
               <Button
-                type="submit"
-                disabled={
-                  quickCreateIngMutation.isPending ||
-                  quickUploadMutation.isPending
-                }
-                className="bg-[#C84B2E] text-white hover:bg-[#AA3920]"
+                type="button"
+                size="lg"
+                disabled={savePizzaMutation.isPending}
+                onClick={handleSubmitCart}
+                className="w-full gap-2 rounded-xl bg-[#D9362B] py-5 text-sm font-extrabold text-white shadow-md hover:bg-[#B4271D]"
               >
-                {quickCreateIngMutation.isPending
+                <ShoppingBag className="size-4" />
+                {savePizzaMutation.isPending
                   ? "Đang lưu..."
-                  : "Lưu & Hiện ngay"}
+                  : editItemId
+                    ? "Cập nhật giỏ hàng"
+                    : "Thêm vào giỏ hàng"}
               </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+            )}
+          </div>
+        </aside>
+      </div>
     </div>
   )
 }

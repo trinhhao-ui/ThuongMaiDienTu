@@ -118,7 +118,7 @@ def require_roles(
 
 def get_current_merchant_store(
     session: SessionDep,
-    current_user: Annotated[User, Depends(require_roles(UserRole.MERCHANT, UserRole.ADMIN))],
+    current_user: Annotated[User, Depends(require_roles(UserRole.STORE_MANAGER, UserRole.ADMIN))],
 ) -> Store:
     store = session.exec(select(Store).where(Store.owner_id == current_user.id)).first()
     if not store:

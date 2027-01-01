@@ -245,6 +245,8 @@ class ProductPublic(SQLModel):
     allergens: str | None = None
     sold_count: int = 0
     is_active: bool
+    branch_available: bool = True
+    branch_unavailable_reason: str | None = None
     created_at: datetime
 
 

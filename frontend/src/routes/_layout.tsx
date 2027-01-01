@@ -13,12 +13,12 @@ import {
   Pizza,
   ShieldCheck,
   Sparkles,
-  Store,
   User,
   UserPlus,
 } from "lucide-react"
 
 import { CatalogService, EngagementService } from "@/client"
+import { BranchSelectorModal } from "@/components/Branch/BranchSelectorModal"
 import { Footer } from "@/components/Common/Footer"
 import { Logo } from "@/components/Common/Logo"
 import { DualCartDrawer } from "@/components/DualCartDrawer"
@@ -40,6 +40,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from "@/components/ui/sidebar"
+import { useBranch } from "@/contexts/BranchContext"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 
 export const Route = createFileRoute("/_layout")({
@@ -122,20 +123,13 @@ function NotificationBell() {
 function Layout() {
   const loggedIn = isLoggedIn()
   const { user: currentUser } = useAuth()
+  const { selectedBranch, openPicker } = useBranch()
   const routerState = useRouterState()
   const isOpsUser = Boolean(
     currentUser?.is_superuser ||
       (currentUser?.role &&
-        [
-          "ADMIN",
-          "STAFF",
-          "MARKETING",
-          "STORE_MANAGER",
-          "KITCHEN_STAFF",
-          "DELIVERY_STAFF",
-        ].includes(currentUser.role)),
+        ["ADMIN", "STORE_MANAGER", "STAFF"].includes(currentUser.role)),
   )
-  const isMerchantUser = currentUser?.role === "MERCHANT"
   const pathname = routerState.location.pathname
   const searchStr = routerState.location.searchStr || ""
   const isComboActive =
@@ -215,6 +209,12 @@ function Layout() {
     },
   ]
 
+  // Complete separation: /admin uses its own dedicated UnoPizza Admin Shell
+  // (no customer sidebar, no storefront header/cart, no customer promo modal or footer)
+  if (pathname.startsWith("/admin")) {
+    return <Outlet />
+  }
+
   return (
     <SidebarProvider defaultOpen={isAdminOrMerchant}>
       <AppSidebar />
@@ -254,7 +254,7 @@ function Layout() {
             {/* Center Brand Navigation */}
             <nav
               aria-label="Điều hướng chính"
-              className="hidden min-w-0 items-center gap-0.5 overflow-x-auto xl:flex"
+              className="hidden min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden xl:flex"
             >
               {navItems.map((item) => {
                 const Icon = item.icon
@@ -265,7 +265,7 @@ function Layout() {
                     params={item.params as never}
                     search={item.search as never}
                     aria-current={item.active ? "page" : undefined}
-                    className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-[14px] font-bold transition-all ${
+                    className={`relative flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-2 text-[13.5px] font-bold transition-all ${
                       item.active
                         ? "bg-[#D9362B] text-white shadow-md shadow-[#D9362B]/35"
                         : item.highlight
@@ -284,6 +284,30 @@ function Layout() {
 
             {/* Right Account, Favorites, Cart */}
             <div className="flex items-center gap-1.5">
+              {!isAdminOrMerchant && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => openPicker()}
+                  className={
+                    selectedBranch
+                      ? "h-9 max-w-[205px] gap-1.5 rounded-full border border-[#C99A56]/60 bg-[#2E221D] px-3 text-xs font-bold text-[#FFF4E5] hover:bg-[#3D2E27]"
+                      : "h-9 gap-1.5 rounded-full border border-[#F4B860] bg-[#D9362B] px-3 text-xs font-extrabold text-white shadow-sm hover:bg-[#B4271D]"
+                  }
+                  title={
+                    selectedBranch
+                      ? `${selectedBranch.name} — ${selectedBranch.address}`
+                      : "Chọn chi nhánh UnoPizza gần bạn"
+                  }
+                >
+                  <MapPin className="size-3.5 shrink-0 text-[#F4B860]" />
+                  <span className="truncate">
+                    {selectedBranch
+                      ? selectedBranch.name.replace(/^UnoPizza\s+/i, "")
+                      : "Chọn chi nhánh"}
+                  </span>
+                </Button>
+              )}
               {loggedIn ? (
                 <>
                   {isOpsUser && (
@@ -299,18 +323,6 @@ function Layout() {
                       <Link to="/admin">
                         <ShieldCheck className="size-3.5" />
                         <span className="hidden md:inline">Quản trị</span>
-                      </Link>
-                    </Button>
-                  )}
-                  {!isOpsUser && isMerchantUser && (
-                    <Button
-                      size="sm"
-                      asChild
-                      className="h-9 gap-1.5 rounded-full bg-amber-600 px-3 text-xs font-extrabold text-white hover:bg-amber-700"
-                    >
-                      <Link to="/merchant">
-                        <Store className="size-3.5" />
-                        <span className="hidden md:inline">Kênh bán</span>
                       </Link>
                     </Button>
                   )}
@@ -386,6 +398,7 @@ function Layout() {
         <Footer />
         <PromoWelcomeModal />
         <SupportChatWidget />
+        <BranchSelectorModal />
       </SidebarInset>
     </SidebarProvider>
   )

@@ -32,6 +32,7 @@ BookingStatusLiteral = Literal[
     "ARRIVED",
     "COMPLETED",
     "CANCELLED",
+    "REJECTED",
 ]
 
 
@@ -55,6 +56,9 @@ class TableBooking(SQLModel, table=True):
         ondelete="SET NULL",
     )
     branch_name: str = Field(max_length=160)
+    branch_address: str | None = Field(default=None, max_length=255)
+    idempotency_key: str | None = Field(default=None, max_length=128, index=True)
+    duration_minutes: int = Field(default=90, ge=30, le=360)
     booking_type: str = Field(default="TABLE", max_length=30, index=True)
     package_code: str | None = Field(default=None, max_length=40)
     guest_name: str = Field(min_length=2, max_length=120)
@@ -111,6 +115,28 @@ class TableBookingCancelGuest(SQLModel):
 class TableBookingsPublic(SQLModel):
     data: list[TableBooking]
     count: int
+
+
+class BookingSlotAvailability(SQLModel):
+    time: str
+    is_past: bool
+    is_outside_hours: bool
+    booked_guests: int
+    seating_capacity: int
+    remaining_seats: int
+    is_available: bool
+
+
+class BookingAvailabilityPublic(SQLModel):
+    store_id: uuid.UUID
+    store_name: str
+    store_address: str
+    open_time: str
+    close_time: str
+    seating_capacity: int
+    booking_date: str
+    server_now_vn: str
+    slots: list[BookingSlotAvailability]
 
 
 class PartyPackagePublic(SQLModel):

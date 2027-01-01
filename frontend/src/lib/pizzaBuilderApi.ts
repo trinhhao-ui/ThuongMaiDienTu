@@ -176,6 +176,7 @@ export async function addCustomPizzaToCart(payload: {
   size: PizzaSize
   ingredient_ids: string[]
   quantity?: number
+  store_id?: string
   replace_cart?: boolean
 }) {
   const res = await axios.post(`${apiBase}/api/v1/carts/custom-pizza`, payload, {

@@ -26,9 +26,15 @@ from app.models.order import (
 from app.models.store import Store, StoreStatus
 from app.models.user import User
 from app.models.voucher import DiscountType, Voucher, VoucherScope, VoucherUsage
+from app.services.branch_availability_service import (
+    evaluate_products_availability_for_store,
+)
+from app.services.geo_service import (
+    OUT_OF_RANGE_MESSAGE,
+    evaluate_delivery_distance,
+)
 from app.services.checkout_helpers import (
     build_configured_lines_by_store,
-    check_voucher_per_user_limit,
     compute_sub_order_calculation,
     generate_txn_ref,
     resolve_shipping_snapshot,
@@ -36,7 +42,8 @@ from app.services.checkout_helpers import (
 from app.services.store_service import is_store_open_now
 from app.services.voucher_service import (
     allocate_platform_discount,
-    calculate_discount,
+    evaluate_voucher_eligibility,
+    validate_voucher_stacking,
 )
 
 logger = logging.getLogger(__name__)
@@ -158,13 +165,14 @@ def execute_checkout(
                         detail=f"Insufficient stock for '{prod.name}'",
                     )
 
-        # 2. Load & validate stores
-        store_ids = sorted({prod_map[ci.product_id].store_id for ci in cart_items})
-        if req.fulfillment_type == FulfillmentType.INSTANT and len(store_ids) > 1:
+        # 2. Validate selected serving branch (chain-store model: mandatory single branch)
+        serving_store_id = req.store_id or cart.store_id
+        if serving_store_id is None:
             raise HTTPException(
-                status_code=400,
-                detail="INSTANT checkout only supports items from a single store",
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Vui lòng chọn chi nhánh UnoPizza trước khi đặt hàng và thanh toán.",
             )
+        store_ids = [serving_store_id]
         stores_list = list(
             session.exec(select(Store).where(col(Store.id).in_(store_ids))).all()
         )
@@ -174,19 +182,36 @@ def execute_checkout(
             store = store_map.get(sid)
             if not store or store.status != StoreStatus.APPROVED:
                 raise HTTPException(
-                    status_code=400, detail="Store is not approved for orders"
+                    status_code=400, detail="Chi nhánh đã chọn hiện không khả dụng"
                 )
             if req.fulfillment_type == FulfillmentType.INSTANT and not is_store_open_now(
                 store
             ):
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Store '{store.name}' is currently closed or not accepting orders",
+                    detail=f"Chi nhánh '{store.name}' hiện đang đóng cửa hoặc tạm ngừng nhận đơn",
                 )
 
-        # 3. Validate modifiers & compute item snapshots grouped by store_id
+        # 2b. Verify per-branch availability & branch BOM ingredients before placing order
+        avail_map = evaluate_products_availability_for_store(
+            session, serving_store_id, sorted_pids
+        )
+        for pid in sorted_pids:
+            ok, manual_r, bom_r = avail_map.get(pid, (True, None, None))
+            if not ok:
+                pname = prod_map[pid].name if pid in prod_map else str(pid)
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"'{pname}' hiện không thể phục vụ tại chi nhánh đã chọn: {manual_r or bom_r}",
+                )
+
+        # 3. Validate modifiers & compute item snapshots routed to selected serving branch
         items_by_store = build_configured_lines_by_store(
-            session, cart_items, store_ids, prod_map
+            session,
+            cart_items,
+            store_ids,
+            prod_map,
+            forced_store_id=serving_store_id,
         )
 
         # 4. Lock all requested vouchers deterministically
@@ -214,6 +239,11 @@ def execute_checkout(
             norm_platform_code = req.platform_voucher_code.strip().upper()
             requested_codes.add(norm_platform_code)
 
+        norm_shipping_code: str | None = None
+        if req.shipping_voucher_code and req.shipping_voucher_code.strip():
+            norm_shipping_code = req.shipping_voucher_code.strip().upper()
+            requested_codes.add(norm_shipping_code)
+
         voucher_by_code: dict[str, Voucher] = {}
         if requested_codes:
             locked_vouchers = list(
@@ -228,6 +258,28 @@ def execute_checkout(
             voucher_by_code = {v.code: v for v in locked_vouchers}
 
         # 5. Compute sub-order subtotals & store discounts
+        # Enforce 10 km delivery radius on backend for DELIVERY orders (never trust frontend distance!)
+        if (req.delivery_mode or "DELIVERY").upper() == "DELIVERY":
+            for sid in store_ids:
+                try:
+                    dist_check = evaluate_delivery_distance(
+                        session,
+                        store=store_map[sid],
+                        address_line=str(shipping_snapshot.get("address_line") or ""),
+                        district=str(shipping_snapshot.get("district") or ""),
+                        city=str(shipping_snapshot.get("city") or "TP.HCM"),
+                    )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=str(exc),
+                    )
+                if not dist_check.is_deliverable:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=f"{OUT_OF_RANGE_MESSAGE} (Khoảng cách thực tế: {dist_check.distance_km:.2f} km)",
+                    )
+
         sub_calcs: list[dict[str, Any]] = [
             compute_sub_order_calculation(
                 session,
@@ -244,51 +296,126 @@ def execute_checkout(
             for sid in store_ids
         ]
 
-        # 6. Compute & allocate platform voucher
+        # Build product & category context for product/category-scoped vouchers
+        cart_product_ids = list(all_product_ids)
+        cart_categories = list({prod_map[pid].category for pid in all_product_ids if pid in prod_map})
+        product_subtotals: dict[str, int] = {}
+        for calc in sub_calcs:
+            for ci, primary, _sh, _mods, unit_price in calc["lines"]:
+                pid_str = str(primary.id)
+                product_subtotals[pid_str] = (
+                    product_subtotals.get(pid_str, 0) + unit_price * ci.quantity
+                )
+
+        # 6. Compute & allocate Order Discount Voucher + Shipping/Freeship Voucher (dual-slot stacking)
         platform_voucher: Voucher | None = None
+        shipping_voucher: Voucher | None = None
         total_net_after_store = sum(c["net_after_store"] for c in sub_calcs)
         total_shipping = sum(c["shipping_fee"] for c in sub_calcs)
         platform_allocs = [0] * len(sub_calcs)
+        total_plat_discount = 0
+        total_ship_discount = 0
 
         if norm_platform_code is not None:
             platform_voucher = voucher_by_code.get(norm_platform_code)
             if not platform_voucher:
                 raise HTTPException(
                     status_code=404,
-                    detail=f"Platform voucher '{norm_platform_code}' not found",
+                    detail=f"Không tìm thấy mã voucher '{norm_platform_code}'",
                 )
             if platform_voucher.scope != VoucherScope.PLATFORM:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Voucher '{norm_platform_code}' is not a platform voucher",
+                    detail=f"Voucher '{norm_platform_code}' không phải voucher toàn sàn",
                 )
-            if platform_voucher.used_count >= platform_voucher.usage_limit:
+
+        if norm_shipping_code is not None:
+            shipping_voucher = voucher_by_code.get(norm_shipping_code)
+            if not shipping_voucher:
                 raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail=f"Voucher '{norm_platform_code}' has reached its usage limit",
+                    status_code=404,
+                    detail=f"Không tìm thấy mã voucher vận chuyển '{norm_shipping_code}'",
                 )
-            check_voucher_per_user_limit(session, platform_voucher, user.id)
+            if shipping_voucher.scope != VoucherScope.PLATFORM:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Voucher '{norm_shipping_code}' không phải voucher vận chuyển toàn sàn",
+                )
+
+        # Handle backward-compatible case: single FREESHIP passed in platform_voucher_code
+        if (
+            platform_voucher is not None
+            and shipping_voucher is None
+            and platform_voucher.discount_type == DiscountType.FREESHIP
+        ):
+            shipping_voucher = platform_voucher
+            platform_voucher = None
+
+        # Enforce dual-slot stacking rules (1 order-discount + 1 freeship, respecting is_stackable)
+        if platform_voucher is not None or shipping_voucher is not None:
             try:
-                total_plat_discount = calculate_discount(
-                    platform_voucher,
-                    subtotal=total_net_after_store,
-                    shipping_fee=total_shipping,
-                )
+                validate_voucher_stacking(platform_voucher, shipping_voucher)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
 
-            if platform_voucher.discount_type == DiscountType.FREESHIP:
-                ship_allocs = allocate_platform_discount(
-                    [c["shipping_fee"] for c in sub_calcs], total_plat_discount
+        if platform_voucher is not None:
+            p_ok, p_reason, total_plat_discount = evaluate_voucher_eligibility(
+                session,
+                platform_voucher,
+                subtotal=total_net_after_store,
+                shipping_fee=total_shipping,
+                user_id=user.id,
+                store_id=serving_store_id,
+                delivery_mode=req.delivery_mode.value,
+                product_ids=cart_product_ids,
+                categories=cart_categories,
+                product_subtotals=product_subtotals,
+            )
+            if not p_ok:
+                code_err = (
+                    status.HTTP_409_CONFLICT
+                    if p_reason and ("hết lượt" in p_reason.lower() or "giới hạn" in p_reason.lower())
+                    else status.HTTP_400_BAD_REQUEST
                 )
-                for idx, s_disc in enumerate(ship_allocs):
-                    sub_calcs[idx]["platform_shipping_subsidy"] = s_disc
-                    sub_calcs[idx]["shipping_fee"] = max(
-                        0, sub_calcs[idx]["shipping_fee"] - s_disc
-                    )
-            else:
-                platform_allocs = allocate_platform_discount(
-                    [c["net_after_store"] for c in sub_calcs], total_plat_discount
+                raise HTTPException(
+                    status_code=code_err, detail=p_reason or "Voucher giảm giá không hợp lệ"
+                )
+            platform_allocs = allocate_platform_discount(
+                [c["net_after_store"] for c in sub_calcs], total_plat_discount
+            )
+
+        if shipping_voucher is not None:
+            s_ok, s_reason, total_ship_discount = evaluate_voucher_eligibility(
+                session,
+                shipping_voucher,
+                subtotal=total_net_after_store,
+                shipping_fee=total_shipping,
+                user_id=user.id,
+                store_id=serving_store_id,
+                delivery_mode=req.delivery_mode.value,
+                product_ids=cart_product_ids,
+                categories=cart_categories,
+                product_subtotals=product_subtotals,
+            )
+            if not s_ok:
+                code_err = (
+                    status.HTTP_409_CONFLICT
+                    if s_reason and ("hết lượt" in s_reason.lower() or "giới hạn" in s_reason.lower())
+                    else status.HTTP_400_BAD_REQUEST
+                )
+                raise HTTPException(
+                    status_code=code_err,
+                    detail=s_reason or "Voucher vận chuyển không hợp lệ",
+                )
+            ship_allocs = allocate_platform_discount(
+                [c["shipping_fee"] for c in sub_calcs], total_ship_discount
+            )
+            for idx, s_disc in enumerate(ship_allocs):
+                sub_calcs[idx]["platform_shipping_subsidy"] = (
+                    sub_calcs[idx].get("platform_shipping_subsidy", 0) + s_disc
+                )
+                sub_calcs[idx]["shipping_fee"] = max(
+                    0, sub_calcs[idx]["shipping_fee"] - s_disc
                 )
 
         # 7. Finalize customer_paid & grand_total
@@ -325,9 +452,14 @@ def execute_checkout(
             platform_voucher.used_count += 1
             session.add(platform_voucher)
 
+        if shipping_voucher is not None:
+            shipping_voucher.used_count += 1
+            session.add(shipping_voucher)
+
         # 9. Persist Order, SubOrders, OrderItems, OrderItemModifiers, VoucherUsages & Idempotency
         order = Order(
             customer_id=user.id,
+            store_id=serving_store_id,
             fulfillment_type=req.fulfillment_type,
             payment_method=req.payment_method,
             payment_status=PaymentStatus.UNPAID,
@@ -336,6 +468,7 @@ def execute_checkout(
             scheduled_at=req.scheduled_at,
             customer_note=req.customer_note.strip() if req.customer_note else None,
             platform_voucher_id=platform_voucher.id if platform_voucher else None,
+            shipping_voucher_id=shipping_voucher.id if shipping_voucher else None,
             grand_total=grand_total,
             shipping_address_snapshot=shipping_snapshot,
         )
@@ -357,6 +490,17 @@ def execute_checkout(
                     voucher_id=platform_voucher.id,
                     user_id=user.id,
                     order_id=order.id,
+                    discount_amount=total_plat_discount,
+                )
+            )
+
+        if shipping_voucher is not None:
+            session.add(
+                VoucherUsage(
+                    voucher_id=shipping_voucher.id,
+                    user_id=user.id,
+                    order_id=order.id,
+                    discount_amount=total_ship_discount,
                 )
             )
 

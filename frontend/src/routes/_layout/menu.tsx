@@ -3,7 +3,11 @@ import { createFileRoute } from "@tanstack/react-router"
 import { Filter, Search, SlidersHorizontal, X } from "lucide-react"
 import { useState } from "react"
 
-import { CatalogService, type FulfillmentType } from "@/client"
+import {
+  CatalogService,
+  type FulfillmentType,
+  type ProductsPublic,
+} from "@/client"
 import { ProductCard } from "@/components/Catalog/ProductCard"
 import {
   CardGridSkeleton,
@@ -12,6 +16,7 @@ import {
 } from "@/components/Common/QueryState"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useBranch } from "@/contexts/BranchContext"
 import { isLoggedIn } from "@/hooks/useAuth"
 import { useDebounce } from "@/hooks/useDebounce"
 import { PRODUCT_CATEGORIES } from "@/lib/categories"
@@ -35,6 +40,7 @@ export const Route = createFileRoute("/_layout/menu")({
 
 function MenuCatalogPage() {
   const initialSearch = Route.useSearch()
+  const { selectedBranch, openPicker } = useBranch()
   const [searchText, setSearchText] = useState(initialSearch.q ?? "")
   const debouncedQ = useDebounce(searchText, 300)
   const [category, setCategory] = useState(initialSearch.category ?? "")
@@ -46,6 +52,7 @@ function MenuCatalogPage() {
   const productsQuery = useQuery({
     queryKey: [
       "public-products",
+      selectedBranch?.id ?? "all",
       debouncedQ,
       category,
       sort,
@@ -53,20 +60,20 @@ function MenuCatalogPage() {
       maxPrice,
       fulfillment,
     ],
-    queryFn: async () =>
-      (
-        await CatalogService.listPublicProducts({
-          query: {
-            q: debouncedQ.trim() || undefined,
-            category: category || undefined,
-            sort,
-            min_price: minPrice ? Number(minPrice) : undefined,
-            max_price: maxPrice ? Number(maxPrice) : undefined,
-            fulfillment_type: fulfillment || undefined,
-            limit: 100,
-          },
-        })
-      ).data,
+    queryFn: async (): Promise<ProductsPublic> => {
+      const params = new URLSearchParams()
+      if (debouncedQ.trim()) params.set("q", debouncedQ.trim())
+      if (category) params.set("category", category)
+      params.set("sort", sort)
+      if (minPrice) params.set("min_price", minPrice)
+      if (maxPrice) params.set("max_price", maxPrice)
+      if (fulfillment) params.set("fulfillment_type", fulfillment)
+      if (selectedBranch?.id) params.set("store_id", selectedBranch.id)
+      params.set("limit", "100")
+      const r = await fetch(`/api/v1/products?${params.toString()}`)
+      if (!r.ok) throw new Error("Không tải được thực đơn")
+      return r.json()
+    },
   })
 
   const favoritesQuery = useQuery({
@@ -104,8 +111,24 @@ function MenuCatalogPage() {
               Menu Pizza Thủ Công, Combo &amp; Món Ăn Kèm
             </h1>
             <p className="uno-body text-[#E7D8C9]">
-              Chọn danh mục yêu thích, xoay mô hình Pizza 3D tùy chỉnh size, đế
-              bánh và topping theo gu của bạn.
+              Tất cả chi nhánh UnoPizza phục vụ chung một thực đơn chuẩn Ý.{" "}
+              {selectedBranch ? (
+                <button
+                  type="button"
+                  onClick={() => openPicker()}
+                  className="font-bold text-[#F4B860] underline underline-offset-4 hover:text-white"
+                >
+                  Đang xem tồn kho tại: {selectedBranch.name} (Đổi chi nhánh)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => openPicker()}
+                  className="font-bold text-[#F4B860] underline underline-offset-4 hover:text-white"
+                >
+                  Chọn chi nhánh gần bạn để kiểm tra tồn kho &amp; đặt hàng →
+                </button>
+              )}
             </p>
           </div>
           <div className="rounded-2xl border border-[#F4B860]/35 bg-white/10 px-6 py-4 text-center backdrop-blur">

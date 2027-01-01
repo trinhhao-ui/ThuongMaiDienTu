@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import secrets
 import uuid
-from datetime import datetime
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Any
 
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
 from pydantic import ValidationError
-from sqlmodel import col, select
+from sqlalchemy.exc import IntegrityError
+from sqlmodel import col, func, select
 
 from app.api.deps import (
     CurrentUser,
@@ -23,6 +24,8 @@ from app.api.deps import (
 from app.core import security
 from app.core.config import settings
 from app.models.booking import (
+    BookingAvailabilityPublic,
+    BookingSlotAvailability,
     PartyPackagePublic,
     TableBooking,
     TableBookingCancelGuest,
@@ -31,8 +34,73 @@ from app.models.booking import (
     TableBookingUpdateAdmin,
 )
 from app.models.enterprise import Notification
-from app.models.store import Store
+from app.models.store import Store, StoreStatus
 from app.models.user import TokenPayload, User, UserRole, get_datetime_utc
+
+VN_TZ = timezone(timedelta(hours=7))  # Asia/Ho_Chi_Minh (UTC+7, no DST)
+ACTIVE_BOOKING_STATUSES = ("PENDING", "CONFIRMED", "ARRIVED")
+STANDARD_TIME_SLOTS = [
+    "10:30",
+    "11:00",
+    "11:30",
+    "12:00",
+    "12:30",
+    "13:00",
+    "14:00",
+    "17:00",
+    "17:30",
+    "18:00",
+    "18:30",
+    "19:00",
+    "19:30",
+    "20:00",
+    "20:30",
+    "21:00",
+    "21:30",
+    "22:00",
+]
+
+
+def _now_vn() -> datetime:
+    return datetime.now(VN_TZ)
+
+
+def _effective_dining_hours(store: Store) -> tuple[time, time]:
+    """Clamp 24h delivery test stores to realistic dining hours (09:00–22:30)."""
+    open_t = store.open_time or time(9, 0)
+    close_t = store.close_time or time(22, 30)
+    if open_t < time(9, 0):
+        open_t = time(9, 0)
+    if close_t > time(22, 30):
+        close_t = time(22, 30)
+    return open_t, close_t
+
+
+def _parse_date_time_vn(booking_date: str, booking_time: str) -> tuple[date, time, datetime]:
+    try:
+        d = date.fromisoformat(booking_date.strip())
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Định dạng ngày đặt bàn không hợp lệ (cần YYYY-MM-DD).",
+        )
+    parts = booking_time.strip().split(":")
+    if len(parts) < 2:
+        raise HTTPException(
+            status_code=422,
+            detail="Định dạng giờ đặt bàn không hợp lệ (cần HH:MM).",
+        )
+    try:
+        hh = int(parts[0])
+        mm = int(parts[1])
+        t = time(hh, mm)
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail="Giờ đặt bàn không hợp lệ.",
+        )
+    dt_vn = datetime(d.year, d.month, d.day, t.hour, t.minute, tzinfo=VN_TZ)
+    return d, t, dt_vn
 
 router = APIRouter(tags=["bookings"])
 
@@ -178,6 +246,76 @@ def list_party_packages() -> list[PartyPackagePublic]:
     return PARTY_PACKAGES
 
 
+@router.get("/bookings/availability", response_model=BookingAvailabilityPublic)
+def get_booking_slot_availability(
+    session: SessionDep,
+    store_id: uuid.UUID = Query(...),
+    booking_date: str = Query(..., min_length=8, max_length=16),
+    guest_count: int = Query(default=2, ge=1, le=120),
+) -> Any:
+    """Return real-time per-slot availability in Vietnam timezone (Asia/Ho_Chi_Minh)."""
+    store = session.get(Store, store_id)
+    if not store or store.status != StoreStatus.APPROVED:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chi nhánh đang hoạt động.")
+
+    try:
+        target_date = date.fromisoformat(booking_date.strip())
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Ngày không hợp lệ (YYYY-MM-DD).")
+
+    now_vn = _now_vn()
+    open_t, close_t = _effective_dining_hours(store)
+    capacity = int(store.seating_capacity or 40)
+
+    # Query booked guest sums per time slot for this store & date
+    rows = session.exec(
+        select(TableBooking.booking_time, func.coalesce(func.sum(TableBooking.guest_count), 0))
+        .where(
+            TableBooking.store_id == store.id,
+            TableBooking.booking_date == target_date.isoformat(),
+            col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
+        )
+        .group_by(TableBooking.booking_time)
+    ).all()
+    booked_by_time: dict[str, int] = {str(bt): int(total) for bt, total in rows}
+
+    slots: list[BookingSlotAvailability] = []
+    for slot_str in STANDARD_TIME_SLOTS:
+        hh, mm = (int(x) for x in slot_str.split(":"))
+        slot_t = time(hh, mm)
+        slot_dt = datetime(
+            target_date.year, target_date.month, target_date.day, hh, mm, tzinfo=VN_TZ
+        )
+        is_past = slot_dt <= now_vn
+        is_outside = not (open_t <= slot_t <= close_t)
+        booked = booked_by_time.get(slot_str, 0)
+        remaining = max(0, capacity - booked)
+        is_avail = (not is_past) and (not is_outside) and (remaining >= guest_count)
+        slots.append(
+            BookingSlotAvailability(
+                time=slot_str,
+                is_past=is_past,
+                is_outside_hours=is_outside,
+                booked_guests=booked,
+                seating_capacity=capacity,
+                remaining_seats=remaining,
+                is_available=is_avail,
+            )
+        )
+
+    return BookingAvailabilityPublic(
+        store_id=store.id,
+        store_name=store.name,
+        store_address=f"{store.address}, {store.district}",
+        open_time=open_t.strftime("%H:%M"),
+        close_time=close_t.strftime("%H:%M"),
+        seating_capacity=capacity,
+        booking_date=target_date.isoformat(),
+        server_now_vn=now_vn.isoformat(),
+        slots=slots,
+    )
+
+
 @router.post(
     "/bookings",
     response_model=TableBooking,
@@ -187,8 +325,19 @@ def create_table_booking(
     body: TableBookingCreate,
     session: SessionDep,
     current_user: OptionalCurrentUser = None,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> Any:
-    """Create a table reservation or birthday/party booking (no login required)."""
+    """Create a table reservation with strict VN timezone, capacity & anti-duplicate checks."""
+    clean_idem_key = idempotency_key.strip()[:128] if idempotency_key and idempotency_key.strip() else None
+
+    # 1. Fast Idempotency-Key check (prevents double-click / retry duplicates)
+    if clean_idem_key:
+        existing_idem = session.exec(
+            select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
+        ).first()
+        if existing_idem is not None:
+            return existing_idem
+
     clean_phone = _normalize_phone(body.guest_phone)
     if len(clean_phone) < 8:
         raise HTTPException(
@@ -196,18 +345,142 @@ def create_table_booking(
             detail="Vui lòng nhập số điện thoại liên hệ hợp lệ (tối thiểu 8 chữ số).",
         )
 
-    store_id = body.store_id
+    # 2. Strict Vietnam timezone (Asia/Ho_Chi_Minh) real-time validation
+    target_date, target_time, target_dt_vn = _parse_date_time_vn(
+        body.booking_date, body.booking_time
+    )
+    now_vn = _now_vn()
+    if target_date < now_vn.date():
+        raise HTTPException(
+            status_code=422,
+            detail="Không thể đặt bàn cho ngày trong quá khứ. Vui lòng chọn từ hôm nay trở đi.",
+        )
+    if target_dt_vn <= now_vn:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Khung giờ {target_time.strftime('%H:%M')} ngày {target_date.isoformat()} đã qua "
+                f"(giờ hiện tại: {now_vn.strftime('%H:%M %d/%m/%Y')}). Vui lòng chọn khung giờ trong tương lai."
+            ),
+        )
+
+    # 3. Resolve & lock Store row FOR UPDATE (prevents concurrent overbooking)
     branch_name = body.branch_name.strip()
-    if store_id is not None:
-        store = session.get(Store, store_id)
-        if store:
-            branch_name = store.name
-    else:
-        matched_store = session.exec(
-            select(Store).where(Store.name == branch_name)
+    store: Store | None = None
+    if body.store_id is not None:
+        store = session.exec(
+            select(Store)
+            .where(Store.id == body.store_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
         ).first()
-        if matched_store:
-            store_id = matched_store.id
+    else:
+        store = session.exec(
+            select(Store)
+            .where(Store.name == branch_name)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+
+    if not store or store.status != StoreStatus.APPROVED:
+        raise HTTPException(
+            status_code=404,
+            detail="Chi nhánh bạn chọn không tồn tại hoặc tạm ngừng nhận đặt bàn.",
+        )
+
+    branch_name = store.name
+    branch_address = f"{store.address}, {store.district}"
+
+    # 4. Operating hours validation
+    open_t, close_t = _effective_dining_hours(store)
+    if not (open_t <= target_time <= close_t):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Khung giờ {target_time.strftime('%H:%M')} nằm ngoài giờ nhận đặt bàn của "
+                f"{store.name} ({open_t.strftime('%H:%M')} – {close_t.strftime('%H:%M')})."
+            ),
+        )
+
+    # 5. Re-check Idempotency-Key under lock
+    if clean_idem_key:
+        existing_idem = session.exec(
+            select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
+        ).first()
+        if existing_idem is not None:
+            return existing_idem
+
+    norm_date = target_date.isoformat()
+    norm_time = target_time.strftime("%H:%M")
+
+    # 6. Anti-duplicate guard for separate requests with same customer + store + date + time (TC11)
+    dup_stmt = select(TableBooking).where(
+        TableBooking.store_id == store.id,
+        TableBooking.booking_date == norm_date,
+        TableBooking.booking_time == norm_time,
+        col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
+    )
+    if current_user is not None:
+        dup_stmt = dup_stmt.where(
+            (TableBooking.user_id == current_user.id)
+            | (TableBooking.guest_phone == clean_phone)
+        )
+    else:
+        dup_stmt = dup_stmt.where(TableBooking.guest_phone == clean_phone)
+    existing_dup = session.exec(dup_stmt).first()
+    if existing_dup is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Bạn đã có lịch đặt bàn lúc {norm_time} ngày {norm_date} tại {store.name} "
+                f"(mã {existing_dup.booking_code}). Vui lòng kiểm tra trong Lịch đặt bàn của tôi."
+            ),
+        )
+
+    # 7. Real branch capacity check (TC06)
+    capacity = int(store.seating_capacity or 40)
+    already_booked = int(
+        session.exec(
+            select(func.coalesce(func.sum(TableBooking.guest_count), 0)).where(
+                TableBooking.store_id == store.id,
+                TableBooking.booking_date == norm_date,
+                TableBooking.booking_time == norm_time,
+                col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
+            )
+        ).one()
+    )
+    if already_booked + body.guest_count > capacity:
+        remaining = max(0, capacity - already_booked)
+        # Suggest alternative open slots on the same day
+        day_rows = session.exec(
+            select(TableBooking.booking_time, func.coalesce(func.sum(TableBooking.guest_count), 0))
+            .where(
+                TableBooking.store_id == store.id,
+                TableBooking.booking_date == norm_date,
+                col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
+            )
+            .group_by(TableBooking.booking_time)
+        ).all()
+        booked_map = {str(bt): int(tot) for bt, tot in day_rows}
+        suggestions: list[str] = []
+        for s_str in STANDARD_TIME_SLOTS:
+            if s_str == norm_time:
+                continue
+            sh, sm = (int(x) for x in s_str.split(":"))
+            st = time(sh, sm)
+            sdt = datetime(target_date.year, target_date.month, target_date.day, sh, sm, tzinfo=VN_TZ)
+            if sdt > now_vn and open_t <= st <= close_t and (capacity - booked_map.get(s_str, 0)) >= body.guest_count:
+                suggestions.append(s_str)
+            if len(suggestions) >= 3:
+                break
+        hint = f" Khung giờ gợi ý còn chỗ: {', '.join(suggestions)}." if suggestions else " Vui lòng chọn ngày khác hoặc chi nhánh khác."
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Khung giờ {norm_time} tại {store.name} không đủ chỗ cho {body.guest_count} khách "
+                f"(chỉ còn {remaining}/{capacity} chỗ trống).{hint}"
+            ),
+        )
 
     pkg_code = body.package_code.strip().upper() if body.package_code else None
     estimated_budget = 0
@@ -221,25 +494,28 @@ def create_table_booking(
     else:
         pkg_code = None
 
-    booking_code = _generate_booking_code(body.booking_date)
+    booking_code = _generate_booking_code(norm_date)
     while session.exec(
         select(TableBooking).where(TableBooking.booking_code == booking_code)
     ).first():
-        booking_code = _generate_booking_code(body.booking_date)
+        booking_code = _generate_booking_code(norm_date)
 
     booking = TableBooking(
         booking_code=booking_code,
         user_id=current_user.id if current_user is not None else None,
-        store_id=store_id,
+        store_id=store.id,
         branch_name=branch_name,
+        branch_address=branch_address,
+        idempotency_key=clean_idem_key,
+        duration_minutes=90,
         booking_type=body.booking_type,
         package_code=pkg_code,
         guest_name=body.guest_name.strip(),
         guest_phone=clean_phone,
         guest_email=body.guest_email.strip() if body.guest_email else None,
         guest_count=body.guest_count,
-        booking_date=body.booking_date.strip(),
-        booking_time=body.booking_time.strip(),
+        booking_date=norm_date,
+        booking_time=norm_time,
         seating_area=body.seating_area,
         decor_request=body.decor_request.strip() if body.decor_request else None,
         special_notes=body.special_notes.strip() if body.special_notes else None,
@@ -258,13 +534,68 @@ def create_table_booking(
                     f"{booking.booking_time} ngày {booking.booking_date} tại {booking.branch_name}."
                 ),
                 notif_type="BOOKING",
-                link_url="/booking",
+                link_url="/my-bookings",
             )
         )
 
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        if clean_idem_key:
+            existing_idem = session.exec(
+                select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
+            ).first()
+            if existing_idem is not None:
+                return existing_idem
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Yêu cầu đặt bàn bị trùng lặp, vui lòng kiểm tra lại lịch đặt bàn của bạn.",
+        )
     session.refresh(booking)
     return booking
+
+
+@router.get("/bookings/code/{booking_code}", response_model=TableBooking)
+def get_booking_by_code(
+    booking_code: str,
+    session: SessionDep,
+    phone: str | None = Query(default=None, max_length=32),
+    current_user: OptionalCurrentUser = None,
+) -> Any:
+    """Fetch a single booking securely for the Booking Success page (privacy-protected)."""
+    clean_code = booking_code.strip().upper()
+    booking = session.exec(
+        select(TableBooking).where(TableBooking.booking_code == clean_code)
+    ).first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="Không tìm thấy mã đặt bàn.")
+
+    is_ops = current_user is not None and (
+        current_user.is_superuser
+        or current_user.role in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
+    )
+    if is_ops and current_user is not None:
+        scoped_sid = resolve_scoped_store_id(current_user)
+        if scoped_sid is None or booking.store_id == scoped_sid:
+            return booking
+
+    if booking.user_id is not None:
+        if current_user is not None and current_user.id == booking.user_id:
+            return booking
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Bạn không có quyền xem lịch đặt bàn riêng tư của tài khoản khác.",
+        )
+
+    # Guest booking (no user_id): require matching phone
+    clean_phone = _normalize_phone(phone) if phone else ""
+    if clean_phone and clean_phone == booking.guest_phone:
+        return booking
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Vui lòng xác thực số điện thoại đặt bàn để xem chi tiết.",
+    )
 
 
 @router.get("/bookings/lookup", response_model=TableBookingsPublic)
@@ -272,26 +603,31 @@ def lookup_bookings_by_guest(
     session: SessionDep,
     phone: str | None = Query(default=None, max_length=32),
     code: str | None = Query(default=None, max_length=40),
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
-    """Allow guests without login to look up their bookings by phone or booking code."""
+    """Secure guest lookup: requires booking code + matching phone (prevents scraping other users' bookings)."""
     clean_phone = _normalize_phone(phone) if phone else ""
     clean_code = code.strip().upper() if code else ""
 
-    if len(clean_phone) < 8 and len(clean_code) < 6:
+    if len(clean_phone) < 8 or len(clean_code) < 6:
         raise HTTPException(
             status_code=422,
-            detail="Vui lòng nhập số điện thoại (tối thiểu 8 số) hoặc mã đặt bàn.",
+            detail="Để bảo mật, vui lòng nhập đồng thời Mã đặt bàn và Số điện thoại đã đặt.",
         )
 
-    stmt = select(TableBooking)
-    if clean_code:
-        stmt = stmt.where(TableBooking.booking_code == clean_code)
-    if len(clean_phone) >= 8:
-        stmt = stmt.where(TableBooking.guest_phone == clean_phone)
-
+    stmt = select(TableBooking).where(
+        TableBooking.booking_code == clean_code,
+        TableBooking.guest_phone == clean_phone,
+    )
     items = list(
         session.exec(stmt.order_by(col(TableBooking.created_at).desc()).limit(20)).all()
     )
+    # Hide account-owned bookings from a different logged-in account
+    if current_user is not None and not (
+        current_user.is_superuser
+        or current_user.role in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
+    ):
+        items = [b for b in items if b.user_id is None or b.user_id == current_user.id]
     return TableBookingsPublic(data=items, count=len(items))
 
 

@@ -9,6 +9,7 @@ from app.models.cart import (
     CartItem,
     CartItemAdd,
     CartItemPublic,
+    CartItemUpdate,
     CartPublic,
     CartType,
     CustomPizzaCartRequest,
@@ -17,6 +18,9 @@ from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
 from app.models.ingredient import Ingredient
 from app.models.store import Store, StoreStatus
 from app.models.user import get_datetime_utc
+from app.services.branch_availability_service import (
+    evaluate_products_availability_for_store,
+)
 from app.services.pricing import (
     calculate_configured_item_price,
     validate_modifier_selection,
@@ -68,13 +72,22 @@ def _load_groups_and_modifiers(
 
 
 def build_cart_public(session: Session, cart: Cart) -> CartPublic:
+    serving_store = session.get(Store, cart.store_id) if cart.store_id else None
     items = session.exec(
         select(CartItem)
         .where(CartItem.cart_id == cart.id)
         .order_by(col(CartItem.created_at).asc())
     ).all()
     if not items:
-        return CartPublic(id=cart.id, cart_type=cart.cart_type)
+        return CartPublic(
+            id=cart.id,
+            cart_type=cart.cart_type,
+            store_id=serving_store.id if serving_store else None,
+            store_name=serving_store.name if serving_store else None,
+            store_address=serving_store.address if serving_store else None,
+            store_district=serving_store.district if serving_store else None,
+            store_ids=[serving_store.id] if serving_store else [],
+        )
 
     product_ids: set[uuid.UUID] = set()
     modifier_ids: set[uuid.UUID] = set()
@@ -95,12 +108,20 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
     prod_map = {p.id: p for p in products}
 
     store_ids_set = {p.store_id for p in products}
+    if serving_store is not None:
+        store_ids_set.add(serving_store.id)
     stores = (
         session.exec(select(Store).where(col(Store.id).in_(list(store_ids_set)))).all()
         if store_ids_set
         else []
     )
     store_map = {s.id: s for s in stores}
+
+    branch_avail_map: dict[uuid.UUID, tuple[bool, str | None, str | None]] = {}
+    if serving_store is not None:
+        branch_avail_map = evaluate_products_availability_for_store(
+            session, serving_store.id, list(product_ids)
+        )
 
     modifiers = (
         session.exec(
@@ -114,7 +135,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
     public_items: list[CartItemPublic] = []
     subtotal = 0
     total_qty = 0
-    ordered_store_ids: list[uuid.UUID] = []
+    ordered_store_ids: list[uuid.UUID] = [serving_store.id] if serving_store else []
 
     for item in items:
         primary = prod_map.get(item.product_id)
@@ -128,11 +149,27 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
         selected_uuids = [uuid.UUID(str(mid)) for mid in item.selected_modifier_ids]
         selected_mods = [mod_map[mid] for mid in selected_uuids if mid in mod_map]
 
-        store = store_map.get(primary.store_id)
+        effective_store = serving_store or store_map.get(primary.store_id)
+        effective_store_id = effective_store.id if effective_store else primary.store_id
         combined_qty = total_qty_by_product.get(primary.id, item.quantity)
+
+        branch_ok = True
+        unavail_reason: str | None = None
+        if serving_store is not None:
+            b_ok, manual_r, bom_r = branch_avail_map.get(primary.id, (True, None, None))
+            if not b_ok:
+                branch_ok = False
+                unavail_reason = manual_r or bom_r
+            elif second is not None:
+                s_ok, s_man, s_bom = branch_avail_map.get(second.id, (True, None, None))
+                if not s_ok:
+                    branch_ok = False
+                    unavail_reason = s_man or s_bom
+
         item_available = (
             primary.is_active
-            and (store is not None and store.status == StoreStatus.APPROVED)
+            and branch_ok
+            and (effective_store is not None and effective_store.status == StoreStatus.APPROVED)
             and (
                 item.second_half_product_id is None
                 or (second is not None and second.is_active)
@@ -144,6 +181,8 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 or (primary.stock_quantity is not None and primary.stock_quantity >= combined_qty)
             )
         )
+        if not item_available and not unavail_reason:
+            unavail_reason = "Món tạm ngưng bán hoặc hết hàng"
 
         if item.custom_config and item.custom_config.get("is_custom_builder"):
             cfg = item.custom_config
@@ -151,8 +190,8 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
             line_total = unit_price * item.quantity
             subtotal += line_total
             total_qty += item.quantity
-            if primary.store_id not in ordered_store_ids:
-                ordered_store_ids.append(primary.store_id)
+            if effective_store_id not in ordered_store_ids:
+                ordered_store_ids.append(effective_store_id)
             ing_names = [
                 str(ing.get("name", ""))
                 for ing in cfg.get("ingredients", [])
@@ -164,9 +203,10 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 CartItemPublic(
                     id=item.id,
                     product_id=primary.id,
-                    store_id=primary.store_id,
-                    store_name=store.name if store else "UnoPizza Kitchen",
+                    store_id=effective_store_id,
+                    store_name=effective_store.name if effective_store else "UnoPizza Kitchen",
                     product_name=f"{pizza_name} (Size {size_label})",
+                    product_image_url=primary.image_url,
                     second_half_product_id=None,
                     second_half_product_name=None,
                     quantity=item.quantity,
@@ -177,7 +217,9 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                     line_total=line_total,
                     weight_grams=primary.weight_grams,
                     is_available=primary.is_active
-                    and (store is not None and store.status == StoreStatus.APPROVED),
+                    and branch_ok
+                    and (effective_store is not None and effective_store.status == StoreStatus.APPROVED),
+                    unavailable_reason=unavail_reason,
                 )
             )
             continue
@@ -189,16 +231,17 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
         line_total = unit_price * item.quantity
         subtotal += line_total
         total_qty += item.quantity
-        if primary.store_id not in ordered_store_ids:
-            ordered_store_ids.append(primary.store_id)
+        if effective_store_id not in ordered_store_ids:
+            ordered_store_ids.append(effective_store_id)
 
         public_items.append(
             CartItemPublic(
                 id=item.id,
                 product_id=primary.id,
-                store_id=primary.store_id,
-                store_name=store.name if store else "",
+                store_id=effective_store_id,
+                store_name=effective_store.name if effective_store else "",
                 product_name=primary.name,
+                product_image_url=primary.image_url,
                 second_half_product_id=second.id if second else None,
                 second_half_product_name=second.name if second else None,
                 quantity=item.quantity,
@@ -210,12 +253,17 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 line_total=line_total,
                 weight_grams=primary.weight_grams,
                 is_available=item_available,
+                unavailable_reason=unavail_reason,
             )
         )
 
     return CartPublic(
         id=cart.id,
         cart_type=cart.cart_type,
+        store_id=serving_store.id if serving_store else None,
+        store_name=serving_store.name if serving_store else None,
+        store_address=serving_store.address if serving_store else None,
+        store_district=serving_store.district if serving_store else None,
         items=public_items,
         subtotal=subtotal,
         item_count=total_qty,
@@ -273,6 +321,37 @@ def add_item_to_cart(
         select(CartItem).where(CartItem.cart_id == cart.id)
     ).all()
 
+    # Chain-store rule: customer MUST select a branch before adding to cart
+    target_store_id = payload.store_id or cart.store_id
+    if target_store_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng chọn chi nhánh UnoPizza trước khi thêm món vào giỏ hàng.",
+        )
+    target_store = session.get(Store, target_store_id)
+    if not target_store or target_store.status != StoreStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chi nhánh đã chọn hiện không khả dụng.",
+        )
+
+    # Check per-branch product availability & branch BOM ingredients
+    check_pids = [product.id]
+    if second_half is not None:
+        check_pids.append(second_half.id)
+    avail_map = evaluate_products_availability_for_store(
+        session, target_store.id, check_pids
+    )
+    for pid in check_pids:
+        ok, manual_r, bom_r = avail_map.get(pid, (True, None, None))
+        if not ok:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=manual_r
+                or bom_r
+                or f"Món hiện tạm hết hàng tại chi nhánh {target_store.name}.",
+            )
+
     if product.fulfillment_type == FulfillmentType.STANDARD:
         existing_same_prod_qty = sum(
             ci.quantity for ci in existing_items if ci.product_id == product.id
@@ -286,16 +365,20 @@ def add_item_to_cart(
                 detail=f"Insufficient stock for '{product.name}'",
             )
 
-    if cart_type == CartType.INSTANT and existing_items:
-        first_product = session.get(Product, existing_items[0].product_id)
-        if first_product and first_product.store_id != product.store_id:
-            if not payload.replace_cart:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="INSTANT cart can only contain items from one store. Pass replace_cart=true to switch stores.",
-                )
-            session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))
-            existing_items = []
+    # Single-branch cart enforcement (no multi-branch cart allowed)
+    if existing_items and cart.store_id is not None and cart.store_id != target_store.id:
+        if not payload.replace_cart:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "Giỏ hàng hiện đang gắn với chi nhánh khác. "
+                    "Vui lòng xác nhận chuyển chi nhánh trước khi thêm món."
+                ),
+            )
+        session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))
+        existing_items = []
+
+    cart.store_id = target_store.id
 
     normalized_mod_ids = sorted(str(m.id) for m in selected_mods)
 
@@ -440,21 +523,33 @@ def add_custom_pizza_to_cart(
     existing_items = session.exec(
         select(CartItem).where(CartItem.cart_id == cart.id)
     ).all()
-    if existing_items:
-        first_product = session.get(Product, existing_items[0].product_id)
-        if first_product and first_product.store_id != product.store_id:
-            if not payload.replace_cart:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="INSTANT cart can only contain items from one store. Pass replace_cart=true to switch stores.",
-                )
-            session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))
+    target_store_id = payload.store_id or cart.store_id
+    if target_store_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vui lòng chọn chi nhánh UnoPizza trước khi thêm món vào giỏ hàng.",
+        )
+    target_store = session.get(Store, target_store_id)
+    if not target_store or target_store.status != StoreStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chi nhánh đã chọn hiện không khả dụng.",
+        )
+    if existing_items and cart.store_id is not None and cart.store_id != target_store.id:
+        if not payload.replace_cart:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Giỏ hàng hiện đang gắn với chi nhánh khác. Vui lòng xác nhận chuyển chi nhánh trước.",
+            )
+        session.execute(delete(CartItem).where(col(CartItem.cart_id) == cart.id))
+    cart.store_id = target_store.id
 
     new_item = CartItem(
         cart_id=cart.id,
         product_id=product.id,
         quantity=payload.quantity,
         selected_modifier_ids=[],
+        note=payload.note.strip() if payload.note and payload.note.strip() else None,
         custom_config=custom_cfg,
     )
     session.add(new_item)
@@ -479,8 +574,113 @@ def update_custom_pizza_in_cart(
 
     item.custom_config = _build_custom_config(session, payload)
     item.quantity = payload.quantity
+    if payload.note is not None:
+        item.note = payload.note.strip() or None
     session.add(item)
     cart.updated_at = get_datetime_utc()
     session.add(cart)
     session.commit()
     return build_cart_public(session, cart)
+
+
+def update_cart_item_in_cart(
+    session: Session,
+    user_id: uuid.UUID,
+    item_id: uuid.UUID,
+    payload: CartItemUpdate,
+) -> CartPublic:
+    """Update quantity and/or full customization options (modifiers, half-half, note) on an existing CartItem in place."""
+    item = session.get(CartItem, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm trong giỏ hàng")
+    cart = session.get(Cart, item.cart_id)
+    if not cart or cart.user_id != user_id:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm trong giỏ hàng")
+
+    product = session.get(Product, item.product_id)
+    if not product or not product.is_active:
+        raise HTTPException(status_code=400, detail="Sản phẩm hiện không còn kinh doanh")
+
+    if product.fulfillment_type == FulfillmentType.STANDARD:
+        sibling_qty = sum(
+            ci.quantity
+            for ci in session.exec(
+                select(CartItem).where(
+                    CartItem.cart_id == cart.id,
+                    CartItem.product_id == item.product_id,
+                    CartItem.id != item.id,
+                )
+            ).all()
+        )
+        if (
+            product.stock_quantity is None
+            or payload.quantity + sibling_qty > product.stock_quantity
+        ):
+            raise HTTPException(status_code=400, detail="Số lượng vượt quá tồn kho hiện có")
+
+    # Resolve second-half product if updated
+    second_half_id = item.second_half_product_id
+    if payload.clear_second_half:
+        second_half_id = None
+    elif payload.second_half_product_id is not None:
+        second_half_id = payload.second_half_product_id
+
+    second_half: Product | None = None
+    if second_half_id is not None:
+        second_half = session.get(Product, second_half_id)
+        if not second_half or not second_half.is_active:
+            raise HTTPException(
+                status_code=404, detail="Sản phẩm nửa còn lại không khả dụng"
+            )
+
+    # Validate & update modifiers when provided
+    if payload.selected_modifier_ids is not None:
+        groups, group_mods = _load_groups_and_modifiers(session, product.id)
+        try:
+            selected_mods = validate_modifier_selection(
+                groups, payload.selected_modifier_ids, group_mods
+            )
+            calculate_configured_item_price(product, second_half, selected_mods)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+        item.selected_modifier_ids = [str(mid) for mid in payload.selected_modifier_ids]
+
+    item.second_half_product_id = second_half_id
+    item.quantity = payload.quantity
+    if payload.update_note or payload.note is not None:
+        item.note = payload.note.strip() if payload.note and payload.note.strip() else None
+
+    session.add(item)
+    cart.updated_at = get_datetime_utc()
+    session.add(cart)
+    session.commit()
+    return build_cart_public(session, cart)
+
+
+def switch_cart_store(
+    session: Session,
+    user_id: uuid.UUID,
+    store_id: uuid.UUID,
+    cart_type: CartType | None = None,
+) -> CartPublic:
+    """Switch user's cart(s) to a new UnoPizza branch & re-evaluate item availability."""
+    target_store = session.get(Store, store_id)
+    if not target_store or target_store.status != StoreStatus.APPROVED:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Chi nhánh không tồn tại hoặc tạm ngừng hoạt động.",
+        )
+
+    types_to_switch = [cart_type] if cart_type else [CartType.INSTANT, CartType.STANDARD]
+    primary_cart: Cart | None = None
+    now = get_datetime_utc()
+    for ct in types_to_switch:
+        c = get_or_create_cart(session, user_id, ct)
+        c.store_id = target_store.id
+        c.updated_at = now
+        session.add(c)
+        if primary_cart is None:
+            primary_cart = c
+    session.commit()
+    assert primary_cart is not None
+    return build_cart_public(session, primary_cart)

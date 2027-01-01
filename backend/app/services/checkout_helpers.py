@@ -121,6 +121,7 @@ def build_configured_lines_by_store(
     cart_items: list[CartItem],
     store_ids: list[uuid.UUID],
     prod_map: dict[uuid.UUID, Product],
+    forced_store_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, list[tuple[CartItem, Product, Product | None, list[Modifier], int]]]:
     items_by_store: dict[
         uuid.UUID, list[tuple[CartItem, Product, Product | None, list[Modifier], int]]
@@ -158,7 +159,8 @@ def build_configured_lines_by_store(
             )
         if ci.custom_config and ci.custom_config.get("is_custom_builder"):
             unit_price = int(ci.custom_config.get("unit_price", primary.base_price))
-            items_by_store[primary.store_id].append(
+            target_sid = forced_store_id or primary.store_id
+            items_by_store[target_sid].append(
                 (ci, primary, None, [], unit_price)
             )
             continue
@@ -175,7 +177,8 @@ def build_configured_lines_by_store(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-        items_by_store[primary.store_id].append(
+        target_sid = forced_store_id or primary.store_id
+        items_by_store[target_sid].append(
             (ci, primary, second_half, selected_mods, unit_price)
         )
     return items_by_store
