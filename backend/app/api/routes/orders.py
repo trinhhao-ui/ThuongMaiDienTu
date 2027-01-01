@@ -202,10 +202,29 @@ def _build_orders_public_batch(session: Session, orders: list[Order]) -> list[Or
     for sp in subs_public:
         subs_by_order[sp.order_id].append(sp)
 
+    order_store_ids = list({o.store_id for o in orders if o.store_id is not None})
+    order_store_map = (
+        {
+            s.id: s
+            for s in session.exec(
+                select(Store).where(col(Store.id).in_(order_store_ids))
+            ).all()
+        }
+        if order_store_ids
+        else {}
+    )
+
     return [
         OrderPublic(
             id=o.id,
             customer_id=o.customer_id,
+            store_id=o.store_id,
+            store_name=order_store_map[o.store_id].name
+            if o.store_id and o.store_id in order_store_map
+            else None,
+            store_address=order_store_map[o.store_id].address
+            if o.store_id and o.store_id in order_store_map
+            else None,
             fulfillment_type=o.fulfillment_type,
             payment_method=o.payment_method,
             payment_status=o.payment_status,
@@ -484,8 +503,6 @@ _OPS_ORDER_ROLES = (
     UserRole.ADMIN,
     UserRole.STAFF,
     UserRole.STORE_MANAGER,
-    UserRole.KITCHEN_STAFF,
-    UserRole.DELIVERY_STAFF,
 )
 
 

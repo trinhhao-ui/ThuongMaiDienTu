@@ -3,10 +3,14 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChefHat,
+  Eye,
   ImageIcon,
   Plus,
+  Search,
+  Star,
   Trash2,
   Upload,
+  X,
 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -346,17 +350,53 @@ export function AdminBomTab() {
   )
 }
 
+const CATEGORY_LABELS: Record<string, string> = {
+  PIZZA: "Pizza",
+  COMBO: "Combo",
+  PASTA: "Mì Ý",
+  SIDE_DISH: "Món ăn kèm",
+  SALAD: "Salad",
+  DRINK: "Nước uống",
+  DESSERT: "Tráng miệng",
+  DIY_INGREDIENT: "Nguyên liệu DIY",
+}
+
+const FALLBACK_IMG = "/images/menu/pizza-margherita.jpg"
+
 export function AdminMediaGovernanceTab() {
   const qc = useQueryClient()
   const [selectedProdId, setSelectedProdId] = useState("")
   const [file, setFile] = useState<File | null>(null)
+  const [mediaType, setMediaType] = useState<"PRIMARY" | "GALLERY">("PRIMARY")
   const [source, setSource] = useState("UnoPizza Studio")
+  const [uploadStatus, setUploadStatus] = useState<"VERIFIED_REAL" | "UNVERIFIED_LICENSE">(
+    "VERIFIED_REAL",
+  )
   const [filterStatus, setFilterStatus] = useState("ALL")
+  const [filterCategory, setFilterCategory] = useState("ALL")
+  const [searchTerm, setSearchTerm] = useState("")
+  const [previewItem, setPreviewItem] = useState<{
+    url: string
+    name: string
+    meta: string
+  } | null>(null)
+
+  const invalidateAllProductCaches = () => {
+    qc.invalidateQueries({ queryKey: ["admin-product-media"] })
+    qc.invalidateQueries({ queryKey: ["media-products-list"] })
+    qc.invalidateQueries({ queryKey: ["products"] })
+    qc.invalidateQueries({ queryKey: ["menu-products"] })
+    qc.invalidateQueries({ queryKey: ["product-detail"] })
+    qc.invalidateQueries({ queryKey: ["related-products"] })
+    qc.invalidateQueries({ queryKey: ["home-products"] })
+  }
 
   const productsQuery = useQuery({
     queryKey: ["media-products-list"],
-    queryFn: async (): Promise<{ data: Array<{ id: string; name: string }> }> => {
-      const r = await fetch("/api/v1/products?limit=100")
+    queryFn: async (): Promise<{
+      data: Array<{ id: string; name: string; category?: string; image_url?: string }>
+    }> => {
+      const r = await fetch("/api/v1/products?limit=200")
       return r.ok ? r.json() : { data: [] }
     },
   })
@@ -372,15 +412,20 @@ export function AdminMediaGovernanceTab() {
   const uploadMutation = useMutation({
     mutationFn: async () => {
       if (!selectedProdId || !file) {
-        throw new Error("Chọn sản phẩm và file ảnh JPG/PNG/WEBP")
+        throw new Error("Vui lòng chọn sản phẩm và tệp ảnh JPG/PNG/WEBP")
       }
       const fd = new FormData()
       fd.append("product_id", selectedProdId)
       fd.append("file", file)
-      fd.append("media_type", "PRIMARY")
-      fd.append("source", source)
-      fd.append("license_info", "Owned by UnoPizza")
-      fd.append("verification_status", "VERIFIED_REAL")
+      fd.append("media_type", mediaType)
+      fd.append("source", source.trim() || "UnoPizza Studio")
+      fd.append(
+        "license_info",
+        uploadStatus === "VERIFIED_REAL"
+          ? "Ảnh chụp thực tế thuộc bản quyền UnoPizza"
+          : "Chưa xác minh bản quyền thương mại",
+      )
+      fd.append("verification_status", uploadStatus)
       const r = await fetch("/api/v1/admin/media/upload", {
         method: "POST",
         headers: authHeader(),
@@ -393,138 +438,373 @@ export function AdminMediaGovernanceTab() {
       return r.json()
     },
     onSuccess: () => {
-      toast.success("Đã tải ảnh thực tế và cập nhật sản phẩm!")
+      toast.success(
+        mediaType === "PRIMARY"
+          ? "Đã cập nhật ảnh chính và đồng bộ toàn website!"
+          : "Đã thêm ảnh phụ vào thư viện sản phẩm!",
+      )
       setFile(null)
-      qc.invalidateQueries({ queryKey: ["admin-product-media"] })
+      invalidateAllProductCaches()
+    },
+    onError: (e: Error) => toast.error(e.message),
+  })
+
+  const updateMediaMutation = useMutation({
+    mutationFn: async (payload: {
+      id: string
+      media_type?: "PRIMARY" | "GALLERY"
+      verification_status?: "VERIFIED_REAL" | "UNVERIFIED_LICENSE" | "NEEDS_REAL_IMAGE"
+    }) => {
+      const r = await fetch(`/api/v1/admin/media/${payload.id}`, {
+        method: "PATCH",
+        headers: { ...authHeader(), "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(payload.media_type ? { media_type: payload.media_type } : {}),
+          ...(payload.verification_status
+            ? { verification_status: payload.verification_status }
+            : {}),
+        }),
+      })
+      if (!r.ok) throw new Error("Cập nhật trạng thái ảnh thất bại")
+      return r.json()
+    },
+    onSuccess: (_data, vars) => {
+      toast.success(
+        vars.media_type === "PRIMARY"
+          ? "Đã đặt làm ảnh chính và đồng bộ toàn website!"
+          : "Đã cập nhật trạng thái xác minh ảnh!",
+      )
+      invalidateAllProductCaches()
     },
     onError: (e: Error) => toast.error(e.message),
   })
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      await fetch(`/api/v1/admin/media/${id}`, {
+      const r = await fetch(`/api/v1/admin/media/${id}`, {
         method: "DELETE",
         headers: authHeader(),
       })
+      if (!r.ok) throw new Error("Không thể xóa bản ghi ảnh")
     },
     onSuccess: () => {
       toast.success("Đã xóa bản ghi ảnh")
-      qc.invalidateQueries({ queryKey: ["admin-product-media"] })
+      invalidateAllProductCaches()
     },
+    onError: (e: Error) => toast.error(e.message),
   })
 
-  const prodNameById = Object.fromEntries(
-    (productsQuery.data?.data ?? []).map((p) => [p.id, p.name]),
+  const prodById = Object.fromEntries(
+    (productsQuery.data?.data ?? []).map((p) => [p.id, p]),
   )
-  const items = (mediaQuery.data?.data ?? []).filter(
-    (m) => filterStatus === "ALL" || m.verification_status === filterStatus,
-  )
+  const categories = Array.from(
+    new Set((productsQuery.data?.data ?? []).map((p) => p.category || "OTHER")),
+  ).sort()
+
+  const allItems = mediaQuery.data?.data ?? []
+  const verifiedCount = allItems.filter((m) => m.verification_status === "VERIFIED_REAL").length
+  const unverifiedCount = allItems.filter(
+    (m) => m.verification_status !== "VERIFIED_REAL" && m.verification_status !== "NEEDS_REAL_IMAGE",
+  ).length
+  const needsRealCount = allItems.filter(
+    (m) => m.verification_status === "NEEDS_REAL_IMAGE",
+  ).length
+
+  const q = searchTerm.trim().toLowerCase()
+  const items = allItems.filter((m) => {
+    const prod = prodById[m.product_id]
+    const matchesStatus =
+      filterStatus === "ALL" || m.verification_status === filterStatus
+    const matchesCategory =
+      filterCategory === "ALL" || (prod?.category || "OTHER") === filterCategory
+    const matchesSearch =
+      !q || (prod?.name || "").toLowerCase().includes(q) || m.source.toLowerCase().includes(q)
+    return matchesStatus && matchesCategory && matchesSearch
+  })
 
   return (
-    <Card>
-      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <ImageIcon className="size-5 text-[#D9362B]" />
-            Quản trị Hình ảnh &amp; Xác minh Ảnh Sản phẩm ({mediaQuery.data?.count ?? 0})
-          </CardTitle>
-          <CardDescription>
-            Tải ảnh chụp thực tế từ cửa hàng UnoPizza, gắn đúng product_id và theo
-            dõi các món đang gắn nhãn NEEDS_REAL_IMAGE.
-          </CardDescription>
+    <Card className="border-stone-200 bg-white shadow-sm">
+      <CardHeader className="space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="flex items-center gap-2 text-lg text-[#241B18]">
+              <ImageIcon className="size-5 text-[#8D2525]" />
+              Quản trị Hình ảnh &amp; Xác minh Ảnh Sản phẩm ({allItems.length})
+            </CardTitle>
+            <CardDescription>
+              Tải ảnh chụp thực tế theo đúng món ăn, thêm nhiều ảnh phụ, đặt ảnh chính và
+              đồng bộ ngay lên Trang chủ, Thực đơn, Giỏ hàng và Checkout.
+            </CardDescription>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs">
+            <Badge className="bg-emerald-600 text-white">
+              Đã xác minh ảnh thật: {verifiedCount}
+            </Badge>
+            <Badge className="bg-amber-500 text-stone-950">
+              Chưa xác minh bản quyền: {unverifiedCount}
+            </Badge>
+            <Badge className="bg-red-600 text-white">
+              Cần thay ảnh thật: {needsRealCount}
+            </Badge>
+          </div>
         </div>
-        <select
-          className="rounded-md border bg-background px-3 py-1.5 text-xs font-medium"
-          value={filterStatus}
-          onChange={(e) => setFilterStatus(e.target.value)}
-        >
-          <option value="ALL">Tất cả trạng thái</option>
-          <option value="NEEDS_REAL_IMAGE">NEEDS_REAL_IMAGE (Cần thay ảnh thật)</option>
-          <option value="LICENSED_STOCK">LICENSED_STOCK (Ảnh stock tạm)</option>
-          <option value="VERIFIED_REAL">VERIFIED_REAL (Ảnh thật đã duyệt)</option>
-        </select>
+
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-stone-400" />
+            <Input
+              placeholder="Tìm theo tên sản phẩm..."
+              className="h-9 pl-8 text-xs"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+          <select
+            className="h-9 rounded-md border bg-background px-3 text-xs font-medium"
+            value={filterCategory}
+            onChange={(e) => setFilterCategory(e.target.value)}
+          >
+            <option value="ALL">Tất cả danh mục ({productsQuery.data?.data.length ?? 0} món)</option>
+            {categories.map((cat) => (
+              <option key={cat} value={cat}>
+                {CATEGORY_LABELS[cat] ?? cat}
+              </option>
+            ))}
+          </select>
+          <select
+            className="h-9 rounded-md border bg-background px-3 text-xs font-medium"
+            value={filterStatus}
+            onChange={(e) => setFilterStatus(e.target.value)}
+          >
+            <option value="ALL">Tất cả trạng thái ({allItems.length})</option>
+            <option value="VERIFIED_REAL">VERIFIED_REAL (Ảnh thật cửa hàng đã duyệt)</option>
+            <option value="UNVERIFIED_LICENSE">UNVERIFIED_LICENSE (Ảnh món thật — chưa xác minh bản quyền)</option>
+            <option value="NEEDS_REAL_IMAGE">NEEDS_REAL_IMAGE (Cần thay ảnh thật)</option>
+          </select>
+        </div>
       </CardHeader>
       <CardContent className="space-y-5">
-        <div className="grid gap-3 rounded-xl border bg-muted/40 p-4 sm:grid-cols-4">
+        <div className="grid gap-3 rounded-xl border border-stone-200 bg-[#F6EBDD]/50 p-4 sm:grid-cols-2 lg:grid-cols-6">
           <select
-            className="rounded-md border bg-background px-2.5 py-2 text-xs"
+            className="h-9 rounded-md border bg-white px-2.5 text-xs lg:col-span-2"
             value={selectedProdId}
             onChange={(e) => setSelectedProdId(e.target.value)}
           >
-            <option value="">-- Chọn sản phẩm cần thay ảnh --</option>
+            <option value="">-- Chọn sản phẩm cần cập nhật ảnh --</option>
             {(productsQuery.data?.data ?? []).map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                [{CATEGORY_LABELS[p.category || ""] ?? p.category}] {p.name}
               </option>
             ))}
+          </select>
+          <select
+            className="h-9 rounded-md border bg-white px-2.5 text-xs"
+            value={mediaType}
+            onChange={(e) => setMediaType(e.target.value as "PRIMARY" | "GALLERY")}
+          >
+            <option value="PRIMARY">Ảnh chính (PRIMARY)</option>
+            <option value="GALLERY">Ảnh phụ (GALLERY)</option>
           </select>
           <Input
             type="file"
             accept=".jpg,.jpeg,.png,.webp"
-            className="h-9 text-xs"
+            className="h-9 bg-white text-xs"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
           />
-          <Input
-            placeholder="Nguồn ảnh (vd: UnoPizza Studio)"
-            className="h-9 text-xs"
-            value={source}
-            onChange={(e) => setSource(e.target.value)}
-          />
+          <select
+            className="h-9 rounded-md border bg-white px-2.5 text-xs"
+            value={uploadStatus}
+            onChange={(e) =>
+              setUploadStatus(e.target.value as "VERIFIED_REAL" | "UNVERIFIED_LICENSE")
+            }
+          >
+            <option value="VERIFIED_REAL">Ảnh cửa hàng chụp (VERIFIED_REAL)</option>
+            <option value="UNVERIFIED_LICENSE">Ảnh tham khảo (UNVERIFIED_LICENSE)</option>
+          </select>
           <Button
             type="button"
             size="sm"
-            className="h-9 gap-1.5 bg-[#D9362B] text-xs text-white hover:bg-[#B4271D]"
+            className="h-9 gap-1.5 bg-[#8D2525] text-xs text-white hover:bg-[#6E1C1C]"
             disabled={uploadMutation.isPending}
             onClick={() => uploadMutation.mutate()}
           >
             <Upload className="size-3.5" />
-            Tải ảnh thật lên
+            {uploadMutation.isPending ? "Đang tải..." : "Tải ảnh lên"}
           </Button>
+          <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center gap-3 text-xs text-stone-600">
+            <Input
+              placeholder="Nguồn ảnh (vd: UnoPizza Kitchen Studio)"
+              className="h-8 max-w-xs bg-white text-xs"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            />
+            {file && (
+              <span className="text-emerald-700 font-medium">
+                Đã chọn: {file.name} ({Math.round(file.size / 1024)} KB)
+              </span>
+            )}
+          </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {items.map((m) => (
-            <div key={m.id} className="space-y-2 rounded-xl border p-3 text-xs">
-              <div className="flex items-start justify-between gap-2">
-                <strong className="line-clamp-1">
-                  {prodNameById[m.product_id] ?? m.product_id}
-                </strong>
-                <Badge
-                  className={
-                    m.verification_status === "VERIFIED_REAL"
-                      ? "bg-emerald-600 text-white"
-                      : m.verification_status === "NEEDS_REAL_IMAGE"
-                        ? "bg-red-600 text-white"
-                        : "bg-amber-500 text-stone-950"
-                  }
-                >
-                  {m.verification_status === "VERIFIED_REAL" && (
-                    <CheckCircle2 className="mr-1 size-3" />
-                  )}
-                  {m.verification_status}
-                </Badge>
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {items.map((m) => {
+            const prod = prodById[m.product_id]
+            const prodName = prod?.name ?? m.product_id
+            const catLabel = CATEGORY_LABELS[prod?.category || ""] ?? prod?.category ?? ""
+            const isVerified = m.verification_status === "VERIFIED_REAL"
+            return (
+              <div
+                key={m.id}
+                className="flex flex-col justify-between space-y-2.5 rounded-xl border border-stone-200 bg-white p-3 text-xs shadow-xs"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <strong className="line-clamp-1 text-[13px] text-[#241B18]">
+                        {prodName}
+                      </strong>
+                      {catLabel && (
+                        <span className="text-[11px] text-stone-500">{catLabel}</span>
+                      )}
+                    </div>
+                    <Badge
+                      className={
+                        isVerified
+                          ? "shrink-0 bg-emerald-600 text-white"
+                          : m.verification_status === "NEEDS_REAL_IMAGE"
+                            ? "shrink-0 bg-red-600 text-white"
+                            : "shrink-0 bg-amber-500 text-stone-950"
+                      }
+                    >
+                      {isVerified && <CheckCircle2 className="mr-1 size-3" />}
+                      {isVerified
+                        ? "VERIFIED_REAL"
+                        : m.verification_status === "NEEDS_REAL_IMAGE"
+                          ? "NEEDS_REAL_IMAGE"
+                          : "UNVERIFIED_LICENSE"}
+                    </Badge>
+                  </div>
+                  <div className="group relative overflow-hidden rounded-lg border bg-stone-100">
+                    <img
+                      src={m.url}
+                      alt={prodName}
+                      loading="lazy"
+                      onError={(e) => {
+                        const img = e.currentTarget
+                        if (!img.dataset.fallbackApplied) {
+                          img.dataset.fallbackApplied = "1"
+                          img.src = FALLBACK_IMG
+                        }
+                      }}
+                      className="aspect-square w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                    />
+                    <span className="absolute top-2 left-2 rounded-md bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-white">
+                      {m.media_type === "PRIMARY" ? "Ảnh chính" : "Ảnh phụ"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewItem({
+                          url: m.url,
+                          name: prodName,
+                          meta: `${m.source} · ${m.media_type} · ${m.verification_status}`,
+                        })
+                      }
+                      className="absolute right-2 bottom-2 flex items-center gap-1 rounded-md bg-black/70 px-2 py-1 text-[11px] text-white opacity-90 hover:bg-black"
+                    >
+                      <Eye className="size-3" />
+                      Xem lớn
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 border-t pt-2">
+                  <div className="line-clamp-1 text-[11px] text-stone-500" title={m.source}>
+                    {m.source}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <div className="flex flex-wrap gap-1">
+                      {m.media_type !== "PRIMARY" && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateMediaMutation.mutate({ id: m.id, media_type: "PRIMARY" })
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-[#C99A56] bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-[#241B18] hover:bg-amber-100"
+                        >
+                          <Star className="size-3 text-[#C99A56]" />
+                          Đặt ảnh chính
+                        </button>
+                      )}
+                      {!isVerified && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateMediaMutation.mutate({
+                              id: m.id,
+                              verification_status: "VERIFIED_REAL",
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded border border-emerald-600/40 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <CheckCircle2 className="size-3" />
+                          Duyệt thật
+                        </button>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => deleteMutation.mutate(m.id)}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-red-600 hover:underline"
+                    >
+                      <Trash2 className="size-3" />
+                      Xóa
+                    </button>
+                  </div>
+                </div>
               </div>
-              <img
-                src={m.url}
-                alt={prodNameById[m.product_id] ?? "media"}
-                className="h-28 w-full rounded-lg border bg-stone-100 object-cover"
-              />
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>
-                  {m.source} · {m.media_type}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => deleteMutation.mutate(m.id)}
-                  className="text-red-600 hover:underline"
-                >
-                  Xóa
-                </button>
-              </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
+
+        {items.length === 0 && (
+          <div className="rounded-xl border border-dashed py-10 text-center text-sm text-stone-500">
+            Không tìm thấy hình ảnh nào khớp bộ lọc hiện tại.
+          </div>
+        )}
       </CardContent>
+
+      {previewItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          onClick={() => setPreviewItem(null)}
+        >
+          <div
+            className="relative max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b px-4 py-3">
+              <div>
+                <h4 className="font-bold text-[#241B18]">{previewItem.name}</h4>
+                <p className="text-xs text-stone-500">{previewItem.meta}</p>
+              </div>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={() => setPreviewItem(null)}
+              >
+                <X className="size-4" />
+              </Button>
+            </div>
+            <img
+              src={previewItem.url}
+              alt={previewItem.name}
+              className="max-h-[75vh] w-full bg-stone-100 object-contain"
+            />
+          </div>
+        </div>
+      )}
     </Card>
   )
 }

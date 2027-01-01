@@ -3,7 +3,9 @@ import {
   AlertTriangle,
   Clock,
   Flame,
+  MapPin,
   Package,
+  Phone,
   ShieldCheck,
   Store,
   Truck,
@@ -17,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import type { CartType } from "@/client"
 import { AddAddressDialog } from "@/components/Checkout/AddAddressDialog"
 import { AddressBookSection } from "@/components/Checkout/AddressBookSection"
+import { DeliveryDistanceCard } from "@/components/Checkout/DeliveryDistanceCard"
 import { PaymentSummaryCard } from "@/components/Checkout/PaymentSummaryCard"
 import { StoreSubOrderCard } from "@/components/Checkout/StoreSubOrderCard"
 import {
@@ -25,6 +28,7 @@ import {
 } from "@/components/Common/QueryState"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useBranch } from "@/contexts/BranchContext"
 import { isLoggedIn } from "@/hooks/useAuth"
 import { useCheckoutFlow } from "@/hooks/useCheckoutFlow"
 
@@ -49,6 +53,23 @@ export const Route = createFileRoute("/_layout/checkout")({
 function CheckoutPage() {
   const { type } = Route.useSearch()
   const flow = useCheckoutFlow(type)
+  const { selectedBranch, openPicker, branches, requestSelectBranch } =
+    useBranch()
+  const [isSwitchingBranch, setIsSwitchingBranch] = useState(false)
+
+  const handleSelectSuggestedBranch = async (storeId: string) => {
+    const target = branches.find((b) => b.id === storeId)
+    if (!target) {
+      openPicker()
+      return
+    }
+    setIsSwitchingBranch(true)
+    try {
+      await requestSelectBranch(target)
+    } finally {
+      setIsSwitchingBranch(false)
+    }
+  }
   const [piiConsent, setPiiConsent] = useState(false)
 
   return (
@@ -88,6 +109,78 @@ function CheckoutPage() {
           </TabsList>
         </Tabs>
       </div>
+
+      {/* Mandatory Serving Branch Card */}
+      {!selectedBranch ? (
+        <Alert className="border-red-400 bg-red-50 text-red-950">
+          <AlertTriangle className="size-4 text-red-600" />
+          <AlertTitle className="font-extrabold">
+            Bắt buộc chọn chi nhánh UnoPizza trước khi đặt hàng
+          </AlertTitle>
+          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <span>
+              Vui lòng chọn chi nhánh phục vụ để hệ thống kiểm tra tồn kho nguyên
+              liệu, tính phí giao hàng và thời gian giao dự kiến.
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              className="bg-[#D9362B] font-bold text-white hover:bg-[#922820]"
+              onClick={() =>
+                openPicker(
+                  "Vui lòng chọn chi nhánh UnoPizza phục vụ cho đơn hàng này.",
+                )
+              }
+            >
+              <MapPin className="mr-1.5 size-3.5" />
+              Chọn chi nhánh ngay
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <Card className="border-[#DFCBB4] bg-[#FFFDF9] shadow-xs">
+          <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold tracking-wider text-[#8D2525] uppercase">
+                Chi nhánh UnoPizza phục vụ đơn hàng
+              </p>
+              <h2 className="flex items-center gap-1.5 text-base font-extrabold text-[#241B18]">
+                <MapPin className="size-4 text-[#D9362B]" />
+                {selectedBranch.name}
+              </h2>
+              <p className="text-xs text-stone-600">
+                {selectedBranch.address}, {selectedBranch.district}
+                {selectedBranch.phone && (
+                  <span className="ml-3 inline-flex items-center gap-1">
+                    <Phone className="size-3" />
+                    {selectedBranch.phone}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-stone-500">
+                Thời gian giao dự kiến:{" "}
+                <strong className="text-[#241B18]">
+                  {flow.deliveryMode === "PICKUP"
+                    ? "15 – 20 phút (nhận tại quầy)"
+                    : flow.cartType === "INSTANT"
+                      ? "25 – 35 phút (giao nóng)"
+                      : "1 – 2 ngày (giao tiêu chuẩn)"}
+                </strong>{" "}
+                · Lưu ý: Không thể tự đổi chi nhánh sau khi đơn đã xác nhận.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="border-[#8D2525] text-xs font-bold text-[#8D2525] hover:bg-[#8D2525] hover:text-white"
+              onClick={() => openPicker()}
+            >
+              Đổi chi nhánh
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Step 1 & 3: Delivery vs Pickup + Time Schedule + Customer Note */}
       <Card>
@@ -202,6 +295,18 @@ function CheckoutPage() {
         isDeleting={flow.deleteAddressMutation.isPending}
       />
 
+      {flow.items.length > 0 && (
+        <DeliveryDistanceCard
+          deliveryMode={flow.deliveryMode}
+          distanceInfo={flow.distanceInfo}
+          errorMessage={flow.distanceErrorMessage}
+          onOpenBranchPicker={() => openPicker()}
+          onSwitchToPickup={() => flow.setDeliveryMode("PICKUP")}
+          onSelectSuggestedBranch={handleSelectSuggestedBranch}
+          isSwitchingBranch={isSwitchingBranch}
+        />
+      )}
+
       {flow.cartQuery.isError ? (
         <QueryErrorState
           title="Không tải được giỏ hàng"
@@ -224,6 +329,12 @@ function CheckoutPage() {
                 subtotal={grp.subtotal}
                 cartType={flow.cartType}
                 quote={flow.quotesByStore[storeId]}
+                distanceKm={
+                  flow.deliveryMode === "DELIVERY"
+                    ? flow.distanceInfo?.distance_km
+                    : undefined
+                }
+                isOutOfRange={flow.isOutOfDeliveryRange}
                 voucherCode={flow.storeVouchers[storeId] ?? ""}
                 availableStoreVouchers={flow.allActiveVouchers.filter(
                   (v) => v.scope === "STORE" && v.store_id === storeId,
@@ -290,18 +401,41 @@ function CheckoutPage() {
               onPreviewPlatformVoucher={(codeOverride) =>
                 flow.previewPlatformMutation.mutate(codeOverride)
               }
+              onClearDiscountVoucher={flow.clearDiscountVoucher}
               isPreviewPlatformPending={flow.previewPlatformMutation.isPending}
+              shippingVoucherCode={flow.shippingVoucher}
+              onChangeShippingVoucher={flow.updateShippingVoucher}
+              onPreviewShippingVoucher={(codeOverride) =>
+                flow.previewShippingMutation.mutate(codeOverride)
+              }
+              onClearShippingVoucher={flow.clearShippingVoucher}
+              isPreviewShippingPending={flow.previewShippingMutation.isPending}
+              checkoutVoucherOptions={flow.checkoutVoucherOptions}
+              onApplyBestCombo={flow.applyBestVoucherCombo}
               paymentMethod={flow.paymentMethod}
               onChangePaymentMethod={flow.setPaymentMethod}
               enableMockPayment={flow.enableMockPayment}
               subtotal={flow.cart?.subtotal ?? 0}
               estShipping={flow.estShipping}
+              distanceKm={
+                flow.deliveryMode === "DELIVERY"
+                  ? flow.distanceInfo?.distance_km
+                  : undefined
+              }
+              isOutOfRange={flow.isOutOfDeliveryRange}
               subOrderCount={flow.storeEntries.length}
               storeItemDiscount={flow.storeItemDiscount}
               storeShippingDiscount={flow.storeShippingDiscount}
               platformPreview={flow.platformPreview}
+              shippingPreview={flow.shippingPreview}
               hasUnavailableItem={flow.hasUnavailableItem}
-              canSubmit={!flow.addressValidationError && piiConsent}
+              canSubmit={
+                Boolean(selectedBranch) &&
+                !flow.addressValidationError &&
+                !flow.isOutOfDeliveryRange &&
+                !(flow.deliveryMode === "DELIVERY" && flow.isCheckingDistance) &&
+                piiConsent
+              }
               isCheckoutPending={flow.checkoutMutation.isPending}
               onConfirmCheckout={() => flow.checkoutMutation.mutate()}
             />

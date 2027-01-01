@@ -172,22 +172,35 @@ export function AdminOrdersTab({ orders, isLoading }: AdminOrdersTabProps) {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          {nextAction && (
-                            <Button
-                              size="sm"
-                              className="gap-1 bg-red-600 text-white hover:bg-red-700"
-                              disabled={updateStageMutation.isPending}
-                              onClick={() =>
-                                updateStageMutation.mutate({
-                                  subOrderId: so.id,
-                                  trackerStage: nextAction.stage,
-                                })
-                              }
-                            >
-                              {nextAction.label}
-                              <ArrowRight className="size-3.5" />
-                            </Button>
-                          )}
+                          {nextAction && (() => {
+                            const awaitingOnlinePayment =
+                              order.payment_method !== "COD" &&
+                              order.payment_status !== "PAID" &&
+                              order.payment_status !== "PARTIALLY_REFUNDED"
+                            return awaitingOnlinePayment ? (
+                              <Badge
+                                variant="outline"
+                                className="border-amber-400 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800"
+                              >
+                                Chờ khách thanh toán ({order.payment_method})
+                              </Badge>
+                            ) : (
+                              <Button
+                                size="sm"
+                                className="gap-1 bg-red-600 text-white hover:bg-red-700"
+                                disabled={updateStageMutation.isPending}
+                                onClick={() =>
+                                  updateStageMutation.mutate({
+                                    subOrderId: so.id,
+                                    trackerStage: nextAction.stage,
+                                  })
+                                }
+                              >
+                                {nextAction.label}
+                                <ArrowRight className="size-3.5" />
+                              </Button>
+                            )
+                          })()}
                           {order.delivery_mode === "PICKUP" &&
                             so.status === "PREPARING" && (
                               <Button

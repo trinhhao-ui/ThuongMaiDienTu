@@ -189,7 +189,7 @@ def list_ingredients(
 @router.post(
     "/upload-image",
     response_model=IngredientImageUploadResponse,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 async def upload_ingredient_image(
     file: UploadFile = File(...),
@@ -270,7 +270,7 @@ async def upload_ingredient_image(
 @router.post(
     "/",
     response_model=IngredientPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def create_ingredient(
     payload: IngredientCreate,
@@ -286,7 +286,7 @@ def create_ingredient(
 @router.patch(
     "/{ingredient_id}",
     response_model=IngredientPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def update_ingredient(
     ingredient_id: uuid.UUID,
@@ -307,7 +307,7 @@ def update_ingredient(
 @router.delete(
     "/{ingredient_id}",
     response_model=Message,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def delete_ingredient(
     ingredient_id: uuid.UUID,

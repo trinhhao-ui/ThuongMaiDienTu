@@ -129,10 +129,7 @@ function SignUp() {
                       onChange={field.onChange}
                     >
                       <option value="CUSTOMER">
-                        Khách hàng (Đặt Pizza & DIY Kit)
-                      </option>
-                      <option value="MERCHANT">
-                        Đối tác Cửa hàng (Merchant)
+                        Khách hàng (Đặt Pizza &amp; Tiệc UnoPizza)
                       </option>
                     </select>
                   </FormControl>

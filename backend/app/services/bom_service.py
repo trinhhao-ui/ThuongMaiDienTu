@@ -101,11 +101,32 @@ def deduct_bom_for_sub_order(
     if not required:
         return []
 
+    # Resolve template ingredient IDs -> branch-specific ingredient IDs for sub_order.store_id
+    branch_required: dict[uuid.UUID, float] = defaultdict(float)
+    for tpl_ing_id, need_qty in required.items():
+        tpl_ing = session.get(Ingredient, tpl_ing_id)
+        if not tpl_ing:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Nguyên liệu BOM không tồn tại (id={tpl_ing_id})",
+            )
+        target_id = tpl_ing.id
+        if sub_order.store_id is not None and tpl_ing.store_id != sub_order.store_id:
+            branch_match = session.exec(
+                select(Ingredient).where(
+                    Ingredient.store_id == sub_order.store_id,
+                    Ingredient.name == tpl_ing.name,
+                )
+            ).first()
+            if branch_match:
+                target_id = branch_match.id
+        branch_required[target_id] = round(branch_required[target_id] + need_qty, 4)
+
     now = get_datetime_utc()
     locked_ingredients: dict[uuid.UUID, Ingredient] = {}
 
-    # Lock ingredients in deterministic UUID order to avoid deadlocks
-    for ing_id in sorted(required.keys()):
+    # Lock branch ingredients in deterministic UUID order to avoid deadlocks
+    for ing_id in sorted(branch_required.keys()):
         ing = session.exec(
             select(Ingredient)
             .where(Ingredient.id == ing_id)
@@ -117,19 +138,19 @@ def deduct_bom_for_sub_order(
                 status_code=404,
                 detail=f"Nguyên liệu BOM không tồn tại (id={ing_id})",
             )
-        need_qty = required[ing_id]
+        need_qty = branch_required[ing_id]
         if ing.stock_qty < need_qty:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Không đủ tồn kho nguyên liệu '{ing.name}' để chế biến đơn "
+                    f"Không đủ tồn kho nguyên liệu '{ing.name}' tại chi nhánh để chế biến đơn "
                     f"(còn {ing.stock_qty} {ing.unit}, cần {need_qty} {ing.unit})."
                 ),
             )
         locked_ingredients[ing_id] = ing
 
     deductions: list[OrderIngredientDeduction] = []
-    for ing_id, need_qty in required.items():
+    for ing_id, need_qty in branch_required.items():
         ing = locked_ingredients[ing_id]
         new_qty = round(ing.stock_qty - need_qty, 4)
         ing.stock_qty = new_qty

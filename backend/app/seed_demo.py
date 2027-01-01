@@ -457,31 +457,23 @@ def seed_demo_data(*, reindex: bool = False) -> None:
         )
         m1 = _get_or_create_user(
             session, email="napoli@unopizza.vn", password="Password123!",
-            full_name="Chef Marco (Napoli)", role=UserRole.MERCHANT, phone="0901110001",
+            full_name="Chef Marco (Quản lý Chi nhánh Q1)", role=UserRole.STORE_MANAGER, phone="0901110001",
         )
         m2 = _get_or_create_user(
             session, email="saigoncraft@unopizza.vn", password="Password123!",
-            full_name="Chef Minh (Saigon Craft)", role=UserRole.MERCHANT, phone="0901110002",
+            full_name="Chef Minh (Quản lý Chi nhánh Q3)", role=UserRole.STORE_MANAGER, phone="0901110002",
         )
         m3 = _get_or_create_user(
             session, email="romeartisan@unopizza.vn", password="Password123!",
-            full_name="Chef Linh (Rome Artisan)", role=UserRole.MERCHANT, phone="0901110003",
+            full_name="Chef Linh (Quản lý Chi nhánh Thủ Đức)", role=UserRole.STORE_MANAGER, phone="0901110003",
         )
         _get_or_create_user(
             session,
             email="staff@unopizza.vn",
             password="Password123!",
-            full_name="Trần Quốc Bảo (Nhân viên Điều phối)",
+            full_name="Trần Quốc Bảo (Nhân viên Vận hành)",
             role=UserRole.STAFF,
             phone="0900000002",
-        )
-        _get_or_create_user(
-            session,
-            email="marketing@unopizza.vn",
-            password="Password123!",
-            full_name="Lê Thảo Vy (Marketing)",
-            role=UserRole.MARKETING,
-            phone="0900000003",
         )
         _get_or_create_user(
             session,
@@ -490,22 +482,6 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             full_name="Phạm Đức Huy (Quản lý Chi nhánh)",
             role=UserRole.STORE_MANAGER,
             phone="0900000004",
-        )
-        _get_or_create_user(
-            session,
-            email="kitchen@unopizza.vn",
-            password="Password123!",
-            full_name="Nguyễn Văn Bếp (Nhân viên Bếp)",
-            role=UserRole.KITCHEN_STAFF,
-            phone="0900000005",
-        )
-        _get_or_create_user(
-            session,
-            email="driver@unopizza.vn",
-            password="Password123!",
-            full_name="Nguyễn Minh Tuấn (Tài xế Nội bộ)",
-            role=UserRole.DELIVERY_STAFF,
-            phone="0900000006",
         )
         customer = _get_or_create_user(
             session, email="customer@unopizza.vn", password="Password123!",

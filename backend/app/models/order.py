@@ -68,6 +68,9 @@ class Order(SQLModel, table=True):
     customer_id: uuid.UUID = Field(
         foreign_key="user.id", nullable=False, index=True, ondelete="RESTRICT"
     )
+    store_id: uuid.UUID | None = Field(
+        default=None, foreign_key="stores.id", nullable=True, index=True, ondelete="SET NULL"
+    )
     fulfillment_type: FulfillmentType = Field(sa_column=Column(String(20), nullable=False))
     payment_method: PaymentMethod = Field(sa_column=Column(String(20), nullable=False))
     payment_status: PaymentStatus = Field(
@@ -76,6 +79,9 @@ class Order(SQLModel, table=True):
     )
     payment_txn_ref: str = Field(max_length=64, unique=True, index=True)
     platform_voucher_id: uuid.UUID | None = Field(
+        default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
+    )
+    shipping_voucher_id: uuid.UUID | None = Field(
         default=None, foreign_key="vouchers.id", nullable=True, ondelete="SET NULL"
     )
     grand_total: int = Field(ge=0, sa_column=Column(BigInteger, nullable=False))
@@ -241,6 +247,7 @@ class OrderItemModifier(SQLModel, table=True):
 # --- API Schemas ---
 class CheckoutRequest(SQLModel):
     fulfillment_type: FulfillmentType
+    store_id: uuid.UUID | None = None
     payment_method: PaymentMethod = PaymentMethod.COD
     delivery_mode: DeliveryMode = DeliveryMode.DELIVERY
     scheduled_at: datetime | None = None
@@ -249,6 +256,7 @@ class CheckoutRequest(SQLModel):
     shipping_address: dict[str, Any] | None = None
     store_voucher_codes: dict[str, str] = Field(default_factory=dict)
     platform_voucher_code: str | None = None
+    shipping_voucher_code: str | None = None
 
 
 class SubOrderStatusUpdate(SQLModel):
@@ -332,6 +340,9 @@ class SubOrderPublic(SQLModel):
 class OrderPublic(SQLModel):
     id: uuid.UUID
     customer_id: uuid.UUID
+    store_id: uuid.UUID | None = None
+    store_name: str | None = None
+    store_address: str | None = None
     fulfillment_type: FulfillmentType
     payment_method: PaymentMethod
     payment_status: PaymentStatus

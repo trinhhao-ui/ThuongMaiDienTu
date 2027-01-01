@@ -15,13 +15,23 @@ function getRoleBadge(user: UserTableData) {
   if (effectiveRole === "ADMIN") {
     return <Badge variant="default">Quản trị viên</Badge>
   }
-  if (effectiveRole === "MERCHANT") {
+  if (effectiveRole === "STORE_MANAGER") {
     return (
       <Badge
         variant="outline"
-        className="border-orange-400 text-orange-700 dark:text-orange-300"
+        className="border-amber-400 text-amber-700 dark:text-amber-300"
       >
-        Cửa hàng
+        Quản lý chi nhánh
+      </Badge>
+    )
+  }
+  if (effectiveRole === "STAFF") {
+    return (
+      <Badge
+        variant="outline"
+        className="border-blue-400 text-blue-700 dark:text-blue-300"
+      >
+        Nhân viên
       </Badge>
     )
   }

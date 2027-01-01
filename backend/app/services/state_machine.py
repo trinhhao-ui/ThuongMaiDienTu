@@ -76,8 +76,8 @@ def ensure_order_paid_for_fulfillment(order: Order) -> None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
-                f"Cannot fulfill {order.payment_method} order while payment status "
-                f"is {order.payment_status}. Payment confirmation is required first."
+                f"Không thể xác nhận đơn thanh toán {order.payment_method} khi chưa thanh toán "
+                f"(trạng thái: {order.payment_status}). Vui lòng chờ khách hoàn tất thanh toán trước."
             ),
         )
 
@@ -132,8 +132,13 @@ def restore_cancelled_sub_order_resources(
             usage.is_restored = True
             session.add(usage)
 
-    # Refund platform voucher if all sub-orders in the parent order are now CANCELLED
-    if order.platform_voucher_id is not None:
+    # Refund platform & shipping vouchers if all sub-orders in the parent order are now CANCELLED
+    voucher_ids_to_restore = [
+        vid
+        for vid in (order.platform_voucher_id, order.shipping_voucher_id)
+        if vid is not None
+    ]
+    if voucher_ids_to_restore:
         sibling_statuses = session.exec(
             select(SubOrder.status).where(
                 SubOrder.order_id == order.id,
@@ -141,25 +146,27 @@ def restore_cancelled_sub_order_resources(
             )
         ).all()
         if all(st == OrderStatus.CANCELLED for st in sibling_statuses):
-            pv = session.exec(
-                select(Voucher)
-                .where(Voucher.id == order.platform_voucher_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            ).first()
-            if pv and pv.used_count > 0:
-                pv.used_count -= 1
-                session.add(pv)
-            plat_usages = session.exec(
-                select(VoucherUsage).where(
-                    VoucherUsage.voucher_id == order.platform_voucher_id,
-                    VoucherUsage.order_id == order.id,
-                    VoucherUsage.is_restored == False,  # noqa: E712
-                )
-            ).all()
-            for usage in plat_usages:
-                usage.is_restored = True
-                session.add(usage)
+            for vid in sorted(set(voucher_ids_to_restore)):
+                pv = session.exec(
+                    select(Voucher)
+                    .where(Voucher.id == vid)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                ).first()
+                if pv and pv.restore_on_cancel:
+                    if pv.used_count > 0:
+                        pv.used_count -= 1
+                        session.add(pv)
+                    plat_usages = session.exec(
+                        select(VoucherUsage).where(
+                            VoucherUsage.voucher_id == vid,
+                            VoucherUsage.order_id == order.id,
+                            VoucherUsage.is_restored == False,  # noqa: E712
+                        )
+                    ).all()
+                    for usage in plat_usages:
+                        usage.is_restored = True
+                        session.add(usage)
 
 
 def record_refund_for_cancelled_sub_order(
@@ -499,8 +506,6 @@ def transition_sub_order_status(
         is_staff = actor.role in {
             UserRole.STAFF,
             UserRole.STORE_MANAGER,
-            UserRole.KITCHEN_STAFF,
-            UserRole.DELIVERY_STAFF,
         }
         is_merchant_owner = store is not None and store.owner_id == actor.id
         is_customer_owner = order.customer_id == actor.id
@@ -509,24 +514,6 @@ def transition_sub_order_status(
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized to modify this sub-order",
-            )
-
-        # Enforce granular Kitchen Staff vs Delivery Staff permissions
-        if actor.role == UserRole.KITCHEN_STAFF and resolved_stage in {
-            TrackerStage.DELIVERING,
-            TrackerStage.COMPLETED,
-        }:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Nhân viên bếp chỉ được cập nhật các bước chế biến tới khi hoàn thành ra lò",
-            )
-        if actor.role == UserRole.DELIVERY_STAFF and resolved_stage not in {
-            TrackerStage.DELIVERING,
-            TrackerStage.COMPLETED,
-        }:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Nhân viên giao hàng chỉ được cập nhật trạng thái Đang giao / Giao thành công",
             )
 
         if is_customer_owner and not (is_admin or is_staff or is_merchant_owner):

@@ -25,6 +25,8 @@ interface StoreSubOrderCardProps {
   subtotal: number
   cartType: CartType
   quote: ShippingQuoteResponse | undefined
+  distanceKm?: number
+  isOutOfRange?: boolean
   voucherCode: string
   availableStoreVouchers: VoucherPublic[]
   isPreviewPending: boolean
@@ -37,6 +39,8 @@ export function StoreSubOrderCard({
   items,
   cartType,
   quote,
+  distanceKm,
+  isOutOfRange,
   voucherCode,
   availableStoreVouchers,
   isPreviewPending,
@@ -53,15 +57,17 @@ export function StoreSubOrderCard({
           <Badge
             variant="outline"
             className={
-              cartType === "INSTANT"
-                ? "gap-1 border-orange-400 text-orange-700 dark:text-orange-300"
-                : "gap-1 border-blue-400 text-blue-700 dark:text-blue-300"
+              isOutOfRange
+                ? "gap-1 border-red-500 bg-red-50 text-red-700"
+                : cartType === "INSTANT"
+                  ? "gap-1 border-orange-400 text-orange-700 dark:text-orange-300"
+                  : "gap-1 border-blue-400 text-blue-700 dark:text-blue-300"
             }
           >
             <Truck className="size-3.5" />
             {quote
-              ? `${CARRIER_LABELS[quote.carrier] ?? quote.carrier} · ${formatVnd(quote.shipping_fee)} · ${formatEta(quote.eta_minutes)}`
-              : `Đang tính phí ship 3PL · Ước tính ${formatVnd(storeShipFee)}`}
+              ? `${CARRIER_LABELS[quote.carrier] ?? quote.carrier}${distanceKm != null ? ` · ${distanceKm.toFixed(1)} km` : ""} · ${formatVnd(quote.shipping_fee)} · ${formatEta(quote.eta_minutes)}`
+              : `Đang tính phí ship 3PL${distanceKm != null ? ` · ${distanceKm.toFixed(1)} km` : ""} · Ước tính ${formatVnd(storeShipFee)}`}
           </Badge>
         </div>
         {quote && (

@@ -24,6 +24,7 @@ from app.api.deps import (
     MerchantStoreDep,
     SessionDep,
     require_roles,
+    resolve_scoped_store_id,
 )
 from app.models.catalog import (
     FulfillmentType,
@@ -45,7 +46,16 @@ from app.models.catalog import (
 )
 from app.models.order import OrderItem
 from app.models.store import Store, StoreStatus
-from app.models.user import Message, UserRole
+from app.models.store_availability import (
+    BranchProductStatusesPublic,
+    BranchProductStatusPublic,
+    StoreProductAvailability,
+    StoreProductAvailabilityUpdate,
+)
+from app.models.user import Message, UserRole, get_datetime_utc
+from app.services.branch_availability_service import (
+    evaluate_products_availability_for_store,
+)
 from app.services.embedding_service import reindex_product_embedding
 
 router = APIRouter(tags=["catalog"])
@@ -57,6 +67,8 @@ def _to_product_public(
     *,
     store_name: str | None = None,
     store_district: str | None = None,
+    branch_available: bool = True,
+    branch_unavailable_reason: str | None = None,
 ) -> ProductPublic:
     return ProductPublic(
         id=product.id,
@@ -82,6 +94,8 @@ def _to_product_public(
         allergens=product.allergens,
         sold_count=product.sold_count,
         is_active=product.is_active,
+        branch_available=branch_available,
+        branch_unavailable_reason=branch_unavailable_reason,
         created_at=product.created_at,
     )
 
@@ -120,13 +134,14 @@ def _load_product_detail(session: SessionDep, product: Product) -> ProductDetail
     )
 
 
-# --- Public Marketplace Menu (Cross-Store) ---
+# --- Public Unified Chain Menu ---
 @router.get("/products", response_model=ProductsPublic)
 def list_public_products(
     session: SessionDep,
     q: str | None = Query(default=None, description="Search by product name or description"),
     category: str | None = Query(default=None),
     fulfillment_type: FulfillmentType | None = None,
+    store_id: uuid.UUID | None = Query(default=None, description="Optional branch ID to evaluate branch availability"),
     min_price: int | None = Query(default=None, ge=0),
     max_price: int | None = Query(default=None, ge=0),
     is_featured: bool | None = None,
@@ -136,6 +151,7 @@ def list_public_products(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=60, ge=1, le=200),
 ) -> Any:
+    selected_store = session.get(Store, store_id) if store_id else None
     stmt = (
         select(Product, Store)
         .join(Store, col(Product.store_id) == col(Store.id))
@@ -183,10 +199,28 @@ def list_public_products(
         )
 
     rows = session.exec(stmt).all()
-    public_items = [
-        _to_product_public(p, store_name=s.name, store_district=s.district)
-        for p, s in rows
-    ]
+    avail_map: dict[uuid.UUID, tuple[bool, str | None, str | None]] = {}
+    if selected_store is not None:
+        avail_map = evaluate_products_availability_for_store(
+            session, selected_store.id, [p.id for p, _ in rows]
+        )
+
+    public_items = []
+    for p, _s in rows:
+        eff_avail = True
+        unavail_reason = None
+        if selected_store is not None and p.id in avail_map:
+            eff_avail, manual_r, bom_r = avail_map[p.id]
+            unavail_reason = manual_r or bom_r
+        public_items.append(
+            _to_product_public(
+                p,
+                store_name=selected_store.name if selected_store else "Hệ thống UnoPizza",
+                store_district=selected_store.district if selected_store else "Toàn hệ thống",
+                branch_available=eff_avail,
+                branch_unavailable_reason=unavail_reason,
+            )
+        )
     return ProductsPublic(
         data=public_items[skip : skip + limit],
         count=len(public_items),
@@ -292,7 +326,7 @@ def admin_update_product(
     )
 
 
-# --- Public Storefront Catalog ---
+# --- Public Storefront Catalog (Unified Chain Menu per Branch) ---
 @router.get("/stores/{store_id}/products", response_model=ProductsPublic)
 def list_store_products(
     store_id: uuid.UUID,
@@ -305,16 +339,28 @@ def list_store_products(
     if not store or store.status != StoreStatus.APPROVED:
         raise HTTPException(status_code=404, detail="Store not found")
 
-    stmt = select(Product).where(
-        Product.store_id == store_id,
-        Product.is_active == True,  # noqa: E712
-    )
+    # Unified chain catalog: every approved UnoPizza branch serves ALL active products
+    stmt = select(Product).where(Product.is_active == True)  # noqa: E712
     if fulfillment_type is not None:
         stmt = stmt.where(Product.fulfillment_type == fulfillment_type)
-    stmt = stmt.order_by(col(Product.created_at).desc())
+    stmt = stmt.order_by(col(Product.is_featured).desc(), col(Product.sold_count).desc())
 
-    products = session.exec(stmt).all()
-    public_items = [_to_product_public(p) for p in products]
+    products = list(session.exec(stmt).all())
+    avail_map = evaluate_products_availability_for_store(
+        session, store.id, [p.id for p in products]
+    )
+    public_items = []
+    for p in products:
+        eff_avail, manual_r, bom_r = avail_map.get(p.id, (True, None, None))
+        public_items.append(
+            _to_product_public(
+                p,
+                store_name=store.name,
+                store_district=store.district,
+                branch_available=eff_avail,
+                branch_unavailable_reason=manual_r or bom_r,
+            )
+        )
     return ProductsPublic(
         data=public_items[skip : skip + limit],
         count=len(public_items),
@@ -322,17 +368,187 @@ def list_store_products(
 
 
 @router.get("/products/{product_id}", response_model=ProductDetailPublic)
-def get_product_detail(product_id: uuid.UUID, session: SessionDep) -> Any:
+def get_product_detail(
+    product_id: uuid.UUID,
+    session: SessionDep,
+    store_id: uuid.UUID | None = Query(default=None),
+) -> Any:
     product = session.get(Product, product_id)
     if not product or not product.is_active:
         raise HTTPException(status_code=404, detail="Product not found")
-    store = session.get(Store, product.store_id)
-    if not store or store.status != StoreStatus.APPROVED:
-        raise HTTPException(status_code=404, detail="Product not found")
+    selected_store = session.get(Store, store_id) if store_id else None
     detail = _load_product_detail(session, product)
-    detail.store_name = store.name
-    detail.store_district = store.district
+    if selected_store and selected_store.status == StoreStatus.APPROVED:
+        avail_map = evaluate_products_availability_for_store(
+            session, selected_store.id, [product.id]
+        )
+        eff_avail, manual_r, bom_r = avail_map.get(product.id, (True, None, None))
+        detail.store_name = selected_store.name
+        detail.store_district = selected_store.district
+        detail.branch_available = eff_avail
+        detail.branch_unavailable_reason = manual_r or bom_r
+    else:
+        detail.store_name = "Hệ thống UnoPizza"
+        detail.store_district = "Toàn hệ thống"
     return detail
+
+
+# --- Admin & Store Manager Per-Branch Product Availability ---
+@router.get(
+    "/admin/branch-availability",
+    response_model=BranchProductStatusesPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+)
+def list_branch_product_availability(
+    session: SessionDep,
+    current_user: CurrentUser,
+    store_id: uuid.UUID | None = Query(default=None),
+    q: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+) -> Any:
+    enforced_store_id = resolve_scoped_store_id(current_user)
+    if enforced_store_id is not None and store_id is not None and store_id != enforced_store_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Bạn chỉ có quyền xem trạng thái món tại chi nhánh được phân công",
+        )
+    scoped_store_id = enforced_store_id or store_id
+    if scoped_store_id is None:
+        first_store = session.exec(
+            select(Store).where(Store.status == StoreStatus.APPROVED).order_by(col(Store.created_at).asc())
+        ).first()
+        if not first_store:
+            raise HTTPException(status_code=404, detail="Chưa có chi nhánh nào đang hoạt động")
+        scoped_store_id = first_store.id
+
+    store = session.get(Store, scoped_store_id)
+    if not store:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chi nhánh")
+
+    stmt = select(Product)
+    if q and q.strip():
+        stmt = stmt.where(col(Product.name).ilike(f"%{q.strip()}%"))
+    if category and category.strip():
+        stmt = stmt.where(Product.category == category.strip().upper())
+    products = list(session.exec(stmt.order_by(col(Product.name).asc())).all())
+    pids = [p.id for p in products]
+
+    overrides = (
+        session.exec(
+            select(StoreProductAvailability).where(
+                StoreProductAvailability.store_id == store.id,
+                col(StoreProductAvailability.product_id).in_(pids),
+            )
+        ).all()
+        if pids
+        else []
+    )
+    ov_by_pid = {ov.product_id: ov for ov in overrides}
+    avail_map = evaluate_products_availability_for_store(session, store.id, pids)
+
+    rows = []
+    for p in products:
+        ov = ov_by_pid.get(p.id)
+        eff_avail, _manual_r, bom_r = avail_map.get(p.id, (True, None, None))
+        rows.append(
+            BranchProductStatusPublic(
+                product_id=p.id,
+                product_name=p.name,
+                category=p.category,
+                base_price=p.base_price,
+                image_url=p.image_url,
+                is_active_global=p.is_active,
+                store_id=store.id,
+                store_name=store.name,
+                is_available=ov.is_available if ov is not None else True,
+                unavailable_reason=ov.unavailable_reason if ov is not None else None,
+                bom_shortage_reason=bom_r,
+                effective_available=bool(p.is_active and eff_avail),
+                stock_override=ov.stock_override if ov is not None else None,
+            )
+        )
+    return BranchProductStatusesPublic(
+        store_id=store.id,
+        store_name=store.name,
+        data=rows,
+        count=len(rows),
+    )
+
+
+@router.put(
+    "/admin/branch-availability/{product_id}",
+    response_model=BranchProductStatusPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+)
+def upsert_branch_product_availability(
+    product_id: uuid.UUID,
+    body: StoreProductAvailabilityUpdate,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    enforced_store_id = resolve_scoped_store_id(current_user)
+    if (
+        enforced_store_id is not None
+        and body.store_id is not None
+        and body.store_id != enforced_store_id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="Bạn chỉ có quyền cập nhật trạng thái món tại chi nhánh được phân công",
+        )
+    scoped_store_id = enforced_store_id or body.store_id
+    if scoped_store_id is None:
+        raise HTTPException(
+            status_code=400, detail="Vui lòng chỉ định store_id của chi nhánh cần cập nhật"
+        )
+    store = session.get(Store, scoped_store_id)
+    if not store:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chi nhánh")
+    product = session.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm")
+
+    ov = session.exec(
+        select(StoreProductAvailability).where(
+            StoreProductAvailability.store_id == store.id,
+            StoreProductAvailability.product_id == product.id,
+        )
+    ).first()
+    if ov is None:
+        ov = StoreProductAvailability(
+            store_id=store.id,
+            product_id=product.id,
+        )
+    ov.is_available = body.is_available
+    ov.unavailable_reason = (
+        body.unavailable_reason.strip()
+        if (not body.is_available and body.unavailable_reason)
+        else (None if body.is_available else "Tạm hết hàng tại chi nhánh")
+    )
+    ov.stock_override = body.stock_override
+    ov.updated_by_id = current_user.id
+    ov.updated_at = get_datetime_utc()
+    session.add(ov)
+    session.commit()
+    session.refresh(ov)
+
+    avail_map = evaluate_products_availability_for_store(session, store.id, [product.id])
+    eff_avail, _manual_r, bom_r = avail_map.get(product.id, (True, None, None))
+    return BranchProductStatusPublic(
+        product_id=product.id,
+        product_name=product.name,
+        category=product.category,
+        base_price=product.base_price,
+        image_url=product.image_url,
+        is_active_global=product.is_active,
+        store_id=store.id,
+        store_name=store.name,
+        is_available=ov.is_available,
+        unavailable_reason=ov.unavailable_reason,
+        bom_shortage_reason=bom_r,
+        effective_available=bool(product.is_active and eff_avail),
+        stock_override=ov.stock_override,
+    )
 
 
 # --- Merchant Catalog CRUD ---
@@ -575,7 +791,7 @@ def merchant_delete_modifier(
 # --- Product Photo Upload (Admin & Staff/Merchant ONLY) ---
 @router.post(
     "/catalog/upload-product-image",
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MERCHANT))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 async def upload_product_image(file: UploadFile = File(...)) -> dict[str, Any]:
     ext = Path((file.filename or "").strip()).suffix.lower()

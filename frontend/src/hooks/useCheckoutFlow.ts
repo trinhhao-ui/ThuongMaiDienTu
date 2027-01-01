@@ -20,9 +20,15 @@ import {
   type UserAddressPublic,
   VouchersService,
 } from "@/client"
+import { api } from "@/lib/api"
 import { VN_PHONE_REGEX } from "@/components/Checkout/AddAddressDialog"
 import type { ShippingAddressDraft } from "@/components/Checkout/AddressBookSection"
-import type { VoucherPreviewInfo } from "@/components/Checkout/PaymentSummaryCard"
+import type { DeliveryDistanceInfo } from "@/components/Checkout/DeliveryDistanceCard"
+import type {
+  CheckoutVoucherOptionsData,
+  VoucherPreviewInfo,
+} from "@/components/Checkout/PaymentSummaryCard"
+import { useBranch } from "@/contexts/BranchContext"
 import { useDebounce } from "@/hooks/useDebounce"
 import { formatVnd } from "@/lib/format"
 
@@ -39,6 +45,7 @@ const getApiErrorDetail = (err: unknown): string | undefined =>
 export function useCheckoutFlow(initialType?: CartType) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const { selectedBranch, openPicker } = useBranch()
 
   const [cartType, setCartType] = useState<CartType>(initialType ?? "INSTANT")
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("VNPAY")
@@ -67,8 +74,12 @@ export function useCheckoutFlow(initialType?: CartType) {
   const [platformVoucher, setPlatformVoucher] = useState("")
   const [platformPreview, setPlatformPreview] =
     useState<VoucherPreviewInfo | null>(null)
+  const [shippingVoucher, setShippingVoucher] = useState("")
+  const [shippingPreview, setShippingPreview] =
+    useState<VoucherPreviewInfo | null>(null)
   const idempotencyKeyRef = useRef<string>(makeIdempotencyKey())
 
+  const debouncedAddressLine = useDebounce(draft.addressLine.trim(), 450)
   const debouncedDistrict = useDebounce(draft.district.trim(), 350)
   const debouncedCity = useDebounce(draft.city.trim(), 350)
 
@@ -76,6 +87,7 @@ export function useCheckoutFlow(initialType?: CartType) {
     if (initialType) {
       setCartType(initialType)
       setPlatformPreview(null)
+      setShippingPreview(null)
       setStoreVouchers({})
       setStoreDiscountPreviews({})
     }
@@ -262,8 +274,127 @@ export function useCheckoutFlow(initialType?: CartType) {
   )
   const estShippingAfterStore = Math.max(0, estShipping - storeShippingDiscount)
 
+  const cartProductIds = useMemo(
+    () => items.map((i) => i.product_id).filter(Boolean),
+    [items],
+  )
+  const activeStoreId = selectedBranch?.id ?? storeEntries[0]?.[0] ?? null
+
+  const hasGeocodableAddress = Boolean(debouncedAddressLine && debouncedDistrict)
+  const distanceQuery = useQuery({
+    queryKey: [
+      "delivery-distance",
+      activeStoreId,
+      debouncedAddressLine,
+      debouncedDistrict,
+      debouncedCity || "TP.HCM",
+    ],
+    queryFn: async () => {
+      const res = await api.post<DeliveryDistanceInfo>(
+        "/shipping/check-distance",
+        {
+          store_id: activeStoreId,
+          address_line: debouncedAddressLine,
+          district: debouncedDistrict,
+          city: debouncedCity || "TP.HCM",
+        },
+      )
+      return res.data
+    },
+    enabled: Boolean(
+      deliveryMode === "DELIVERY" && activeStoreId && hasGeocodableAddress,
+    ),
+    retry: false,
+  })
+  const distanceInfo = distanceQuery.data
+  const distanceErrorMessage = distanceQuery.isError
+    ? getApiErrorDetail(distanceQuery.error) ||
+      "Không thể kiểm tra khoảng cách cho địa chỉ này"
+    : null
+  const isOutOfDeliveryRange =
+    deliveryMode === "DELIVERY" &&
+    (distanceInfo?.is_deliverable === false || distanceQuery.isError)
+
+  const checkoutVoucherOptionsQuery = useQuery({
+    queryKey: [
+      "checkout-voucher-options",
+      estNetAfterStore,
+      estShippingAfterStore,
+      activeStoreId,
+      deliveryMode,
+      cartProductIds.join(","),
+    ],
+    queryFn: async () => {
+      const res = await api.post<CheckoutVoucherOptionsData>(
+        "/vouchers/checkout-options",
+        {
+          subtotal: estNetAfterStore,
+          shipping_fee: estShippingAfterStore,
+          store_id: activeStoreId,
+          delivery_mode: deliveryMode,
+          product_ids: cartProductIds,
+          product_categories: [],
+        },
+      )
+      return res.data
+    },
+    enabled: items.length > 0,
+  })
+  const checkoutVoucherOptions = checkoutVoucherOptionsQuery.data
+
+  // Auto-revalidate active voucher previews whenever cart subtotal / shipping / branch / delivery mode changes
+  useEffect(() => {
+    if (!checkoutVoucherOptions) return
+    if (platformVoucher.trim()) {
+      const match = checkoutVoucherOptions.discount_vouchers.find(
+        (opt) =>
+          opt.voucher.code.toUpperCase() === platformVoucher.trim().toUpperCase(),
+      )
+      if (match) {
+        if (match.eligible) {
+          setPlatformPreview({
+            discountAmount: match.estimated_discount,
+            discountType: match.voucher.discount_type,
+          })
+        } else {
+          setPlatformPreview(null)
+        }
+      }
+    }
+    if (shippingVoucher.trim()) {
+      const match = checkoutVoucherOptions.shipping_vouchers.find(
+        (opt) =>
+          opt.voucher.code.toUpperCase() === shippingVoucher.trim().toUpperCase(),
+      )
+      if (match) {
+        if (match.eligible) {
+          setShippingPreview({
+            discountAmount: match.estimated_discount,
+            discountType: match.voucher.discount_type,
+          })
+        } else {
+          setShippingPreview(null)
+        }
+      }
+    }
+  }, [checkoutVoucherOptions, platformVoucher, shippingVoucher])
+
+  // Support "Sử dụng ngay" handoff from /vouchers via sessionStorage
+  useEffect(() => {
+    const pendingCode = sessionStorage.getItem("unopizza_apply_voucher_code")
+    const pendingSlot = sessionStorage.getItem("unopizza_apply_voucher_slot")
+    if (!pendingCode || items.length === 0) return
+    sessionStorage.removeItem("unopizza_apply_voucher_code")
+    sessionStorage.removeItem("unopizza_apply_voucher_slot")
+    if (pendingSlot === "SHIPPING") {
+      setShippingVoucher(pendingCode)
+    } else {
+      setPlatformVoucher(pendingCode)
+    }
+  }, [items.length])
+
   const previewStoreMutation = useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       storeId,
       code,
       subtotal,
@@ -273,16 +404,52 @@ export function useCheckoutFlow(initialType?: CartType) {
       code: string
       subtotal: number
       shippingFee: number
-    }) =>
-      VouchersService.previewVoucher({
-        body: {
-          code: code.trim(),
-          subtotal,
-          shipping_fee: shippingFee,
-          store_id: storeId,
-        },
-      }).then((res) => ({ storeId, data: res.data })),
+    }) => {
+      const res = await api.post<{
+        code: string
+        scope: "PLATFORM" | "STORE"
+        discount_type: VoucherPreviewInfo["discountType"]
+        discount_amount: number
+      }>("/vouchers/preview", {
+        code: code.trim().toUpperCase(),
+        subtotal,
+        shipping_fee: shippingFee,
+        store_id: storeId,
+        delivery_mode: deliveryMode,
+        product_ids: cartProductIds,
+      })
+      return { storeId, data: res.data }
+    },
     onSuccess: ({ storeId, data }) => {
+      // If customer typed a PLATFORM voucher (e.g. NEWUSER50K, UNOPIZZA30, UNOFREESHIP) into the store voucher box, route it cleanly to the right slot!
+      if (data.scope === "PLATFORM") {
+        setStoreVouchers((prev) => {
+          const next = { ...prev }
+          delete next[storeId]
+          return next
+        })
+        if (data.discount_type === "FREESHIP") {
+          setShippingVoucher(data.code)
+          setShippingPreview({
+            discountAmount: data.discount_amount,
+            discountType: "FREESHIP",
+          })
+          toast.success(
+            `Áp dụng mã Freeship ${data.code}: giảm ${formatVnd(data.discount_amount)}`,
+          )
+        } else {
+          setPlatformVoucher(data.code)
+          setPlatformPreview({
+            discountAmount: data.discount_amount,
+            discountType: data.discount_type,
+          })
+          toast.success(
+            `Áp dụng mã giảm giá ${data.code}: giảm ${formatVnd(data.discount_amount)}`,
+          )
+        }
+        return
+      }
+
       setStoreDiscountPreviews((prev) => ({
         ...prev,
         [storeId]: {
@@ -307,15 +474,42 @@ export function useCheckoutFlow(initialType?: CartType) {
   })
 
   const previewPlatformMutation = useMutation({
-    mutationFn: (overrideCode?: string) =>
-      VouchersService.previewVoucher({
-        body: {
-          code: (overrideCode ?? platformVoucher).trim(),
-          subtotal: estNetAfterStore,
-          shipping_fee: estShippingAfterStore,
-        },
-      }),
+    mutationFn: async (overrideCode?: string) => {
+      const code = (overrideCode ?? platformVoucher).trim().toUpperCase()
+      const res = await api.post<{
+        code: string
+        discount_type: VoucherPreviewInfo["discountType"]
+        discount_amount: number
+        shipping_discount_amount?: number
+      }>("/vouchers/preview", {
+        code,
+        shipping_voucher_code: shippingVoucher.trim()
+          ? shippingVoucher.trim().toUpperCase()
+          : null,
+        subtotal: estNetAfterStore,
+        shipping_fee: estShippingAfterStore,
+        store_id: activeStoreId,
+        delivery_mode: deliveryMode,
+        product_ids: cartProductIds,
+      })
+      return res
+    },
     onSuccess: (res) => {
+      if (res.data.discount_type === "FREESHIP") {
+        setShippingVoucher(res.data.code)
+        setShippingPreview({
+          discountAmount:
+            res.data.shipping_discount_amount ?? res.data.discount_amount,
+          discountType: "FREESHIP",
+        })
+        setPlatformVoucher("")
+        setPlatformPreview(null)
+        toast.success(
+          `Áp dụng mã Freeship ${res.data.code}: giảm ${formatVnd(res.data.shipping_discount_amount ?? res.data.discount_amount)}`,
+        )
+        return
+      }
+      setPlatformVoucher(res.data.code)
       setPlatformPreview({
         discountAmount: res.data.discount_amount,
         discountType: res.data.discount_type,
@@ -330,6 +524,80 @@ export function useCheckoutFlow(initialType?: CartType) {
     },
   })
 
+  const previewShippingMutation = useMutation({
+    mutationFn: async (overrideCode?: string) => {
+      const code = (overrideCode ?? shippingVoucher).trim().toUpperCase()
+      const res = await api.post<{
+        code: string
+        discount_type: VoucherPreviewInfo["discountType"]
+        discount_amount: number
+        shipping_discount_amount?: number
+      }>("/vouchers/preview", {
+        code: platformVoucher.trim() ? platformVoucher.trim().toUpperCase() : code,
+        shipping_voucher_code: platformVoucher.trim() ? code : null,
+        subtotal: estNetAfterStore,
+        shipping_fee: estShippingAfterStore,
+        store_id: activeStoreId,
+        delivery_mode: deliveryMode,
+        product_ids: cartProductIds,
+      })
+      return { res, requestedCode: code }
+    },
+    onSuccess: ({ res, requestedCode }) => {
+      const shipDisc =
+        res.data.discount_type === "FREESHIP"
+          ? res.data.discount_amount
+          : (res.data.shipping_discount_amount ?? 0)
+      setShippingVoucher(requestedCode)
+      setShippingPreview({
+        discountAmount: shipDisc,
+        discountType: "FREESHIP",
+      })
+      toast.success(
+        `Áp dụng mã vận chuyển ${requestedCode}: giảm ${formatVnd(shipDisc)}`,
+      )
+    },
+    onError: (err) => {
+      setShippingPreview(null)
+      toast.error(getApiErrorDetail(err) || "Mã Freeship không hợp lệ")
+    },
+  })
+
+  const applyBestVoucherCombo = useCallback(() => {
+    const best = checkoutVoucherOptions?.best_combo
+    if (!best || best.total_savings <= 0) {
+      toast.info("Hiện chưa có tổ hợp voucher phù hợp cho đơn hàng này.")
+      return
+    }
+    if (best.discount_voucher_code) {
+      setPlatformVoucher(best.discount_voucher_code)
+      const opt = checkoutVoucherOptions.discount_vouchers.find(
+        (d) => d.voucher.code === best.discount_voucher_code,
+      )
+      setPlatformPreview({
+        discountAmount: best.discount_amount,
+        discountType: opt?.voucher.discount_type ?? "FIXED",
+      })
+    } else {
+      setPlatformVoucher("")
+      setPlatformPreview(null)
+    }
+
+    if (best.shipping_voucher_code) {
+      setShippingVoucher(best.shipping_voucher_code)
+      setShippingPreview({
+        discountAmount: best.shipping_discount_amount,
+        discountType: "FREESHIP",
+      })
+    } else {
+      setShippingVoucher("")
+      setShippingPreview(null)
+    }
+    toast.success(
+      `Đã áp dụng tổ hợp tiết kiệm nhất: giảm ${formatVnd(best.total_savings)}!`,
+    )
+  }, [checkoutVoucherOptions])
+
   const addressValidationError = useMemo(() => {
     if (!draft.recipientName.trim()) return "Vui lòng nhập tên người nhận"
     if (!VN_PHONE_REGEX.test(draft.phone.replace(/\s+/g, ""))) {
@@ -343,6 +611,12 @@ export function useCheckoutFlow(initialType?: CartType) {
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
+      if (!selectedBranch) {
+        openPicker(
+          "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi đặt hàng và thanh toán.",
+        )
+        throw new Error("Vui lòng chọn chi nhánh UnoPizza trước khi thanh toán.")
+      }
       const cleanedStoreVouchers: Record<string, string> = {}
       for (const [sid, code] of Object.entries(storeVouchers)) {
         if (code.trim()) cleanedStoreVouchers[sid] = code.trim().toUpperCase()
@@ -352,6 +626,7 @@ export function useCheckoutFlow(initialType?: CartType) {
         headers: { "Idempotency-Key": idempotencyKeyRef.current },
         body: {
           fulfillment_type: cartType,
+          store_id: selectedBranch.id,
           payment_method: paymentMethod,
           delivery_mode: deliveryMode,
           scheduled_at:
@@ -376,7 +651,10 @@ export function useCheckoutFlow(initialType?: CartType) {
           platform_voucher_code: platformVoucher.trim()
             ? platformVoucher.trim().toUpperCase()
             : null,
-        },
+          shipping_voucher_code: shippingVoucher.trim()
+            ? shippingVoucher.trim().toUpperCase()
+            : null,
+        } as never,
       })
 
       idempotencyKeyRef.current = makeIdempotencyKey()
@@ -497,10 +775,32 @@ export function useCheckoutFlow(initialType?: CartType) {
       setPlatformVoucher(code)
       setPlatformPreview(null)
     },
+    clearDiscountVoucher: () => {
+      setPlatformVoucher("")
+      setPlatformPreview(null)
+    },
     platformPreview,
+    shippingVoucher,
+    updateShippingVoucher: (code: string) => {
+      setShippingVoucher(code)
+      setShippingPreview(null)
+    },
+    clearShippingVoucher: () => {
+      setShippingVoucher("")
+      setShippingPreview(null)
+    },
+    shippingPreview,
+    checkoutVoucherOptions,
+    applyBestVoucherCombo,
     previewStoreMutation,
     previewPlatformMutation,
+    previewShippingMutation,
     addressValidationError,
+    hasGeocodableAddress,
+    distanceInfo,
+    isCheckingDistance: distanceQuery.isFetching,
+    distanceErrorMessage,
+    isOutOfDeliveryRange,
     checkoutMutation,
     deliveryMode,
     setDeliveryMode,

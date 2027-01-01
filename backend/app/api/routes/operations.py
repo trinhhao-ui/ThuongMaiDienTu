@@ -47,7 +47,6 @@ router = APIRouter(tags=["operations"])
             require_roles(
                 UserRole.ADMIN,
                 UserRole.STORE_MANAGER,
-                UserRole.KITCHEN_STAFF,
                 UserRole.STAFF,
             )
         )
@@ -91,7 +90,7 @@ def create_ingredient(
             require_roles(
                 UserRole.ADMIN,
                 UserRole.STORE_MANAGER,
-                UserRole.KITCHEN_STAFF,
+                UserRole.STAFF,
             )
         )
     ],
@@ -160,7 +159,6 @@ def adjust_ingredient_stock(
             require_roles(
                 UserRole.ADMIN,
                 UserRole.STORE_MANAGER,
-                UserRole.DELIVERY_STAFF,
                 UserRole.STAFF,
             )
         )
@@ -194,7 +192,7 @@ def create_driver(body: DriverCreate, session: SessionDep) -> Any:
             require_roles(
                 UserRole.ADMIN,
                 UserRole.STORE_MANAGER,
-                UserRole.KITCHEN_STAFF,
+                UserRole.STAFF,
             )
         )
     ],
@@ -363,7 +361,6 @@ def bom_consumption_report(
             require_roles(
                 UserRole.ADMIN,
                 UserRole.STORE_MANAGER,
-                UserRole.DELIVERY_STAFF,
                 UserRole.STAFF,
             )
         )

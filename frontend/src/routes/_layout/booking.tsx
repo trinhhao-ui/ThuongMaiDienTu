@@ -1,12 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import {
   Briefcase,
   Cake,
   Calendar,
+  CalendarCheck2,
   Check,
   CheckCircle2,
   Clock,
+  Loader2,
   MapPin,
   PartyPopper,
   Search,
@@ -15,7 +17,7 @@ import {
   UtensilsCrossed,
   XCircle,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -127,20 +129,6 @@ const SEATING_AREAS: Array<{ key: SeatingArea; label: string }> = [
   { key: "OUTDOOR", label: "Sân vườn / Không gian mở" },
 ]
 
-const TIME_SLOTS = [
-  "10:30",
-  "11:30",
-  "12:30",
-  "14:00",
-  "17:00",
-  "18:00",
-  "18:30",
-  "19:00",
-  "19:30",
-  "20:00",
-  "20:30",
-]
-
 const DECOR_PRESETS = [
   "Bóng bay Happy Birthday tone đỏ - vàng",
   "Bảng tên chúc mừng sinh nhật",
@@ -188,25 +176,57 @@ const STATUS_META: Record<string, { label: string; className: string }> = {
   },
 }
 
-function getTodayIso(): string {
+interface BookingSlotAvail {
+  time: string
+  is_past: boolean
+  is_outside_hours: boolean
+  booked_guests: number
+  seating_capacity: number
+  remaining_seats: number
+  is_available: boolean
+}
+
+interface BookingAvailResponse {
+  store_id: string
+  store_name: string
+  store_address: string
+  open_time: string
+  close_time: string
+  seating_capacity: number
+  booking_date: string
+  server_now_vn: string
+  slots: BookingSlotAvail[]
+}
+
+function getVnDateIso(offsetDays = 0): string {
   const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, "0")
-  const d = String(now.getDate()).padStart(2, "0")
+  const vnMs = now.getTime() + (7 * 60 + now.getTimezoneOffset()) * 60_000 + offsetDays * 86_400_000
+  const vn = new Date(vnMs)
+  const y = vn.getFullYear()
+  const m = String(vn.getMonth() + 1).padStart(2, "0")
+  const d = String(vn.getDate()).padStart(2, "0")
   return `${y}-${m}-${d}`
+}
+
+function makeIdempotencyKey(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? `bk-${crypto.randomUUID()}`
+    : `bk-${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
 function BookingPage() {
   const loggedIn = isLoggedIn()
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
 
   const [bookingType, setBookingType] = useState<BookingType>("BIRTHDAY")
   const [selectedPackageCode, setSelectedPackageCode] = useState<string | null>(
     null,
   )
   const [branchName, setBranchName] = useState("")
-  const [bookingDate, setBookingDate] = useState(getTodayIso())
-  const [bookingTime, setBookingTime] = useState("18:30")
+  const [bookingDate, setBookingDate] = useState(() => getVnDateIso(0))
+  const [bookingTime, setBookingTime] = useState("")
+  const [autoAdvancedTomorrow, setAutoAdvancedTomorrow] = useState(false)
   const [guestCount, setGuestCount] = useState(6)
   const [seatingArea, setSeatingArea] = useState<SeatingArea>("INDOOR")
   const [guestName, setGuestName] = useState("")
@@ -215,6 +235,7 @@ function BookingPage() {
   const [selectedDecors, setSelectedDecors] = useState<string[]>([])
   const [customDecor, setCustomDecor] = useState("")
   const [specialNotes, setSpecialNotes] = useState("")
+  const idempotencyKeyRef = useRef<string>(makeIdempotencyKey())
 
   const [confirmedBooking, setConfirmedBooking] =
     useState<TableBookingItem | null>(null)
@@ -274,6 +295,64 @@ function BookingPage() {
   const stores = storesQuery.data?.data ?? []
   const packages = packagesQuery.data ?? []
 
+  const activeStore = useMemo(
+    () => stores.find((s) => s.name === branchName) ?? stores[0] ?? null,
+    [stores, branchName],
+  )
+
+  const availabilityQuery = useQuery({
+    queryKey: [
+      "booking-availability",
+      activeStore?.id ?? "",
+      bookingDate,
+      guestCount,
+    ],
+    queryFn: async (): Promise<BookingAvailResponse> => {
+      const params = new URLSearchParams({
+        store_id: activeStore!.id,
+        booking_date: bookingDate,
+        guest_count: String(guestCount),
+      })
+      const res = await fetch(`/api/v1/bookings/availability?${params.toString()}`)
+      if (!res.ok) throw new Error("Không kiểm tra được khung giờ trống")
+      return res.json()
+    },
+    enabled: Boolean(activeStore?.id && bookingDate),
+  })
+
+  const liveSlots = availabilityQuery.data?.slots ?? []
+  const availableSlots = useMemo(
+    () => liveSlots.filter((s) => s.is_available),
+    [liveSlots],
+  )
+
+  // If today has no future slots left (e.g. late evening), automatically jump to tomorrow once
+  useEffect(() => {
+    if (
+      !autoAdvancedTomorrow &&
+      bookingDate === getVnDateIso(0) &&
+      liveSlots.length > 0 &&
+      availableSlots.length === 0
+    ) {
+      setAutoAdvancedTomorrow(true)
+      setBookingDate(getVnDateIso(1))
+    }
+  }, [autoAdvancedTomorrow, bookingDate, liveSlots.length, availableSlots.length])
+
+  // Always keep bookingTime synced to an actually available slot
+  useEffect(() => {
+    if (liveSlots.length === 0) return
+    const currentValid = availableSlots.some((s) => s.time === bookingTime)
+    if (!currentValid) {
+      setBookingTime(availableSlots[0]?.time ?? "")
+    }
+  }, [liveSlots, availableSlots, bookingTime])
+
+  // Regenerate idempotency key when user intentionally changes slot/date/branch
+  useEffect(() => {
+    idempotencyKeyRef.current = makeIdempotencyKey()
+  }, [activeStore?.id, bookingDate, bookingTime, guestCount, guestPhone])
+
   const selectedPackage = useMemo(
     () => packages.find((p) => p.code === selectedPackageCode) ?? null,
     [packages, selectedPackageCode],
@@ -312,9 +391,15 @@ function BookingPage() {
       const decorParts = [...selectedDecors]
       if (customDecor.trim()) decorParts.push(customDecor.trim())
 
+      if (!bookingTime) {
+        throw new Error(
+          "Không có khung giờ khả dụng trong ngày đã chọn. Vui lòng chọn ngày khác.",
+        )
+      }
       const token = localStorage.getItem("access_token")
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
+        "Idempotency-Key": idempotencyKeyRef.current,
       }
       if (token) headers.Authorization = `Bearer ${token}`
 
@@ -348,18 +433,21 @@ function BookingPage() {
       return res.json()
     },
     onSuccess: (created) => {
+      // Generate a fresh key so any later booking is distinct, and redirect IMMEDIATELY
+      idempotencyKeyRef.current = makeIdempotencyKey()
       setConfirmedBooking(created)
       setSessionBookings((prev) => [created, ...prev])
       toast.success(
         `Đặt bàn thành công! Mã lịch hẹn: ${created.booking_code}`,
       )
-      if (loggedIn) {
-        queryClient.invalidateQueries({ queryKey: ["my-table-bookings"] })
-        queryClient.invalidateQueries({ queryKey: ["notifications"] })
-      } else {
-        setLookupInput(created.guest_phone)
-        setActiveLookup({ phone: created.guest_phone })
-      }
+      queryClient.invalidateQueries({ queryKey: ["my-table-bookings"] })
+      queryClient.invalidateQueries({ queryKey: ["booking-availability"] })
+      queryClient.invalidateQueries({ queryKey: ["notifications"] })
+      navigate({
+        to: "/booking-success",
+        search: { code: created.booking_code, phone: created.guest_phone },
+        replace: true,
+      })
     },
     onError: (err: Error) => {
       toast.error(err.message || "Không thể tạo lịch đặt bàn.")
@@ -638,29 +726,81 @@ function BookingPage() {
                   <Input
                     required
                     type="date"
-                    min={getTodayIso()}
+                    min={getVnDateIso(0)}
                     value={bookingDate}
                     onChange={(e) => setBookingDate(e.target.value)}
                   />
                 </div>
 
-                <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1.5">
-                    <Clock className="size-3.5 text-[#D9362B]" />
-                    Khung giờ <span className="text-red-600">*</span>
-                  </Label>
-                  <select
-                    required
-                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                    value={bookingTime}
-                    onChange={(e) => setBookingTime(e.target.value)}
-                  >
-                    {TIME_SLOTS.map((slot) => (
-                      <option key={slot} value={slot}>
-                        {slot}
-                      </option>
-                    ))}
-                  </select>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Label className="flex items-center gap-1.5">
+                      <Clock className="size-3.5 text-[#D9362B]" />
+                      Khung giờ nhận bàn (giờ Việt Nam UTC+7){" "}
+                      <span className="text-red-600">*</span>
+                    </Label>
+                    {availabilityQuery.data && (
+                      <span className="text-[11px] font-semibold text-stone-500">
+                        Giờ nhận bàn: {availabilityQuery.data.open_time} –{" "}
+                        {availabilityQuery.data.close_time} · Sức chứa:{" "}
+                        {availabilityQuery.data.seating_capacity} chỗ
+                      </span>
+                    )}
+                  </div>
+                  {availabilityQuery.isLoading ? (
+                    <p className="text-xs text-stone-500">
+                      Đang kiểm tra khung giờ còn chỗ...
+                    </p>
+                  ) : availableSlots.length === 0 ? (
+                    <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-900">
+                      Ngày <strong>{bookingDate}</strong> không còn khung giờ
+                      trống cho {guestCount} khách (các khung giờ đã qua hoặc
+                      hết chỗ). Vui lòng chọn ngày tiếp theo.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                      {liveSlots.map((slot) => {
+                        const selected = bookingTime === slot.time
+                        const disabled = !slot.is_available
+                        return (
+                          <button
+                            key={slot.time}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => setBookingTime(slot.time)}
+                            className={`flex flex-col items-center rounded-xl border px-2 py-2 text-center transition ${
+                              disabled
+                                ? "cursor-not-allowed border-stone-200 bg-stone-100 text-stone-400 line-through"
+                                : selected
+                                  ? "border-[#D9362B] bg-[#D9362B] text-white shadow-sm"
+                                  : "border-stone-200 bg-white text-[#241B18] hover:border-[#D9362B]"
+                            }`}
+                          >
+                            <span className="text-xs font-extrabold">
+                              {slot.time}
+                            </span>
+                            <span
+                              className={`text-[10px] ${
+                                selected
+                                  ? "text-amber-100"
+                                  : disabled
+                                    ? "text-stone-400 no-underline"
+                                    : "text-emerald-700"
+                              }`}
+                            >
+                              {slot.is_past
+                                ? "Đã qua"
+                                : slot.is_outside_hours
+                                  ? "Ngoài giờ"
+                                  : slot.remaining_seats < guestCount
+                                    ? "Hết chỗ"
+                                    : `Còn ${slot.remaining_seats} chỗ`}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -788,15 +928,31 @@ function BookingPage() {
                     </span>
                   )}
                 </div>
-                <Button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="bg-[#D9362B] px-7 text-base font-bold text-white hover:bg-[#B4271D]"
-                >
-                  {createMutation.isPending
-                    ? "Đang gửi đặt bàn..."
-                    : "Xác nhận đặt bàn / tiệc"}
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button asChild variant="outline" size="sm" className="gap-1.5 text-xs font-bold">
+                    <Link to="/my-bookings">
+                      <CalendarCheck2 className="size-3.5" />
+                      Lịch đặt bàn của tôi
+                    </Link>
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={
+                      createMutation.isPending ||
+                      !bookingTime ||
+                      !guestName.trim() ||
+                      guestPhone.trim().length < 8
+                    }
+                    className="gap-2 bg-[#D9362B] px-7 text-base font-bold text-white hover:bg-[#B4271D]"
+                  >
+                    {createMutation.isPending && (
+                      <Loader2 className="size-4 animate-spin" />
+                    )}
+                    {createMutation.isPending
+                      ? "Đang gửi đặt bàn..."
+                      : "Xác nhận đặt bàn / tiệc"}
+                  </Button>
+                </div>
               </div>
             </form>
           </CardContent>

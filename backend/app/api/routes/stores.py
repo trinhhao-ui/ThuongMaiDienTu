@@ -105,7 +105,7 @@ def get_public_store(store_id: uuid.UUID, session: SessionDep) -> Any:
 def register_merchant_store(
     session: SessionDep,
     body: StoreCreate,
-    current_user: Annotated[User, Depends(require_roles(UserRole.MERCHANT, UserRole.ADMIN))],
+    current_user: Annotated[User, Depends(require_roles(UserRole.STORE_MANAGER, UserRole.ADMIN))],
 ) -> Any:
     existing = session.exec(select(Store).where(Store.owner_id == current_user.id)).first()
     if existing:

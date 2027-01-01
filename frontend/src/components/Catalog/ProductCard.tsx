@@ -20,11 +20,17 @@ export function ProductCard({ product, isFavorited = false }: ProductCardProps) 
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const isPizza = isPizzaCategory(product.category)
+  const branchAvailable =
+    (product as { branch_available?: boolean }).branch_available !== false
+  const branchReason = (
+    product as { branch_unavailable_reason?: string | null }
+  ).branch_unavailable_reason
   const isOutOfStock =
-    product.fulfillment_type === "STANDARD" &&
-    (product.stock_quantity === null ||
-      product.stock_quantity === undefined ||
-      product.stock_quantity <= 0)
+    !branchAvailable ||
+    (product.fulfillment_type === "STANDARD" &&
+      (product.stock_quantity === null ||
+        product.stock_quantity === undefined ||
+        product.stock_quantity <= 0))
 
   const discountPercent =
     product.compare_at_price && product.compare_at_price > product.base_price
@@ -123,9 +129,9 @@ export function ProductCard({ product, isFavorited = false }: ProductCardProps) 
 
         {/* Out of stock overlay */}
         {isOutOfStock && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/55 backdrop-blur-[1px]">
+          <div className="absolute inset-0 flex items-center justify-center bg-black/60 p-3 text-center backdrop-blur-[1px]">
             <Badge variant="destructive" className="px-3 py-1 text-xs font-bold">
-              Tạm hết hàng
+              {branchReason || "Tạm hết hàng tại chi nhánh này"}
             </Badge>
           </div>
         )}

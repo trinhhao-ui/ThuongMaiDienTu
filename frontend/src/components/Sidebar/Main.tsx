@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react"
 import {
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -18,9 +19,10 @@ export type Item = {
 
 interface MainProps {
   items: Item[]
+  label?: string
 }
 
-export function Main({ items }: MainProps) {
+export function Main({ items, label }: MainProps) {
   const { isMobile, setOpenMobile } = useSidebar()
   const router = useRouterState()
   const currentPath = router.location.pathname
@@ -32,7 +34,12 @@ export function Main({ items }: MainProps) {
   }
 
   return (
-    <SidebarGroup>
+    <SidebarGroup className="py-1.5">
+      {label && (
+        <SidebarGroupLabel className="px-2 text-[10.5px] font-bold tracking-wider text-amber-200/55 uppercase">
+          {label}
+        </SidebarGroupLabel>
+      )}
       <SidebarGroupContent>
         <SidebarMenu>
           {items.map((item) => {
@@ -42,6 +49,8 @@ export function Main({ items }: MainProps) {
                 : currentPath === item.path ||
                   currentPath.startsWith(`${item.path}/`)
 
+            const isSettingsActive = isActive && item.path === "/settings"
+
             return (
               <SidebarMenuItem key={item.title}>
                 <SidebarMenuButton
@@ -49,14 +58,22 @@ export function Main({ items }: MainProps) {
                   isActive={isActive}
                   asChild
                   className={
-                    isActive
-                      ? "bg-red-50 font-bold text-red-700 hover:bg-red-100 hover:text-red-700 dark:bg-red-950/50 dark:text-red-300"
-                      : "text-[14.5px] font-medium hover:text-red-600"
+                    isSettingsActive
+                      ? "!bg-[#4A201C] !font-bold !text-[#F4B860] hover:!bg-[#5C2722] hover:!text-[#F4B860]"
+                      : isActive
+                        ? "bg-red-50 font-bold text-red-700 hover:bg-red-100 hover:text-red-700 dark:bg-red-950/50 dark:text-red-300"
+                        : "text-[14.5px] font-medium hover:text-red-600"
                   }
                 >
                   <RouterLink to={item.path} onClick={handleMenuClick}>
                     <item.icon
-                      className={isActive ? "text-red-600 dark:text-red-400" : ""}
+                      className={
+                        isSettingsActive
+                          ? "!text-[#F4B860]"
+                          : isActive
+                            ? "text-red-600 dark:text-red-400"
+                            : ""
+                      }
                     />
                     <span>{item.title}</span>
                   </RouterLink>

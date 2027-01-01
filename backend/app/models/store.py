@@ -42,7 +42,10 @@ class StoreBase(SQLModel):
     cover_image_url: str | None = Field(default=None, max_length=500)
     open_time: time = Field(default=time(9, 0))
     close_time: time = Field(default=time(22, 0))
+    seating_capacity: int = Field(default=40, ge=4, le=500)
     is_accepting_orders: bool = True
+    latitude: float | None = Field(default=None)
+    longitude: float | None = Field(default=None)
 
 
 class StoreCreate(StoreBase):
@@ -64,6 +67,8 @@ class StoreUpdate(SQLModel):
     open_time: time | None = None
     close_time: time | None = None
     is_accepting_orders: bool | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
     @field_validator("cover_image_url")
     @classmethod

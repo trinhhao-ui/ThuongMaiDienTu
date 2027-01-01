@@ -10,6 +10,8 @@ from app.api.routes.orders import _build_sub_order_public
 from app.core.config import settings
 from app.models.order import SubOrder, SubOrderPublic
 from app.models.shipping import (
+    DeliveryDistanceCheckRequest,
+    DeliveryDistanceCheckResponse,
     Shipment,
     ShippingCarrier,
     ShippingConfigPublic,
@@ -20,6 +22,10 @@ from app.models.shipping import (
 )
 from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
+from app.services.geo_service import (
+    distance_result_to_dict,
+    evaluate_delivery_distance,
+)
 from app.services.shipping_service import (
     dispatch_sub_order_to_carrier,
     process_carrier_webhook,
@@ -49,6 +55,28 @@ def get_shipping_quote(
         weight_grams=body.weight_grams,
         to_city=body.to_city,
     )
+
+
+@router.post("/shipping/check-distance", response_model=DeliveryDistanceCheckResponse)
+def check_delivery_distance(
+    body: DeliveryDistanceCheckRequest,
+    session: SessionDep,
+) -> Any:
+    """Geocode customer address and validate Haversine distance against UnoPizza's 10 km radius."""
+    store = session.get(Store, body.store_id)
+    if not store or store.status != StoreStatus.APPROVED:
+        raise HTTPException(status_code=404, detail="Không tìm thấy chi nhánh UnoPizza")
+    try:
+        result = evaluate_delivery_distance(
+            session,
+            store=store,
+            address_line=body.address_line,
+            district=body.district,
+            city=body.city,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return DeliveryDistanceCheckResponse(**distance_result_to_dict(result))
 
 
 @router.post(

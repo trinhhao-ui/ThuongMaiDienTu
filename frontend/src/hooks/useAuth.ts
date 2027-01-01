@@ -24,20 +24,14 @@ const sanitizeRedirect = (target?: string): string => {
 
 const OPS_ROLES = new Set([
   "ADMIN",
-  "STAFF",
-  "MARKETING",
   "STORE_MANAGER",
-  "KITCHEN_STAFF",
-  "DELIVERY_STAFF",
+  "STAFF",
 ])
 
 const getDefaultHomeForUser = (me: UserPublic | null): string => {
   if (!me) return "/"
   if (me.is_superuser || (me.role && OPS_ROLES.has(me.role))) {
     return "/admin"
-  }
-  if (me.role === "MERCHANT") {
-    return "/merchant"
   }
   return "/"
 }

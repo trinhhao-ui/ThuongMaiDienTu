@@ -1,6 +1,8 @@
 """Marketing, Flash Sale, Short Video, and Product Media Governance API routes."""
 
+import re
 import secrets
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
@@ -46,6 +48,24 @@ ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 
+def _slugify_filename(text: str) -> str:
+    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", norm.lower()).strip("-")
+    return slug[:48] or "product"
+
+
+def _is_valid_image_bytes(data: bytes) -> bool:
+    if len(data) < 12:
+        return False
+    if data[:3] == b"\xff\xd8\xff":  # JPEG
+        return True
+    if data[:8] == b"\x89PNG\r\n\x1a\n":  # PNG
+        return True
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":  # WEBP
+        return True
+    return False
+
+
 # --- Public Campaigns & Banners ---
 @router.get("/marketing/campaigns", response_model=MarketingCampaignsPublic)
 def list_active_campaigns(
@@ -67,7 +87,7 @@ def list_active_campaigns(
 @router.get(
     "/admin/campaigns",
     response_model=MarketingCampaignsPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_list_campaigns(session: SessionDep) -> Any:
     items = list(
@@ -82,7 +102,7 @@ def admin_list_campaigns(session: SessionDep) -> Any:
     "/admin/campaigns",
     response_model=MarketingCampaign,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_create_campaign(body: MarketingCampaignCreate, session: SessionDep) -> Any:
     if body.ends_at <= body.starts_at:
@@ -97,7 +117,7 @@ def admin_create_campaign(body: MarketingCampaignCreate, session: SessionDep) ->
 @router.patch(
     "/admin/campaigns/{campaign_id}",
     response_model=MarketingCampaign,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_update_campaign(
     campaign_id: uuid.UUID,
@@ -160,7 +180,7 @@ def list_active_flash_sales(session: SessionDep) -> Any:
     "/admin/flash-sales",
     response_model=FlashSalePublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_create_flash_sale(body: FlashSaleCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -180,7 +200,7 @@ def admin_create_flash_sale(body: FlashSaleCreate, session: SessionDep) -> Any:
 @router.patch(
     "/admin/flash-sales/{flash_sale_id}/toggle",
     response_model=FlashSalePublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_toggle_flash_sale(flash_sale_id: uuid.UUID, session: SessionDep) -> Any:
     fs = session.get(FlashSale, flash_sale_id)
@@ -231,7 +251,7 @@ def list_product_videos(session: SessionDep) -> Any:
     "/admin/videos",
     response_model=ProductVideoPublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_create_video(body: ProductVideoCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -260,7 +280,7 @@ def admin_create_video(body: ProductVideoCreate, session: SessionDep) -> Any:
 @router.get(
     "/admin/media",
     response_model=ProductMediaPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_list_media(session: SessionDep, product_id: uuid.UUID | None = None) -> Any:
     stmt = select(ProductMedia)
@@ -274,7 +294,7 @@ def admin_list_media(session: SessionDep, product_id: uuid.UUID | None = None) -
     "/admin/media",
     response_model=ProductMedia,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_add_media(body: ProductMediaCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -295,7 +315,7 @@ def admin_add_media(body: ProductMediaCreate, session: SessionDep) -> Any:
     "/admin/media/upload",
     response_model=ProductMedia,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 async def admin_upload_media(
     session: SessionDep,
@@ -318,25 +338,47 @@ async def admin_upload_media(
     content = await file.read()
     if len(content) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=400, detail="Dung lượng ảnh tối đa 5MB.")
+    if not _is_valid_image_bytes(content):
+        raise HTTPException(
+            status_code=400,
+            detail="Tệp tải lên không phải ảnh JPG/PNG/WEBP hợp lệ.",
+        )
 
-    fname = f"{prod.id.hex[:10]}_{secrets.token_hex(4)}{ext}"
+    slug = _slugify_filename(prod.name)
+    fname = f"{slug}_{secrets.token_hex(4)}{ext}"
     dest = PRODUCT_MEDIA_DIR / fname
     dest.write_bytes(content)
     public_url = f"/uploads/products/{fname}"
 
+    norm_media_type = "GALLERY" if media_type.upper() == "GALLERY" else "PRIMARY"
+    norm_status = verification_status.upper()
+    if norm_status not in {"VERIFIED_REAL", "UNVERIFIED_LICENSE", "NEEDS_REAL_IMAGE"}:
+        norm_status = "UNVERIFIED_LICENSE"
+
+    if norm_media_type == "PRIMARY":
+        existing_primaries = session.exec(
+            select(ProductMedia).where(
+                ProductMedia.product_id == prod.id,
+                ProductMedia.media_type == "PRIMARY",
+            )
+        ).all()
+        for prev in existing_primaries:
+            prev.media_type = "GALLERY"
+            session.add(prev)
+
     media = ProductMedia(
         product_id=prod.id,
         url=public_url,
-        media_type=media_type.upper(),
+        media_type=norm_media_type,
         source=source.strip()[:120],
         license_info=license_info.strip()[:160],
-        verification_status=verification_status.upper(),
-        is_approved=verification_status.upper() == "VERIFIED_REAL",
+        verification_status=norm_status,
+        is_approved=norm_status == "VERIFIED_REAL",
     )
     session.add(media)
-    if media.media_type == "PRIMARY" and media.is_approved:
+    if norm_media_type == "PRIMARY":
         prod.image_url = public_url
-        prod.image_verified = True
+        prod.image_verified = norm_status == "VERIFIED_REAL"
         session.add(prod)
     session.commit()
     session.refresh(media)
@@ -346,7 +388,7 @@ async def admin_upload_media(
 @router.patch(
     "/admin/media/{media_id}",
     response_model=ProductMedia,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_update_media(
     media_id: uuid.UUID, body: ProductMediaUpdate, session: SessionDep
@@ -354,12 +396,30 @@ def admin_update_media(
     media = session.get(ProductMedia, media_id)
     if not media:
         raise HTTPException(status_code=404, detail="Media record not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    updates = body.model_dump(exclude_unset=True)
+    if "verification_status" in updates and updates["verification_status"] is not None:
+        st = str(updates["verification_status"]).upper()
+        if st not in {"VERIFIED_REAL", "UNVERIFIED_LICENSE", "NEEDS_REAL_IMAGE"}:
+            st = "UNVERIFIED_LICENSE"
+        updates["verification_status"] = st
+        updates["is_approved"] = st == "VERIFIED_REAL"
+    for k, v in updates.items():
         setattr(media, k, v)
     session.add(media)
     if media.media_type == "PRIMARY":
+        other_primaries = session.exec(
+            select(ProductMedia).where(
+                ProductMedia.product_id == media.product_id,
+                ProductMedia.media_type == "PRIMARY",
+                ProductMedia.id != media.id,
+            )
+        ).all()
+        for prev in other_primaries:
+            prev.media_type = "GALLERY"
+            session.add(prev)
         prod = session.get(Product, media.product_id)
         if prod:
+            prod.image_url = media.url
             prod.image_verified = (
                 media.verification_status == "VERIFIED_REAL" and media.is_approved
             )
@@ -372,7 +432,7 @@ def admin_update_media(
 @router.delete(
     "/admin/media/{media_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.MARKETING))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
 def admin_delete_media(media_id: uuid.UUID, session: SessionDep) -> None:
     media = session.get(ProductMedia, media_id)

@@ -11,6 +11,7 @@ import ReactDOM from "react-dom/client"
 import { client } from "./client/client.gen"
 import { ThemeProvider } from "./components/theme-provider"
 import { Toaster } from "./components/ui/sonner"
+import { BranchProvider } from "./contexts/BranchContext"
 import "./index.css"
 import { routeTree } from "./routeTree.gen"
 
@@ -62,8 +63,10 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
       <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-        <Toaster richColors closeButton />
+        <BranchProvider>
+          <RouterProvider router={router} />
+          <Toaster richColors closeButton />
+        </BranchProvider>
       </QueryClientProvider>
     </ThemeProvider>
   </StrictMode>,

@@ -4,7 +4,7 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query"
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
 import {
   AlertTriangle,
   BarChart3,
@@ -12,21 +12,23 @@ import {
   CheckCircle2,
   ChefHat,
   ClipboardList,
+  Clock,
   HeadphonesIcon,
   ImageIcon,
   Megaphone,
+  MessageSquare,
   Package,
   Pizza,
   RotateCcw,
-  ShieldCheck,
   Store as StoreIcon,
   TicketPercent,
+  Truck,
   Users,
   UtensilsCrossed,
   Video,
-  MessageSquare,
+  XCircle,
 } from "lucide-react"
-import { Suspense, useState } from "react"
+import { Suspense, useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 
 import {
@@ -38,11 +40,11 @@ import {
   StoresService,
   type UserPublic,
   UsersService,
-  type VoucherCreate,
   VouchersService,
 } from "@/client"
 import AddUser from "@/components/Admin/AddUser"
 import { AdminAnalyticsTab } from "@/components/Admin/AdminAnalyticsTab"
+import { AdminBranchAvailabilityTab } from "@/components/Admin/AdminBranchAvailabilityTab"
 import {
   AdminBomTab,
   AdminMediaGovernanceTab,
@@ -50,14 +52,18 @@ import {
 import { AdminBookingsManager } from "@/components/Admin/AdminBookingsManager"
 import { AdminHeroVideoManager } from "@/components/Admin/AdminHeroVideoManager"
 import { AdminIngredientsTab } from "@/components/Admin/AdminIngredientsTab"
+import {
+  AdminLayoutShell,
+  type AdminNavGroup,
+} from "@/components/Admin/AdminLayoutShell"
 import { AdminMarketingTab } from "@/components/Admin/AdminMarketingTab"
 import { AdminOperationsTab } from "@/components/Admin/AdminOperationsTab"
 import { AdminOrdersTab } from "@/components/Admin/AdminOrdersTab"
 import { AdminProductsTab } from "@/components/Admin/AdminProductsTab"
 import { AdminRefundsTab } from "@/components/Admin/AdminRefundsTab"
+import { AdminStoresTab } from "@/components/Admin/AdminStoresTab"
 import { AdminSupportInbox } from "@/components/Admin/AdminSupportInbox"
 import { AdminSupportTab } from "@/components/Admin/AdminSupportTab"
-import { AdminStoresTab } from "@/components/Admin/AdminStoresTab"
 import { AdminVouchersTab } from "@/components/Admin/AdminVouchersTab"
 import { columns, type UserTableData } from "@/components/Admin/columns"
 import { DataTable } from "@/components/Common/DataTable"
@@ -72,7 +78,6 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 
@@ -86,25 +91,13 @@ function getUsersQueryOptions() {
 
 export const Route = createFileRoute("/_layout/admin")({
   component: AdminDashboardPage,
-  beforeLoad: async () => {
+  beforeLoad: () => {
     if (!isLoggedIn()) {
-      throw redirect({ to: "/login" })
-    }
-    const { data: user } = await UsersService.readUserMe()
-    const allowedRoles = new Set([
-      "ADMIN",
-      "STAFF",
-      "MARKETING",
-      "STORE_MANAGER",
-      "KITCHEN_STAFF",
-      "DELIVERY_STAFF",
-    ])
-    if (!user.is_superuser && !allowedRoles.has(user.role)) {
-      throw redirect({ to: "/" })
+      throw redirect({ to: "/login", search: { redirect: "/admin" } })
     }
   },
   head: () => ({
-    meta: [{ title: "Quản trị Sàn - Unopizza" }],
+    meta: [{ title: "UnoPizza Admin — Quản trị Hệ thống" }],
   }),
 })
 
@@ -121,17 +114,22 @@ function UsersTableContent() {
 }
 
 function AdminDashboardPage() {
-  const { user: currentUser } = useAuth()
+  const navigate = useNavigate()
+  const { user: currentUser, logout } = useAuth()
   const role = currentUser?.role ?? "CUSTOMER"
   const isAdmin = Boolean(currentUser?.is_superuser || role === "ADMIN")
-  const canOrders =
-    isAdmin ||
-    ["STAFF", "STORE_MANAGER", "KITCHEN_STAFF", "DELIVERY_STAFF"].includes(role)
-  const canMarketing = isAdmin || role === "MARKETING"
-  const canInventory =
-    isAdmin || ["STORE_MANAGER", "KITCHEN_STAFF", "STAFF"].includes(role)
-  const canDrivers =
-    isAdmin || ["STORE_MANAGER", "DELIVERY_STAFF", "STAFF"].includes(role)
+  const isOps = isAdmin || ["STAFF", "STORE_MANAGER"].includes(role)
+
+  useEffect(() => {
+    if (currentUser && !isOps) {
+      toast.error("Bạn không có quyền truy cập khu vực quản trị")
+      navigate({ to: "/", replace: true })
+    }
+  }, [currentUser, isOps, navigate])
+  const canOrders = isAdmin || ["STAFF", "STORE_MANAGER"].includes(role)
+  const canMarketing = isAdmin || role === "STORE_MANAGER"
+  const canInventory = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
+  const canDrivers = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
   const canSupport = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
 
   const queryClient = useQueryClient()
@@ -165,6 +163,13 @@ function AdminDashboardPage() {
     enabled: isAdmin,
   })
 
+  const adminUsersQuery = useQuery({
+    queryKey: ["users"],
+    queryFn: async () =>
+      (await UsersService.readUsers({ query: { skip: 0, limit: 100 } })).data,
+    enabled: isAdmin,
+  })
+
   const adminOrdersQuery = useQuery({
     queryKey: ["admin-orders"],
     queryFn: async () => (await OrdersService.adminListOrders()).data,
@@ -194,20 +199,9 @@ function AdminDashboardPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-stores"] })
       queryClient.invalidateQueries({ queryKey: ["stores"] })
-      toast.success("Đã cập nhật trạng thái & hoa hồng gian hàng!")
+      toast.success("Đã cập nhật trạng thái & hoa hồng chi nhánh!")
     },
-    onError: () => toast.error("Cập nhật gian hàng thất bại"),
-  })
-
-  const createPlatformVoucherMutation = useMutation({
-    mutationFn: (body: VoucherCreate) =>
-      VouchersService.adminCreatePlatformVoucher({ body }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["admin-vouchers"] })
-      queryClient.invalidateQueries({ queryKey: ["active-vouchers"] })
-      toast.success("Đã tạo voucher sàn mới!")
-    },
-    onError: () => toast.error("Mã voucher sàn bị trùng hoặc không hợp lệ"),
+    onError: () => toast.error("Cập nhật chi nhánh thất bại"),
   })
 
   const togglePlatformVoucherMutation = useMutation({
@@ -219,7 +213,7 @@ function AdminDashboardPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-vouchers"] })
       queryClient.invalidateQueries({ queryKey: ["active-vouchers"] })
-      toast.success("Đã cập nhật trạng thái voucher sàn!")
+      toast.success("Đã cập nhật trạng thái voucher!")
     },
   })
 
@@ -257,38 +251,269 @@ function AdminDashboardPage() {
     onError: () => toast.error("Không thể cập nhật yêu cầu hoàn tiền"),
   })
 
+  // Build role-filtered grouped Admin Sidebar navigation (only real implemented modules)
+  const navGroups = useMemo<AdminNavGroup[]>(() => {
+    const groups: AdminNavGroup[] = []
+
+    if (isAdmin) {
+      groups.push({
+        id: "overview",
+        label: "Tổng quan",
+        items: [
+          {
+            id: "ANALYTICS",
+            label: "Dashboard & Đối soát",
+            icon: BarChart3,
+          },
+        ],
+      })
+    }
+
+    const salesItems = []
+    if (canOrders) {
+      salesItems.push({
+        id: "ORDERS",
+        label: "Quản lý đơn hàng",
+        icon: ClipboardList,
+        badge: adminOrdersQuery.data?.count ?? 0,
+      })
+    }
+    if (canSupport) {
+      salesItems.push({
+        id: "BOOKINGS",
+        label: "Đặt bàn & Tiệc",
+        icon: CalendarDays,
+      })
+    }
+    if (isAdmin) {
+      salesItems.push({
+        id: "REFUNDS",
+        label: "Quản lý hoàn tiền",
+        icon: RotateCcw,
+        badge: refundsQuery.data?.count ?? 0,
+      })
+    }
+    if (salesItems.length > 0) {
+      groups.push({ id: "sales", label: "Bán hàng", items: salesItems })
+    }
+
+    const productItems = []
+    if (isAdmin) {
+      productItems.push({
+        id: "PRODUCTS",
+        label: "Quản lý sản phẩm",
+        icon: Pizza,
+      })
+    }
+    if (canMarketing) {
+      productItems.push(
+        {
+          id: "MEDIA_GOV",
+          label: "Ảnh sản phẩm",
+          icon: ImageIcon,
+        },
+        {
+          id: "HERO_VIDEO",
+          label: "Video trang chủ",
+          icon: Video,
+        },
+      )
+    }
+    if (productItems.length > 0) {
+      groups.push({ id: "products", label: "Sản phẩm", items: productItems })
+    }
+
+    const opsItems = []
+    if (canInventory || canDrivers) {
+      opsItems.push(
+        {
+          id: "BRANCH_AVAIL",
+          label: "Trạng thái món Chi nhánh",
+          icon: StoreIcon,
+        },
+        {
+          id: "OPERATIONS",
+          label: "Kho & Tài xế",
+          icon: Package,
+        },
+        {
+          id: "BOM",
+          label: "Định lượng BOM",
+          icon: ChefHat,
+        },
+      )
+    }
+    if (isAdmin) {
+      opsItems.push({
+        id: "INGREDIENTS",
+        label: "Nguyên liệu Builder",
+        icon: UtensilsCrossed,
+      })
+    }
+    if (opsItems.length > 0) {
+      groups.push({ id: "operations", label: "Vận hành", items: opsItems })
+    }
+
+    if (isAdmin) {
+      groups.push({
+        id: "branches",
+        label: "Chi nhánh",
+        items: [
+          {
+            id: "STORES",
+            label: "Quản lý chi nhánh",
+            icon: StoreIcon,
+            badge: storesQuery.data?.count ?? 0,
+          },
+        ],
+      })
+    }
+
+    const marketingItems = []
+    if (canMarketing) {
+      marketingItems.push({
+        id: "MARKETING",
+        label: "Chiến dịch & Flash Sale",
+        icon: Megaphone,
+      })
+    }
+    if (isAdmin) {
+      marketingItems.push({
+        id: "VOUCHERS",
+        label: "Voucher khuyến mãi",
+        icon: TicketPercent,
+        badge: vouchersQuery.data?.count ?? 0,
+      })
+    }
+    if (marketingItems.length > 0) {
+      groups.push({
+        id: "marketing",
+        label: "Marketing",
+        items: marketingItems,
+      })
+    }
+
+    const customerItems = []
+    if (canSupport) {
+      customerItems.push(
+        {
+          id: "LIVE_CHAT",
+          label: "Chat CSKH trực tuyến",
+          icon: MessageSquare,
+        },
+        {
+          id: "SUPPORT",
+          label: "Hỗ trợ & Khiếu nại CSKH",
+          icon: HeadphonesIcon,
+        },
+      )
+    }
+    if (isAdmin) {
+      customerItems.push({
+        id: "USERS",
+        label: "Quản lý tài khoản",
+        icon: Users,
+      })
+    }
+    if (customerItems.length > 0) {
+      groups.push({
+        id: "customers",
+        label: "Khách hàng & Hỗ trợ",
+        items: customerItems,
+      })
+    }
+
+    return groups
+  }, [
+    isAdmin,
+    canOrders,
+    canMarketing,
+    canInventory,
+    canDrivers,
+    canSupport,
+    adminOrdersQuery.data?.count,
+    refundsQuery.data?.count,
+    storesQuery.data?.count,
+    vouchersQuery.data?.count,
+  ])
+
+  const defaultTab = isAdmin ? "ANALYTICS" : canOrders ? "ORDERS" : "MARKETING"
+  const [activeTab, setActiveTab] = useState<string>(defaultTab)
+
+  const allowedIds = useMemo(
+    () => new Set(navGroups.flatMap((g) => g.items.map((i) => i.id))),
+    [navGroups],
+  )
+
+  useEffect(() => {
+    if (!allowedIds.has(activeTab) && allowedIds.size > 0) {
+      setActiveTab(defaultTab)
+    }
+  }, [allowedIds, activeTab, defaultTab])
+
   const dash = adminDashQuery.data
   const hasReconcileDiff = (dash?.reconciliation_diff ?? 0) !== 0
 
-  return (
-    <div className="flex w-full min-w-0 flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-4">
+  // Real order status counts computed from live PostgreSQL orders
+  const orderStats = useMemo(() => {
+    const orders = adminOrdersQuery.data?.data ?? []
+    let pending = 0
+    let preparing = 0
+    let delivering = 0
+    let completed = 0
+    let cancelled = 0
+    for (const o of orders) {
+      for (const so of o.sub_orders ?? []) {
+        if (so.status === "PENDING") pending++
+        else if (so.status === "PREPARING" || so.status === "PACKING")
+          preparing++
+        else if (so.status === "DISPATCHING" || so.status === "DELIVERING")
+          delivering++
+        else if (so.status === "COMPLETED") completed++
+        else if (so.status === "CANCELLED") cancelled++
+      }
+    }
+    return {
+      total: orders.length,
+      pending,
+      preparing,
+      delivering,
+      completed,
+      cancelled,
+    }
+  }, [adminOrdersQuery.data?.data])
+
+  const dateFilterBar =
+    activeTab === "ANALYTICS" && isAdmin ? (
+      <>
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <ShieldCheck className="size-6 text-orange-600" />
-            Quản trị Sàn Unopizza
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Đối soát dòng tiền GMV, phê duyệt gian hàng, thống kê lý do hủy,
-            theo dõi vận đơn 3PL và voucher toàn sàn
+          <p className="text-xs font-bold uppercase tracking-wider text-[#8D2525]">
+            Báo cáo tài chính &amp; Vận hành thực tế
+          </p>
+          <p className="text-xs text-[#6B5649]">
+            Số liệu lấy trực tiếp từ PostgreSQL — tách bạch GMV gộp, Doanh thu
+            thuần, Trợ giá &amp; Đối soát
           </p>
         </div>
-
         <div className="flex flex-wrap items-end gap-2">
           <div>
-            <Label className="text-xs">Từ ngày</Label>
+            <Label className="text-[11px] font-semibold text-[#6B5649]">
+              Từ ngày
+            </Label>
             <Input
               type="date"
-              className="h-8 w-36 text-xs"
+              className="h-8 w-36 border-[#DFCBB2] bg-[#FAF4EC] text-xs"
               value={dateFrom}
               onChange={(e) => setDateFrom(e.target.value)}
             />
           </div>
           <div>
-            <Label className="text-xs">Đến ngày</Label>
+            <Label className="text-[11px] font-semibold text-[#6B5649]">
+              Đến ngày
+            </Label>
             <Input
               type="date"
-              className="h-8 w-36 text-xs"
+              className="h-8 w-36 border-[#DFCBB2] bg-[#FAF4EC] text-xs"
               value={dateTo}
               onChange={(e) => setDateTo(e.target.value)}
             />
@@ -297,7 +522,7 @@ function AdminDashboardPage() {
             <Button
               size="sm"
               variant="ghost"
-              className="h-8 text-xs"
+              className="h-8 text-xs text-[#8D2525]"
               onClick={() => {
                 setDateFrom("")
                 setDateTo("")
@@ -307,278 +532,278 @@ function AdminDashboardPage() {
             </Button>
           )}
         </div>
-      </div>
+      </>
+    ) : undefined
 
-      {adminDashQuery.isError && (
-        <QueryErrorState
-          title="Không tải được dữ liệu Dashboard Admin"
-          onRetry={() => adminDashQuery.refetch()}
-        />
-      )}
+  return (
+    <AdminLayoutShell
+      groups={navGroups}
+      activeId={activeTab}
+      onSelect={setActiveTab}
+      currentUser={currentUser}
+      onLogout={() => logout()}
+      headerActions={dateFilterBar}
+    >
+      {/* DASHBOARD & ANALYTICS */}
+      {activeTab === "ANALYTICS" && isAdmin && (
+        <div className="space-y-6">
+          {adminDashQuery.isError && (
+            <QueryErrorState
+              title="Không tải được dữ liệu Dashboard Admin"
+              onRetry={() => adminDashQuery.refetch()}
+            />
+          )}
 
-      {dash && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>
-                GMV hoàn thành (sau voucher quán)
-              </CardDescription>
-              <CardTitle className="text-xl">{formatVnd(dash.gmv)}</CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Doanh thu hoa hồng sàn</CardDescription>
-              <CardTitle className="text-xl text-orange-600">
-                {formatVnd(dash.total_platform_fee)}
-              </CardTitle>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>
-                Trợ giá sàn / Doanh thu ròng (Net)
-              </CardDescription>
-              <CardTitle className="text-xl text-blue-600">
-                {formatVnd(dash.net_platform_revenue ?? 0)}
-              </CardTitle>
-              <p className="text-[11px] text-muted-foreground">
-                Trợ giá voucher: -{formatVnd(dash.total_platform_subsidy ?? 0)}
-              </p>
-            </CardHeader>
-          </Card>
-          <Card>
-            <CardHeader className="pb-2">
-              <CardDescription>Tổng chi trả Merchant</CardDescription>
-              <CardTitle className="text-xl text-emerald-600">
-                {formatVnd(dash.total_merchant_payout)}
-              </CardTitle>
-            </CardHeader>
-          </Card>
-          <Card className={hasReconcileDiff ? "border-destructive" : ""}>
-            <CardHeader className="pb-2">
-              <CardDescription>Sai lệch đối soát / Tỷ lệ hủy</CardDescription>
-              <CardTitle
-                className={`flex items-center gap-1.5 text-xl ${
-                  hasReconcileDiff ? "text-destructive" : ""
+          {dash && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Tổng doanh thu (GMV)
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#241B18]">
+                    {formatVnd(dash.gmv)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Doanh thu thuần (Net)
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#8D2525]">
+                    {formatVnd(dash.net_platform_revenue ?? 0)}
+                  </CardTitle>
+                  <p className="text-[11px] text-[#7A6355]">
+                    Trợ giá voucher: -{formatVnd(dash.total_platform_subsidy ?? 0)}
+                  </p>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Hoa hồng sàn
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#D93624]">
+                    {formatVnd(dash.total_platform_fee)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Chi trả chi nhánh
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-emerald-700">
+                    {formatVnd(dash.total_merchant_payout)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card
+                className={`border-[#E4D3BE] bg-white shadow-xs ${
+                  hasReconcileDiff ? "border-red-500" : ""
                 }`}
               >
-                {hasReconcileDiff ? (
-                  <AlertTriangle className="size-5 shrink-0 text-destructive" />
-                ) : (
-                  <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
-                )}
-                {formatVnd(dash.reconciliation_diff)}
-                <span className="text-xs font-normal text-muted-foreground">
-                  ({Math.round(dash.cancellation_rate * 100)}% hủy)
-                </span>
-              </CardTitle>
-            </CardHeader>
-          </Card>
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Đối soát / Tỷ lệ hủy
+                  </CardDescription>
+                  <CardTitle
+                    className={`flex items-center gap-1.5 font-display text-2xl font-extrabold ${
+                      hasReconcileDiff ? "text-red-600" : "text-[#241B18]"
+                    }`}
+                  >
+                    {hasReconcileDiff ? (
+                      <AlertTriangle className="size-5 shrink-0 text-red-600" />
+                    ) : (
+                      <CheckCircle2 className="size-5 shrink-0 text-emerald-600" />
+                    )}
+                    {formatVnd(dash.reconciliation_diff)}
+                  </CardTitle>
+                  <p className="text-[11px] text-[#7A6355]">
+                    Tỷ lệ hủy: {Math.round(dash.cancellation_rate * 100)}%
+                  </p>
+                </CardHeader>
+              </Card>
+            </div>
+          )}
+
+          {/* Live Order Pipeline Summary Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <Clock className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Chờ xác nhận
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.pending}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
+                <ChefHat className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đang chế biến
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.preparing}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                <Truck className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đang giao hàng
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.delivering}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Hoàn thành
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.completed}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-red-100 text-red-700">
+                <XCircle className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đã hủy
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.cancelled}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <AdminAnalyticsTab
+            dash={dash}
+            orders={adminOrdersQuery.data?.data ?? []}
+            isExpiring={expireUnpaidMutation.isPending}
+            onExpireUnpaid={() => expireUnpaidMutation.mutate()}
+          />
         </div>
       )}
 
-      <Tabs defaultValue={isAdmin ? "ANALYTICS" : canOrders ? "ORDERS" : "MARKETING"}>
-        <TabsList className="flex h-auto w-full flex-wrap justify-start">
-          {canOrders && (
-            <TabsTrigger value="ORDERS" className="gap-1.5">
-              <ClipboardList className="size-4" />
-              Đơn hàng ({adminOrdersQuery.data?.count ?? 0})
-            </TabsTrigger>
-          )}
-          {(canInventory || canDrivers) && (
-            <>
-              <TabsTrigger value="OPERATIONS" className="gap-1.5">
-                <Package className="size-4" />
-                Kho &amp; Tài xế
-              </TabsTrigger>
-              <TabsTrigger value="BOM" className="gap-1.5">
-                <ChefHat className="size-4" />
-                Định lượng BOM
-              </TabsTrigger>
-            </>
-          )}
-          {canMarketing && (
-            <>
-              <TabsTrigger value="MARKETING" className="gap-1.5">
-                <Megaphone className="size-4" />
-                Marketing &amp; Flash Sale
-              </TabsTrigger>
-              <TabsTrigger value="HERO_VIDEO" className="gap-1.5">
-                <Video className="size-4" />
-                Video Trang Chủ
-              </TabsTrigger>
-              <TabsTrigger value="MEDIA_GOV" className="gap-1.5">
-                <ImageIcon className="size-4" />
-                Ảnh Sản Phẩm
-              </TabsTrigger>
-            </>
-          )}
-          {canSupport && (
-            <>
-              <TabsTrigger value="LIVE_CHAT" className="gap-1.5">
-                <MessageSquare className="size-4" />
-                Chat CSKH Trực tuyến
-              </TabsTrigger>
-              <TabsTrigger value="BOOKINGS" className="gap-1.5">
-                <CalendarDays className="size-4" />
-                Đặt bàn &amp; Tiệc
-              </TabsTrigger>
-              <TabsTrigger value="SUPPORT" className="gap-1.5">
-                <HeadphonesIcon className="size-4" />
-                Khiếu nại CSKH
-              </TabsTrigger>
-            </>
-          )}
-          {isAdmin && (
-            <>
-              <TabsTrigger value="ANALYTICS" className="gap-1.5">
-                <BarChart3 className="size-4" />
-                Dashboard &amp; Đối soát
-              </TabsTrigger>
-              <TabsTrigger value="INGREDIENTS" className="gap-1.5">
-                <UtensilsCrossed className="size-4" />
-                Nguyên liệu Builder
-              </TabsTrigger>
-              <TabsTrigger value="PRODUCTS" className="gap-1.5">
-                <Pizza className="size-4" />
-                Sản phẩm
-              </TabsTrigger>
-              <TabsTrigger value="STORES" className="gap-1.5">
-                <StoreIcon className="size-4" />
-                Gian hàng ({storesQuery.data?.count ?? 0})
-              </TabsTrigger>
-              <TabsTrigger value="VOUCHERS" className="gap-1.5">
-                <TicketPercent className="size-4" />
-                Voucher ({vouchersQuery.data?.count ?? 0})
-              </TabsTrigger>
-              <TabsTrigger value="REFUNDS" className="gap-1.5">
-                <RotateCcw className="size-4" />
-                Hoàn tiền ({refundsQuery.data?.count ?? 0})
-              </TabsTrigger>
-              <TabsTrigger value="USERS" className="gap-1.5">
-                <Users className="size-4" />
-                Tài khoản
-              </TabsTrigger>
-            </>
-          )}
-        </TabsList>
+      {/* ORDERS */}
+      {activeTab === "ORDERS" && canOrders && (
+        <AdminOrdersTab
+          orders={adminOrdersQuery.data?.data ?? []}
+          isLoading={adminOrdersQuery.isLoading}
+        />
+      )}
 
-        {canOrders && (
-          <TabsContent value="ORDERS" className="mt-4">
-            <AdminOrdersTab
-              orders={adminOrdersQuery.data?.data ?? []}
-              isLoading={adminOrdersQuery.isLoading}
-            />
-          </TabsContent>
-        )}
+      {/* BRANCH PRODUCT AVAILABILITY (ADMIN & STORE_MANAGER) */}
+      {activeTab === "BRANCH_AVAIL" && (canInventory || canDrivers) && (
+        <AdminBranchAvailabilityTab isAdmin={isAdmin} />
+      )}
 
-        {(canInventory || canDrivers) && (
-          <>
-            <TabsContent value="OPERATIONS" className="mt-4">
-              <AdminOperationsTab
-                canManageInventory={canInventory}
-                canManageDrivers={canDrivers}
-              />
-            </TabsContent>
-            <TabsContent value="BOM" className="mt-4">
-              <AdminBomTab />
-            </TabsContent>
-          </>
-        )}
+      {/* OPERATIONS (INVENTORY & DRIVERS) */}
+      {activeTab === "OPERATIONS" && (canInventory || canDrivers) && (
+        <AdminOperationsTab
+          canManageInventory={canInventory}
+          canManageDrivers={canDrivers}
+        />
+      )}
 
-        {canMarketing && (
-          <>
-            <TabsContent value="MARKETING" className="mt-4">
-              <AdminMarketingTab />
-            </TabsContent>
-            <TabsContent value="HERO_VIDEO" className="mt-4">
-              <AdminHeroVideoManager />
-            </TabsContent>
-            <TabsContent value="MEDIA_GOV" className="mt-4">
-              <AdminMediaGovernanceTab />
-            </TabsContent>
-          </>
-        )}
+      {/* BOM RECIPES & CONSUMPTION */}
+      {activeTab === "BOM" && (canInventory || canDrivers) && <AdminBomTab />}
 
-        {canSupport && (
-          <>
-            <TabsContent value="LIVE_CHAT" className="mt-4">
-              <AdminSupportInbox />
-            </TabsContent>
-            <TabsContent value="BOOKINGS" className="mt-4">
-              <AdminBookingsManager />
-            </TabsContent>
-            <TabsContent value="SUPPORT" className="mt-4">
-              <AdminSupportTab />
-            </TabsContent>
-          </>
-        )}
+      {/* BUILDER INGREDIENTS */}
+      {activeTab === "INGREDIENTS" && isAdmin && <AdminIngredientsTab />}
 
-        {isAdmin && (
-          <TabsContent value="INGREDIENTS" className="mt-4">
-            <AdminIngredientsTab />
-          </TabsContent>
-        )}
+      {/* MARKETING & FLASH SALE */}
+      {activeTab === "MARKETING" && canMarketing && <AdminMarketingTab />}
 
-        {isAdmin && (
-          <>
-            <TabsContent value="ANALYTICS" className="mt-4">
-              <AdminAnalyticsTab
-                dash={dash}
-                orders={adminOrdersQuery.data?.data ?? []}
-                isExpiring={expireUnpaidMutation.isPending}
-                onExpireUnpaid={() => expireUnpaidMutation.mutate()}
-              />
-            </TabsContent>
+      {/* HERO VIDEO */}
+      {activeTab === "HERO_VIDEO" && canMarketing && <AdminHeroVideoManager />}
 
-            <TabsContent value="PRODUCTS" className="mt-4">
-              <AdminProductsTab />
-            </TabsContent>
+      {/* PRODUCT MEDIA GOVERNANCE */}
+      {activeTab === "MEDIA_GOV" && canMarketing && <AdminMediaGovernanceTab />}
 
-            <TabsContent value="STORES" className="mt-4">
-              <AdminStoresTab
-                stores={storesQuery.data?.data ?? []}
-                isPending={updateStoreStatusMutation.isPending}
-                onUpdateStore={(payload) =>
-                  updateStoreStatusMutation.mutate(payload)
-                }
-              />
-            </TabsContent>
+      {/* LIVE CHAT CSKH */}
+      {activeTab === "LIVE_CHAT" && canSupport && <AdminSupportInbox />}
 
-            <TabsContent value="VOUCHERS" className="mt-4">
-              <AdminVouchersTab
-                vouchers={vouchersQuery.data?.data ?? []}
-                isCreating={createPlatformVoucherMutation.isPending}
-                isUpdating={togglePlatformVoucherMutation.isPending}
-                onCreateVoucher={(body) =>
-                  createPlatformVoucherMutation.mutate(body)
-                }
-                onToggleActive={(id, isActive) =>
-                  togglePlatformVoucherMutation.mutate({ id, isActive })
-                }
-              />
-            </TabsContent>
+      {/* TABLE & PARTY BOOKINGS */}
+      {activeTab === "BOOKINGS" && canSupport && <AdminBookingsManager />}
 
-            <TabsContent value="REFUNDS" className="mt-4">
-              <AdminRefundsTab
-                refunds={refundsQuery.data?.data ?? []}
-                isResolving={resolveRefundMutation.isPending}
-                onResolve={(payload) => resolveRefundMutation.mutate(payload)}
-              />
-            </TabsContent>
+      {/* SUPPORT TICKETS */}
+      {activeTab === "SUPPORT" && canSupport && <AdminSupportTab />}
 
-            <TabsContent value="USERS" className="mt-4 space-y-4">
-              <div className="flex justify-end">
-                <AddUser />
-              </div>
-              <Suspense fallback={<PendingUsers />}>
-                <UsersTableContent />
-              </Suspense>
-            </TabsContent>
-          </>
-        )}
-      </Tabs>
-    </div>
+      {/* PRODUCTS */}
+      {activeTab === "PRODUCTS" && isAdmin && <AdminProductsTab />}
+
+      {/* STORES / BRANCHES */}
+      {activeTab === "STORES" && isAdmin && (
+        <AdminStoresTab
+          stores={storesQuery.data?.data ?? []}
+          isPending={updateStoreStatusMutation.isPending}
+          onUpdateStore={(payload) => updateStoreStatusMutation.mutate(payload)}
+        />
+      )}
+
+      {/* VOUCHERS */}
+      {activeTab === "VOUCHERS" && isAdmin && (
+        <AdminVouchersTab
+          vouchers={vouchersQuery.data?.data ?? []}
+          stores={storesQuery.data?.data ?? []}
+          users={adminUsersQuery.data?.data ?? []}
+          isUpdating={togglePlatformVoucherMutation.isPending}
+          onToggleActive={(id, isActive) =>
+            togglePlatformVoucherMutation.mutate({ id, isActive })
+          }
+        />
+      )}
+
+      {/* REFUNDS */}
+      {activeTab === "REFUNDS" && isAdmin && (
+        <AdminRefundsTab
+          refunds={refundsQuery.data?.data ?? []}
+          isResolving={resolveRefundMutation.isPending}
+          onResolve={(payload) => resolveRefundMutation.mutate(payload)}
+        />
+      )}
+
+      {/* USERS & ROLES */}
+      {activeTab === "USERS" && isAdmin && (
+        <div className="space-y-4 rounded-2xl border border-[#E4D3BE] bg-white p-5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-extrabold text-[#241B18]">
+                Danh sách tài khoản &amp; Phân quyền
+              </h2>
+              <p className="text-xs text-[#7A6355]">
+                Quản lý 4 vai trò: ADMIN, STORE_MANAGER, STAFF và CUSTOMER
+              </p>
+            </div>
+            <AddUser />
+          </div>
+          <Suspense fallback={<PendingUsers />}>
+            <UsersTableContent />
+          </Suspense>
+        </div>
+      )}
+    </AdminLayoutShell>
   )
 }

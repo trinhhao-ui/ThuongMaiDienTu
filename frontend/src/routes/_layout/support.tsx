@@ -1,8 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import {
+  Clock,
   HeadphonesIcon,
+  Mail,
+  MapPin,
   MessageCircle,
+  Phone,
   Search,
   Send,
   Store,
@@ -30,7 +34,7 @@ import { formatDateTime } from "@/lib/format"
 export const Route = createFileRoute("/_layout/support")({
   component: SupportPage,
   head: () => ({
-    meta: [{ title: "Hỗ trợ & Khiếu nại - UnoPizza" }],
+    meta: [{ title: "Hỗ trợ, Khiếu nại & Liên hệ - UnoPizza" }],
   }),
 })
 
@@ -517,6 +521,71 @@ function SupportPage() {
               </div>
             ))
           )}
+        </CardContent>
+      </Card>
+
+      {/* Hệ thống Chi nhánh & Thông tin Liên hệ UnoPizza (gộp từ /contact) */}
+      <Card className="border-[#E6D8C5] bg-[#FFFDF9]">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-lg text-[#241B18]">
+            <MapPin className="size-5 text-[#D9362B]" />
+            Hệ thống Chi nhánh &amp; Hotline Liên hệ UnoPizza
+          </CardTitle>
+          <CardDescription>
+            Email CSKH: <strong>hello@unopizza.vn</strong> · Hotline tổng đài:{" "}
+            <strong>1900 6868</strong>
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {(storesQuery.data?.data ?? []).map((st) => {
+            const raw = st as unknown as {
+              id: string
+              name: string
+              address?: string
+              district?: string
+              phone?: string
+              open_time?: string
+              close_time?: string
+            }
+            return (
+              <div
+                key={raw.id}
+                className="space-y-1.5 rounded-xl border border-[#E6D8C5] bg-white p-3.5 text-xs text-stone-600"
+              >
+                <p className="font-display text-sm font-extrabold text-[#241B18]">
+                  {raw.name}
+                </p>
+                {raw.address && (
+                  <p className="flex items-start gap-1.5">
+                    <MapPin className="mt-0.5 size-3.5 shrink-0 text-[#D9362B]" />
+                    <span>
+                      {raw.address}
+                      {raw.district ? `, ${raw.district}` : ""}
+                    </span>
+                  </p>
+                )}
+                <p className="flex items-center gap-1.5">
+                  <Phone className="size-3.5 shrink-0 text-[#D9362B]" />
+                  <span>{raw.phone || "1900 6868"}</span>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <Clock className="size-3.5 shrink-0 text-[#D9362B]" />
+                  <span>
+                    {(raw.open_time || "09:00").slice(0, 5)} –{" "}
+                    {(raw.close_time || "22:30").slice(0, 5)} hàng ngày
+                  </span>
+                </p>
+              </div>
+            )
+          })}
+          <div className="flex items-center gap-3 rounded-xl border border-[#E6D8C5] bg-[#FCECE8] p-3.5 text-xs text-[#3B261D] sm:col-span-2 lg:col-span-3">
+            <Mail className="size-5 shrink-0 text-[#D9362B]" />
+            <span>
+              <strong>Liên hệ hợp tác / đặt tiệc số lượng lớn:</strong>{" "}
+              hello@unopizza.vn · Hotline CSKH: <strong>1900 6868</strong> (phản
+              hồi trong vòng 15 phút).
+            </span>
+          </div>
         </CardContent>
       </Card>
     </div>

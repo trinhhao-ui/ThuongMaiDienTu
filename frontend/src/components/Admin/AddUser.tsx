@@ -35,7 +35,7 @@ const formSchema = z
   .object({
     email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
-    role: z.enum(["CUSTOMER", "MERCHANT", "ADMIN"]),
+    role: z.enum(["CUSTOMER", "STAFF", "STORE_MANAGER", "ADMIN"]),
     password: z
       .string()
       .min(1, { message: "Vui lòng nhập mật khẩu" })
@@ -163,7 +163,8 @@ const AddUser = () => {
                         onChange={field.onChange}
                       >
                         <option value="CUSTOMER">Khách hàng (CUSTOMER)</option>
-                        <option value="MERCHANT">Cửa hàng (MERCHANT)</option>
+                        <option value="STAFF">Nhân viên (STAFF)</option>
+                        <option value="STORE_MANAGER">Quản lý chi nhánh (STORE_MANAGER)</option>
                         <option value="ADMIN">Quản trị viên (ADMIN)</option>
                       </select>
                     </FormControl>
