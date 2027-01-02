@@ -134,6 +134,102 @@ def _load_product_detail(session: SessionDep, product: Product) -> ProductDetail
     )
 
 
+def _create_product_for_store(
+    session: SessionDep,
+    store_id: uuid.UUID,
+    body: ProductCreate,
+    background_tasks: BackgroundTasks,
+) -> Product:
+    if body.fulfillment_type == FulfillmentType.STANDARD and body.stock_quantity is None:
+        raise HTTPException(
+            status_code=400,
+            detail="STANDARD products require a non-negative stock_quantity",
+        )
+    if body.fulfillment_type == FulfillmentType.STANDARD and body.is_half_eligible:
+        raise HTTPException(
+            status_code=400,
+            detail="STANDARD products cannot be half-and-half eligible",
+        )
+    product = Product.model_validate(body, update={"store_id": store_id})
+    session.add(product)
+    session.commit()
+    session.refresh(product)
+    background_tasks.add_task(reindex_product_embedding, product.id)
+    return product
+
+
+def _update_product_record(
+    session: SessionDep,
+    product: Product,
+    body: ProductUpdate,
+    background_tasks: BackgroundTasks,
+) -> Product:
+    update_data = body.model_dump(exclude_unset=True)
+    if (
+        product.fulfillment_type == FulfillmentType.STANDARD
+        and "stock_quantity" in update_data
+        and update_data["stock_quantity"] is None
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="STANDARD products require a non-negative stock_quantity",
+        )
+    if (
+        product.fulfillment_type == FulfillmentType.STANDARD
+        and update_data.get("is_half_eligible") is True
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="STANDARD products cannot be half-and-half eligible",
+        )
+    product.sqlmodel_update(update_data)
+    session.add(product)
+    session.commit()
+    session.refresh(product)
+    background_tasks.add_task(reindex_product_embedding, product.id)
+    return product
+
+
+def _delete_product_record(
+    session: SessionDep,
+    product: Product,
+    *,
+    soft_disable_if_referenced: bool,
+) -> Message:
+    referenced = session.exec(
+        select(OrderItem.id).where(OrderItem.product_id == product.id)
+    ).first()
+    if referenced is not None:
+        if soft_disable_if_referenced:
+            product.is_active = False
+            session.add(product)
+            session.commit()
+            return Message(
+                message="Sản phẩm đã có trong đơn hàng nên đã chuyển sang tạm ẩn."
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a product referenced by existing orders. Deactivate it instead.",
+        )
+    try:
+        session.delete(product)
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        if soft_disable_if_referenced:
+            product.is_active = False
+            session.add(product)
+            session.commit()
+            return Message(
+                message="Sản phẩm đã có trong đơn hàng nên đã chuyển sang tạm ẩn."
+            )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete a product referenced by existing orders. Deactivate it instead.",
+        )
+    return Message(message="Product deleted successfully")
+
+
 # --- Public Unified Chain Menu ---
 @router.get("/products", response_model=ProductsPublic)
 def list_public_products(
@@ -318,12 +414,7 @@ def admin_update_product(
     product = session.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    update_data = body.model_dump(exclude_unset=True)
-    product.sqlmodel_update(update_data)
-    session.add(product)
-    session.commit()
-    session.refresh(product)
-    background_tasks.add_task(reindex_product_embedding, product.id)
+    product = _update_product_record(session, product, body, background_tasks)
     store = session.get(Store, product.store_id)
     return _to_product_public(
         product,
@@ -594,22 +685,7 @@ def merchant_create_product(
     body: ProductCreate,
     background_tasks: BackgroundTasks,
 ) -> Any:
-    if body.fulfillment_type == FulfillmentType.STANDARD and body.stock_quantity is None:
-        raise HTTPException(
-            status_code=400,
-            detail="STANDARD products require a non-negative stock_quantity",
-        )
-    if body.fulfillment_type == FulfillmentType.STANDARD and body.is_half_eligible:
-        raise HTTPException(
-            status_code=400,
-            detail="STANDARD products cannot be half-and-half eligible",
-        )
-
-    product = Product.model_validate(body, update={"store_id": store.id})
-    session.add(product)
-    session.commit()
-    session.refresh(product)
-    background_tasks.add_task(reindex_product_embedding, product.id)
+    product = _create_product_for_store(session, store.id, body, background_tasks)
     return _to_product_public(product)
 
 
@@ -624,31 +700,7 @@ def merchant_update_product(
     product = session.get(Product, product_id)
     if not product or product.store_id != store.id:
         raise HTTPException(status_code=404, detail="Product not found")
-
-    update_data = body.model_dump(exclude_unset=True)
-    if (
-        product.fulfillment_type == FulfillmentType.STANDARD
-        and "stock_quantity" in update_data
-        and update_data["stock_quantity"] is None
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="STANDARD products require a non-negative stock_quantity",
-        )
-    if (
-        product.fulfillment_type == FulfillmentType.STANDARD
-        and update_data.get("is_half_eligible") is True
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail="STANDARD products cannot be half-and-half eligible",
-        )
-
-    product.sqlmodel_update(update_data)
-    session.add(product)
-    session.commit()
-    session.refresh(product)
-    background_tasks.add_task(reindex_product_embedding, product.id)
+    product = _update_product_record(session, product, body, background_tasks)
     return _to_product_public(product)
 
 
@@ -673,24 +725,7 @@ def merchant_delete_product(
     product = session.get(Product, product_id)
     if not product or product.store_id != store.id:
         raise HTTPException(status_code=404, detail="Product not found")
-    referenced = session.exec(
-        select(OrderItem.id).where(OrderItem.product_id == product.id)
-    ).first()
-    if referenced is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete a product referenced by existing orders. Deactivate it instead.",
-        )
-    try:
-        session.delete(product)
-        session.commit()
-    except IntegrityError:
-        session.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete a product referenced by existing orders. Deactivate it instead.",
-        )
-    return Message(message="Product deleted successfully")
+    return _delete_product_record(session, product, soft_disable_if_referenced=False)
 
 
 @router.post(
@@ -872,16 +907,7 @@ def admin_create_product(
     store = session.get(Store, store_id)
     if not store:
         raise HTTPException(status_code=404, detail="Store not found")
-    if payload.fulfillment_type == FulfillmentType.STANDARD and payload.stock_quantity is None:
-        raise HTTPException(
-            status_code=400,
-            detail="Sản phẩm DIY/Nguyên liệu cần nhập số lượng tồn kho.",
-        )
-    product = Product.model_validate(payload, update={"store_id": store.id})
-    session.add(product)
-    session.commit()
-    session.refresh(product)
-    background_tasks.add_task(reindex_product_embedding, product.id)
+    product = _create_product_for_store(session, store.id, payload, background_tasks)
     return _to_product_public(product)
 
 
@@ -897,14 +923,4 @@ def admin_delete_product(
     product = session.get(Product, product_id)
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
-    referenced = session.exec(
-        select(OrderItem.id).where(OrderItem.product_id == product.id)
-    ).first()
-    if referenced:
-        product.is_active = False
-        session.add(product)
-        session.commit()
-        return Message(message="Sản phẩm đã có trong đơn hàng nên đã chuyển sang tạm ẩn.")
-    session.delete(product)
-    session.commit()
-    return Message(message="Đã xóa món ăn thành công.")
+    return _delete_product_record(session, product, soft_disable_if_referenced=True)

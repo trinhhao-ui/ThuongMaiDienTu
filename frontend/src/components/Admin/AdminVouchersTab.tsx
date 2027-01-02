@@ -1,5 +1,4 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AxiosError } from "axios"
 import {
   CheckCircle2,
   Edit3,
@@ -42,7 +41,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { api } from "@/lib/api"
+import { api, getApiErrorDetail } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
 
 type ExtendedVoucher = VoucherPublic & {
@@ -93,23 +92,6 @@ interface VoucherFormState {
   applicable_store_ids: string[]
   applicable_delivery_modes: string[]
   voucher_source: "CAMPAIGN" | "APOLOGY" | "APPRECIATION" | "LOYALTY"
-}
-
-const formatAxiosError = (err: unknown, fallback: string): string => {
-  if (!(err instanceof AxiosError)) return fallback
-  const detail = (err.response?.data as { detail?: unknown })?.detail
-  if (typeof detail === "string" && detail.trim()) return detail
-  if (Array.isArray(detail)) {
-    const msgs = detail
-      .map((item) =>
-        item && typeof item === "object" && "msg" in item
-          ? String((item as { msg?: unknown }).msg ?? "")
-          : "",
-      )
-      .filter(Boolean)
-    if (msgs.length > 0) return msgs.join("; ")
-  }
-  return fallback
 }
 
 const toLocalDatetimeInput = (d: Date) => {
@@ -201,7 +183,7 @@ export function AdminVouchersTab({
     },
     onError: (err) => {
       toast.error(
-        formatAxiosError(err, "Không thể lưu voucher. Vui lòng kiểm tra lại."),
+        getApiErrorDetail(err, "Không thể lưu voucher. Vui lòng kiểm tra lại."),
       )
     },
   })
@@ -217,7 +199,7 @@ export function AdminVouchersTab({
     },
     onError: (err) => {
       toast.error(
-        formatAxiosError(err, "Không thể xóa voucher đã phát sinh lượt dùng"),
+        getApiErrorDetail(err, "Không thể xóa voucher đã phát sinh lượt dùng"),
       )
     },
   })

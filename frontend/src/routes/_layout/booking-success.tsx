@@ -19,7 +19,14 @@ import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
-import { formatDateTime, formatVnd } from "@/lib/format"
+import { getAuthHeaders } from "@/lib/api"
+import {
+  BOOKING_STATUS_META,
+  BOOKING_TYPE_LABELS,
+  formatDateTime,
+  formatVnd,
+  SEATING_AREA_LABELS,
+} from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/booking-success")({
   validateSearch: (
@@ -56,30 +63,6 @@ interface BookingRecord {
   created_at: string
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  TABLE: "Đặt bàn ăn tại tiệm",
-  BIRTHDAY: "Tiệc sinh nhật",
-  FAMILY_PARTY: "Tiệc gia đình / Kỷ niệm",
-  KIDS_PARTY: "Tiệc thiếu nhi làm Pizza",
-  CORPORATE: "Tiệc công ty / Liên hoan",
-}
-
-const SEATING_LABELS: Record<string, string> = {
-  INDOOR: "Trong nhà máy lạnh",
-  WINDOW: "Bàn gần cửa sổ",
-  PRIVATE_ROOM: "Phòng riêng / Khu vực tiệc",
-  OUTDOOR: "Sân vườn / Không gian mở",
-}
-
-const STATUS_META: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "Chờ xác nhận", cls: "bg-amber-500 text-stone-950" },
-  CONFIRMED: { label: "Đã xác nhận", cls: "bg-emerald-600 text-white" },
-  ARRIVED: { label: "Đã đến", cls: "bg-blue-600 text-white" },
-  COMPLETED: { label: "Hoàn thành", cls: "bg-stone-700 text-white" },
-  CANCELLED: { label: "Đã hủy", cls: "bg-red-600 text-white" },
-  REJECTED: { label: "Từ chối", cls: "bg-rose-700 text-white" },
-}
-
 function BookingSuccessPage() {
   const { code, phone } = Route.useSearch()
   const [showDetails, setShowDetails] = useState(false)
@@ -99,14 +82,13 @@ function BookingSuccessPage() {
     queryKey: ["booking-by-code", code, resolvedPhone],
     queryFn: async (): Promise<BookingRecord> => {
       if (!code) throw new Error("Thiếu mã đặt bàn")
-      const token = localStorage.getItem("access_token")
       const qs = resolvedPhone
         ? `?phone=${encodeURIComponent(resolvedPhone)}`
         : ""
       const res = await fetch(
         `/api/v1/bookings/code/${encodeURIComponent(code)}${qs}`,
         {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          headers: getAuthHeaders(),
         },
       )
       if (!res.ok) {
@@ -156,7 +138,7 @@ function BookingSuccessPage() {
   }
 
   const b = bookingQuery.data
-  const statusInfo = STATUS_META[b.status] ?? {
+  const statusInfo = BOOKING_STATUS_META[b.status] ?? {
     label: b.status,
     cls: "bg-stone-500 text-white",
   }
@@ -240,7 +222,7 @@ function BookingSuccessPage() {
                 <Users className="size-4 text-[#8D2525]" />
                 {b.guest_count} khách ·{" "}
                 <UtensilsCrossed className="size-3.5 text-[#8D2525]" />
-                {TYPE_LABELS[b.booking_type] ?? b.booking_type}
+                {BOOKING_TYPE_LABELS[b.booking_type] ?? b.booking_type}
               </p>
             </div>
             {b.special_notes && (
@@ -263,7 +245,7 @@ function BookingSuccessPage() {
               </p>
               <p>
                 <strong>Khu vực ngồi:</strong>{" "}
-                {SEATING_LABELS[b.seating_area] ?? b.seating_area}
+                {SEATING_AREA_LABELS[b.seating_area] ?? b.seating_area}
               </p>
               {b.decor_request && (
                 <p>

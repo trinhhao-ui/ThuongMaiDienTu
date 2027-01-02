@@ -19,7 +19,7 @@ __pycache__/
 htmlcov/
 .superpowers/
 reports/
-tests/
+/tests/
 frontend/test-results/
 frontend/tests/complete-system-qa.spec.ts
 frontend/tests/qa.playwright.config.ts

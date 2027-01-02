@@ -326,41 +326,39 @@ def admin_list_platform_vouchers(session: SessionDep) -> Any:
     return VouchersPublic(data=data, count=len(data))
 
 
-@router.post(
-    "/admin/vouchers",
-    response_model=VoucherPublic,
-    status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN))],
-)
-def admin_create_platform_voucher(
+def _create_voucher_record(
     session: SessionDep,
     body: VoucherCreate,
-    current_user: CurrentUser,
-) -> Any:
+    *,
+    scope: VoucherScope,
+    store_id: uuid.UUID | None,
+    created_by_id: uuid.UUID | None = None,
+) -> Voucher:
     code = body.code.strip().upper()
     existing = session.exec(select(Voucher).where(Voucher.code == code)).first()
     if existing:
-        raise HTTPException(status_code=409, detail="Mã voucher đã tồn tại trong hệ thống")
+        raise HTTPException(
+            status_code=409, detail="Mã voucher đã tồn tại trong hệ thống"
+        )
 
     valid_to = body.valid_to
     if body.no_expiry and valid_to <= body.valid_from:
         valid_to = body.valid_from + timedelta(days=3650)
 
-    voucher = Voucher.model_validate(
-        body,
-        update={
-            "code": code,
-            "name": (body.name or f"Ưu đãi {code}").strip()[:160],
-            "scope": VoucherScope.PLATFORM,
-            "store_id": None,
-            "valid_to": valid_to,
-            "created_by_id": current_user.id,
-            "updated_at": get_datetime_utc(),
-        },
-    )
+    update_fields: dict[str, Any] = {
+        "code": code,
+        "name": (body.name or f"Ưu đãi {code}").strip()[:160],
+        "scope": scope,
+        "store_id": store_id,
+        "valid_to": valid_to,
+        "updated_at": get_datetime_utc(),
+    }
+    if created_by_id is not None:
+        update_fields["created_by_id"] = created_by_id
+
+    voucher = Voucher.model_validate(body, update=update_fields)
     session.add(voucher)
 
-    # Notify assigned user when creating a personal/apology/appreciation voucher
     if voucher.assigned_user_id is not None:
         session.add(
             Notification(
@@ -380,6 +378,50 @@ def admin_create_platform_voucher(
     return voucher
 
 
+def _update_voucher_record(
+    session: SessionDep,
+    voucher: Voucher,
+    body: VoucherUpdate,
+) -> Voucher:
+    update_data = body.model_dump(exclude_unset=True)
+    eff_unlimited = update_data.get("unlimited_usage", voucher.unlimited_usage)
+    if (
+        not eff_unlimited
+        and update_data.get("usage_limit") is not None
+        and update_data["usage_limit"] < voucher.used_count
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="Tổng lượt dùng không được nhỏ hơn số lượt đã sử dụng",
+        )
+    update_data["updated_at"] = get_datetime_utc()
+    voucher.sqlmodel_update(update_data)
+    session.add(voucher)
+    session.commit()
+    session.refresh(voucher)
+    return voucher
+
+
+@router.post(
+    "/admin/vouchers",
+    response_model=VoucherPublic,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_create_platform_voucher(
+    session: SessionDep,
+    body: VoucherCreate,
+    current_user: CurrentUser,
+) -> Any:
+    return _create_voucher_record(
+        session,
+        body,
+        scope=VoucherScope.PLATFORM,
+        store_id=None,
+        created_by_id=current_user.id,
+    )
+
+
 @router.patch(
     "/admin/vouchers/{voucher_id}",
     response_model=VoucherPublic,
@@ -393,22 +435,7 @@ def admin_update_platform_voucher(
     voucher = session.get(Voucher, voucher_id)
     if not voucher:
         raise HTTPException(status_code=404, detail="Không tìm thấy voucher")
-    update_data = body.model_dump(exclude_unset=True)
-    if (
-        "usage_limit" in update_data
-        and update_data["usage_limit"] is not None
-        and not (update_data.get("unlimited_usage", voucher.unlimited_usage))
-        and update_data["usage_limit"] < voucher.used_count
-    ):
-        raise HTTPException(
-            status_code=400, detail="Tổng lượt dùng không được nhỏ hơn số lượt đã sử dụng"
-        )
-    update_data["updated_at"] = get_datetime_utc()
-    voucher.sqlmodel_update(update_data)
-    session.add(voucher)
-    session.commit()
-    session.refresh(voucher)
-    return voucher
+    return _update_voucher_record(session, voucher, body)
 
 
 @router.delete(
@@ -457,18 +484,12 @@ def merchant_create_store_voucher(
     store: ApprovedMerchantStoreDep,
     body: VoucherCreate,
 ) -> Any:
-    code = body.code.strip().upper()
-    existing = session.exec(select(Voucher).where(Voucher.code == code)).first()
-    if existing:
-        raise HTTPException(status_code=409, detail="Voucher code already exists")
-    voucher = Voucher.model_validate(
+    return _create_voucher_record(
+        session,
         body,
-        update={"code": code, "scope": VoucherScope.STORE, "store_id": store.id},
+        scope=VoucherScope.STORE,
+        store_id=store.id,
     )
-    session.add(voucher)
-    session.commit()
-    session.refresh(voucher)
-    return voucher
 
 
 @router.patch("/merchant/vouchers/{voucher_id}", response_model=VoucherPublic)
@@ -485,18 +506,4 @@ def merchant_update_store_voucher(
         or voucher.store_id != store.id
     ):
         raise HTTPException(status_code=404, detail="Store voucher not found")
-    update_data = body.model_dump(exclude_unset=True)
-    eff_unlimited = update_data.get("unlimited_usage", voucher.unlimited_usage)
-    if (
-        not eff_unlimited
-        and update_data.get("usage_limit") is not None
-        and update_data["usage_limit"] < voucher.used_count
-    ):
-        raise HTTPException(
-            status_code=400, detail="usage_limit cannot be less than used_count"
-        )
-    voucher.sqlmodel_update(update_data)
-    session.add(voucher)
-    session.commit()
-    session.refresh(voucher)
-    return voucher
+    return _update_voucher_record(session, voucher, body)

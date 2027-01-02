@@ -5,12 +5,10 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
-import { AxiosError } from "axios"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
 
 import {
-  AddressesService,
   CartsService,
   type CartType,
   OrdersService,
@@ -20,8 +18,6 @@ import {
   type UserAddressPublic,
   VouchersService,
 } from "@/client"
-import { api } from "@/lib/api"
-import { VN_PHONE_REGEX } from "@/components/Checkout/AddAddressDialog"
 import type { ShippingAddressDraft } from "@/components/Checkout/AddressBookSection"
 import type { DeliveryDistanceInfo } from "@/components/Checkout/DeliveryDistanceCard"
 import type {
@@ -29,18 +25,10 @@ import type {
   VoucherPreviewInfo,
 } from "@/components/Checkout/PaymentSummaryCard"
 import { useBranch } from "@/contexts/BranchContext"
+import { useAddressBook } from "@/hooks/useAddressBook"
 import { useDebounce } from "@/hooks/useDebounce"
-import { formatVnd } from "@/lib/format"
-
-const makeIdempotencyKey = () =>
-  typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random()}`
-
-const getApiErrorDetail = (err: unknown): string | undefined =>
-  err instanceof AxiosError
-    ? (err.response?.data as { detail?: string })?.detail
-    : undefined
+import { api, getApiErrorDetail, makeIdempotencyKey } from "@/lib/api"
+import { formatVnd, VN_PHONE_REGEX } from "@/lib/format"
 
 export function useCheckoutFlow(initialType?: CartType) {
   const navigate = useNavigate()
@@ -108,11 +96,6 @@ export function useCheckoutFlow(initialType?: CartType) {
     setPaymentInitialized(true)
   }, [paymentInitialized, paymentConfigQuery.data])
 
-  const addressesQuery = useQuery({
-    queryKey: ["my-addresses"],
-    queryFn: async () => (await AddressesService.listMyAddresses()).data,
-  })
-
   const applyAddress = useCallback((addr: UserAddressPublic) => {
     setSelectedAddressId(addr.id)
     setDraft({
@@ -125,53 +108,28 @@ export function useCheckoutFlow(initialType?: CartType) {
     })
   }, [])
 
+  const {
+    addressesQuery,
+    createAddressMutation,
+    setDefaultAddressMutation,
+    deleteAddressMutation,
+  } = useAddressBook({
+    onCreated: (addr) => {
+      applyAddress(addr)
+      setShowAddressDialog(false)
+    },
+    onUpdated: (addr) => applyAddress(addr),
+    onDeleted: (addressId) => {
+      if (selectedAddressId === addressId) setSelectedAddressId(null)
+    },
+  })
+
   useEffect(() => {
     if (addressHydrated || !addressesQuery.data) return
     const first = addressesQuery.data.data[0]
     if (first) applyAddress(first)
     setAddressHydrated(true)
   }, [addressHydrated, addressesQuery.data, applyAddress])
-
-  const createAddressMutation = useMutation({
-    mutationFn: (body: {
-      recipient_name: string
-      phone: string
-      address_line: string
-      district: string
-      city: string
-      is_default: boolean
-    }) => AddressesService.createMyAddress({ body }),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
-      applyAddress(res.data)
-      setShowAddressDialog(false)
-      toast.success("Đã lưu địa chỉ giao hàng mới!")
-    },
-    onError: () => toast.error("Không thể thêm địa chỉ mới"),
-  })
-
-  const setDefaultAddressMutation = useMutation({
-    mutationFn: (addressId: string) =>
-      AddressesService.updateMyAddress({
-        path: { address_id: addressId },
-        body: { is_default: true },
-      }),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
-      applyAddress(res.data)
-      toast.success("Đã đặt làm địa chỉ mặc định!")
-    },
-  })
-
-  const deleteAddressMutation = useMutation({
-    mutationFn: (addressId: string) =>
-      AddressesService.deleteMyAddress({ path: { address_id: addressId } }),
-    onSuccess: (_, addressId) => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
-      if (selectedAddressId === addressId) setSelectedAddressId(null)
-      toast.success("Đã xóa địa chỉ khỏi sổ địa chỉ!")
-    },
-  })
 
   const cartQuery = useQuery({
     queryKey: ["cart", cartType],

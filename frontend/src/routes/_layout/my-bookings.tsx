@@ -19,7 +19,13 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { isLoggedIn } from "@/hooks/useAuth"
-import { formatDateTime, formatVnd } from "@/lib/format"
+import { getAuthHeaders } from "@/lib/api"
+import {
+  BOOKING_STATUS_META,
+  BOOKING_TYPE_LABELS,
+  formatDateTime,
+  formatVnd,
+} from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/my-bookings")({
   component: MyBookingsPage,
@@ -56,23 +62,6 @@ interface BookingItem {
   created_at: string
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  TABLE: "Đặt bàn ăn tại tiệm",
-  BIRTHDAY: "Tiệc sinh nhật",
-  FAMILY_PARTY: "Tiệc gia đình",
-  KIDS_PARTY: "Tiệc thiếu nhi làm Pizza",
-  CORPORATE: "Tiệc công ty / Liên hoan",
-}
-
-const STATUS_META: Record<string, { label: string; cls: string }> = {
-  PENDING: { label: "Chờ xác nhận", cls: "bg-amber-500 text-stone-950" },
-  CONFIRMED: { label: "Đã xác nhận", cls: "bg-emerald-600 text-white" },
-  ARRIVED: { label: "Đã đến", cls: "bg-blue-600 text-white" },
-  COMPLETED: { label: "Hoàn thành", cls: "bg-stone-700 text-white" },
-  CANCELLED: { label: "Đã hủy", cls: "bg-red-600 text-white" },
-  REJECTED: { label: "Từ chối", cls: "bg-rose-700 text-white" },
-}
-
 type FilterTab = "ALL" | "UPCOMING" | "COMPLETED" | "CANCELLED"
 
 function MyBookingsPage() {
@@ -90,9 +79,8 @@ function MyBookingsPage() {
   const myBookingsQuery = useQuery({
     queryKey: ["my-table-bookings"],
     queryFn: async (): Promise<{ data: BookingItem[]; count: number }> => {
-      const token = localStorage.getItem("access_token")
       const res = await fetch("/api/v1/bookings/me", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: getAuthHeaders(),
       })
       if (!res.ok) return { data: [], count: 0 }
       return res.json()
@@ -292,7 +280,7 @@ function MyBookingsPage() {
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {filteredItems.map((b) => {
-            const meta = STATUS_META[b.status] ?? {
+            const meta = BOOKING_STATUS_META[b.status] ?? {
               label: b.status,
               cls: "bg-stone-500 text-white",
             }
@@ -312,7 +300,7 @@ function MyBookingsPage() {
                         {b.booking_code}
                       </p>
                       <h3 className="mt-0.5 text-base font-extrabold text-[#241B18]">
-                        {TYPE_LABELS[b.booking_type] ?? b.booking_type}
+                        {BOOKING_TYPE_LABELS[b.booking_type] ?? b.booking_type}
                       </h3>
                     </div>
                     <Badge className={meta.cls}>{meta.label}</Badge>

@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLoggedIn } from "@/hooks/useAuth"
+import { getAuthHeaders } from "@/lib/api"
 
 export interface ChatMessageItem {
   id: string
@@ -71,13 +72,6 @@ export function openSupportChat(detail?: OpenSupportChatDetail) {
 }
 
 const STORAGE_CONV_KEY = "unopizza_support_conv_v1"
-
-function getAuthHeaders(): Record<string, string> {
-  const token = localStorage.getItem("access_token")
-  const headers: Record<string, string> = {}
-  if (token) headers.Authorization = `Bearer ${token}`
-  return headers
-}
 
 function formatTime(iso: string): string {
   try {

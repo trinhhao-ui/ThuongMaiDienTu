@@ -134,8 +134,7 @@ function Layout() {
   const searchStr = routerState.location.searchStr || ""
   const isComboActive =
     pathname === "/menu" && searchStr.toUpperCase().includes("CATEGORY=COMBO")
-  const isAdminOrMerchant =
-    pathname.startsWith("/admin") || pathname.startsWith("/merchant")
+  const isAdminOrMerchant = pathname.startsWith("/admin")
 
   // Lookup first pizza ID for direct "Pizza 3D" top-nav entry
   const featuredPizzaQuery = useQuery({

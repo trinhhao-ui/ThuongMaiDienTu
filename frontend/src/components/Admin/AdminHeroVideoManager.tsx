@@ -9,11 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("access_token")
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
+import { getAuthHeaders } from "@/lib/api"
 
 export function AdminHeroVideoManager() {
   const queryClient = useQueryClient()
@@ -34,7 +30,7 @@ export function AdminHeroVideoManager() {
     queryKey: ["admin-hero-video"],
     queryFn: async () => {
       const res = await fetch("/api/v1/admin/hero-video", {
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
       })
       if (!res.ok) throw new Error("Không tải được cấu hình Video Trang Chủ")
       return (await res.json()) as HeroVideoConfigData
@@ -61,7 +57,7 @@ export function AdminHeroVideoManager() {
     mutationFn: async () => {
       const res = await fetch("/api/v1/admin/hero-video", {
         method: "PUT",
-        headers: { "Content-Type": "application/json", ...authHeaders() },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           title,
           subtitle,
@@ -101,7 +97,7 @@ export function AdminHeroVideoManager() {
       fd.append("file", file)
       const res = await fetch("/api/v1/admin/hero-video/upload", {
         method: "POST",
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
         body: fd,
       })
       if (!res.ok) {

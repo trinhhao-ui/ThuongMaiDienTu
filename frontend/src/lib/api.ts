@@ -1,4 +1,4 @@
-import axios from "axios"
+import axios, { AxiosError } from "axios"
 
 const configuredApiUrl = import.meta.env.VITE_API_URL ?? ""
 export const API_ORIGIN =
@@ -20,3 +20,38 @@ api.interceptors.request.use((config) => {
   }
   return config
 })
+
+export function getAuthHeaders(): Record<string, string> {
+  const token = localStorage.getItem("access_token")
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+export function getApiErrorDetail(
+  err: unknown,
+  fallback?: string,
+): string | undefined {
+  if (err instanceof AxiosError) {
+    const detail = (err.response?.data as { detail?: unknown })?.detail
+    if (typeof detail === "string" && detail.trim()) return detail
+    if (Array.isArray(detail)) {
+      const msgs = detail
+        .map((item) =>
+          item && typeof item === "object" && "msg" in item
+            ? String((item as { msg?: unknown }).msg ?? "")
+            : "",
+        )
+        .filter(Boolean)
+      if (msgs.length > 0) return msgs.join("; ")
+    }
+  }
+  if (err instanceof Error && err.message.trim()) return err.message
+  return fallback
+}
+
+export function makeIdempotencyKey(prefix = ""): string {
+  const raw =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return prefix ? `${prefix}-${raw}` : raw
+}

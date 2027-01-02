@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { getAuthHeaders } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
 
 interface LinkedOrderSummary {
@@ -48,11 +49,6 @@ const STATUS_LABELS: Record<string, { label: string; cls: string }> = {
   CLOSED: { label: "Đã đóng", cls: "bg-stone-500 text-white" },
 }
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("access_token")
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
-
 export function AdminSupportInbox() {
   const queryClient = useQueryClient()
   const [statusFilter, setStatusFilter] = useState<string>("")
@@ -67,7 +63,7 @@ export function AdminSupportInbox() {
     const ping = () => {
       fetch("/api/v1/support-chat/staff/heartbeat", {
         method: "POST",
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
       }).catch(() => {})
     }
     ping()
@@ -84,7 +80,7 @@ export function AdminSupportInbox() {
     queryFn: async () => {
       const qs = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : ""
       const res = await fetch(`/api/v1/support-chat/admin/conversations${qs}`, {
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
       })
       if (!res.ok) throw new Error("Không tải được hộp thư hỗ trợ")
       return await res.json()
@@ -99,7 +95,7 @@ export function AdminSupportInbox() {
       if (!selectedId) return null
       const res = await fetch(
         `/api/v1/support-chat/conversations/${selectedId}`,
-        { headers: authHeaders() },
+        { headers: getAuthHeaders() },
       )
       if (!res.ok) return null
       return (await res.json()) as AdminConvItem
@@ -112,7 +108,7 @@ export function AdminSupportInbox() {
     if (selectedId && (detailQuery.data?.unread_by_staff ?? 0) > 0) {
       fetch(`/api/v1/support-chat/conversations/${selectedId}/read`, {
         method: "POST",
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
       }).then(() => {
         queryClient.invalidateQueries({ queryKey: ["admin-support-conversations"] })
       })
@@ -126,7 +122,7 @@ export function AdminSupportInbox() {
         `/api/v1/support-chat/admin/conversations/${selectedId}/reply`,
         {
           method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           body: JSON.stringify({
             content: replyText.trim() || "[Hình ảnh đính kèm]",
             image_url: pendingImg,
@@ -155,7 +151,7 @@ export function AdminSupportInbox() {
         `/api/v1/support-chat/admin/conversations/${selectedId}`,
         {
           method: "PATCH",
-          headers: { "Content-Type": "application/json", ...authHeaders() },
+          headers: { "Content-Type": "application/json", ...getAuthHeaders() },
           body: JSON.stringify({ status: nextStatus }),
         },
       )
@@ -177,7 +173,7 @@ export function AdminSupportInbox() {
       fd.append("file", file)
       const res = await fetch("/api/v1/support-chat/upload", {
         method: "POST",
-        headers: authHeaders(),
+        headers: getAuthHeaders(),
         body: fd,
       })
       if (!res.ok) throw new Error("Tải ảnh thất bại")

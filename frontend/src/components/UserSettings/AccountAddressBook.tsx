@@ -1,4 +1,3 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   CheckCircle2,
   Edit3,
@@ -10,13 +9,9 @@ import {
   User,
 } from "lucide-react"
 import { useState } from "react"
-import { toast } from "sonner"
 
-import { AddressesService, type UserAddressPublic } from "@/client"
-import {
-  AddAddressDialog,
-  VN_PHONE_REGEX,
-} from "@/components/Checkout/AddAddressDialog"
+import type { UserAddressPublic } from "@/client"
+import { AddAddressDialog } from "@/components/Checkout/AddAddressDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -26,130 +21,37 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { useAddressBook } from "@/hooks/useAddressBook"
 
 export function AccountAddressBook() {
-  const queryClient = useQueryClient()
-  const [showAddDialog, setShowAddDialog] = useState(false)
+  const [dialogOpen, setDialogOpen] = useState(false)
   const [editingAddress, setEditingAddress] =
     useState<UserAddressPublic | null>(null)
-  const [editForm, setEditForm] = useState({
-    recipient_name: "",
-    phone: "",
-    address_line: "",
-    district: "",
-    city: "TP.HCM",
-    is_default: false,
-  })
 
-  const addressesQuery = useQuery({
-    queryKey: ["my-addresses"],
-    queryFn: async () => (await AddressesService.listMyAddresses()).data,
-  })
-
-  const createMutation = useMutation({
-    mutationFn: (body: {
-      recipient_name: string
-      phone: string
-      address_line: string
-      district: string
-      city: string
-      is_default: boolean
-    }) => AddressesService.createMyAddress({ body }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
-      setShowAddDialog(false)
-      toast.success("Đã thêm địa chỉ giao hàng mới!")
-    },
-    onError: () => toast.error("Không thể thêm địa chỉ mới"),
-  })
-
-  const updateMutation = useMutation({
-    mutationFn: ({
-      addressId,
-      body,
-    }: {
-      addressId: string
-      body: {
-        recipient_name?: string
-        phone?: string
-        address_line?: string
-        district?: string
-        city?: string
-        is_default?: boolean
-      }
-    }) =>
-      AddressesService.updateMyAddress({
-        path: { address_id: addressId },
-        body,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
+  const {
+    addressesQuery,
+    addresses,
+    createAddressMutation,
+    updateAddressMutation,
+    setDefaultAddressMutation,
+    deleteAddressMutation,
+  } = useAddressBook({
+    onCreated: () => setDialogOpen(false),
+    onUpdated: () => {
+      setDialogOpen(false)
       setEditingAddress(null)
-      toast.success("Đã cập nhật sổ địa chỉ!")
     },
-    onError: () => toast.error("Không thể cập nhật địa chỉ"),
   })
 
-  const deleteMutation = useMutation({
-    mutationFn: (addressId: string) =>
-      AddressesService.deleteMyAddress({ path: { address_id: addressId } }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-addresses"] })
-      toast.success("Đã xóa địa chỉ khỏi sổ địa chỉ!")
-    },
-    onError: () => toast.error("Không thể xóa địa chỉ"),
-  })
+  const openCreate = () => {
+    setEditingAddress(null)
+    setDialogOpen(true)
+  }
 
   const openEdit = (addr: UserAddressPublic) => {
     setEditingAddress(addr)
-    setEditForm({
-      recipient_name: addr.recipient_name,
-      phone: addr.phone,
-      address_line: addr.address_line,
-      district: addr.district,
-      city: addr.city || "TP.HCM",
-      is_default: Boolean(addr.is_default),
-    })
+    setDialogOpen(true)
   }
-
-  const handleSaveEdit = () => {
-    if (!editingAddress) return
-    if (!editForm.recipient_name.trim()) {
-      toast.error("Vui lòng nhập tên người nhận")
-      return
-    }
-    if (!VN_PHONE_REGEX.test(editForm.phone.replace(/\s+/g, ""))) {
-      toast.error("Số điện thoại Việt Nam không hợp lệ")
-      return
-    }
-    if (!editForm.address_line.trim() || !editForm.district.trim()) {
-      toast.error("Vui lòng nhập đầy đủ số nhà, tên đường và quận/huyện")
-      return
-    }
-    updateMutation.mutate({
-      addressId: editingAddress.id,
-      body: {
-        recipient_name: editForm.recipient_name.trim(),
-        phone: editForm.phone.replace(/\s+/g, ""),
-        address_line: editForm.address_line.trim(),
-        district: editForm.district.trim(),
-        city: editForm.city.trim() || "TP.HCM",
-        is_default: editForm.is_default,
-      },
-    })
-  }
-
-  const addresses = addressesQuery.data?.data ?? []
 
   return (
     <Card className="border-[#E6D3BF] bg-white shadow-sm">
@@ -171,7 +73,7 @@ export function AccountAddressBook() {
           type="button"
           size="sm"
           className="gap-1.5 bg-[#D9362B] font-bold text-white hover:bg-[#B4271D]"
-          onClick={() => setShowAddDialog(true)}
+          onClick={openCreate}
         >
           <Plus className="size-4" />
           Thêm địa chỉ mới
@@ -202,7 +104,7 @@ export function AccountAddressBook() {
               type="button"
               size="sm"
               className="mt-1 gap-1.5 bg-[#D9362B] text-white hover:bg-[#B4271D]"
-              onClick={() => setShowAddDialog(true)}
+              onClick={openCreate}
             >
               <Plus className="size-4" />
               Thêm địa chỉ đầu tiên
@@ -248,13 +150,8 @@ export function AccountAddressBook() {
                       size="sm"
                       variant="outline"
                       className="h-7 gap-1 text-xs"
-                      disabled={updateMutation.isPending}
-                      onClick={() =>
-                        updateMutation.mutate({
-                          addressId: addr.id,
-                          body: { is_default: true },
-                        })
-                      }
+                      disabled={setDefaultAddressMutation.isPending}
+                      onClick={() => setDefaultAddressMutation.mutate(addr.id)}
                     >
                       <Star className="size-3 text-amber-500" />
                       Đặt mặc định
@@ -275,8 +172,8 @@ export function AccountAddressBook() {
                     size="sm"
                     variant="outline"
                     className="h-7 gap-1 text-xs text-destructive hover:bg-destructive/10"
-                    disabled={deleteMutation.isPending}
-                    onClick={() => deleteMutation.mutate(addr.id)}
+                    disabled={deleteAddressMutation.isPending}
+                    onClick={() => deleteAddressMutation.mutate(addr.id)}
                   >
                     <Trash2 className="size-3" />
                     Xóa
@@ -289,106 +186,26 @@ export function AccountAddressBook() {
       </CardContent>
 
       <AddAddressDialog
-        open={showAddDialog}
-        onOpenChange={setShowAddDialog}
-        isPending={createMutation.isPending}
-        onSubmit={(payload) => createMutation.mutate(payload)}
-      />
-
-      {/* Edit Address Dialog */}
-      <Dialog
-        open={Boolean(editingAddress)}
+        open={dialogOpen}
         onOpenChange={(open) => {
+          setDialogOpen(open)
           if (!open) setEditingAddress(null)
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Chỉnh sửa địa chỉ giao hàng</DialogTitle>
-            <DialogDescription>
-              Cập nhật thông tin người nhận và địa chỉ giao Pizza
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Tên người nhận *</Label>
-              <Input
-                value={editForm.recipient_name}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, recipient_name: e.target.value })
-                }
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">Số điện thoại *</Label>
-              <Input
-                value={editForm.phone}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, phone: e.target.value })
-                }
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs font-semibold">
-                Số nhà, tên đường *
-              </Label>
-              <Input
-                value={editForm.address_line}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, address_line: e.target.value })
-                }
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Quận / Huyện *</Label>
-                <Input
-                  value={editForm.district}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, district: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Tỉnh / TP</Label>
-                <Input
-                  value={editForm.city}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, city: e.target.value })
-                  }
-                />
-              </div>
-            </div>
-            <label className="flex cursor-pointer items-center gap-2 text-xs font-medium">
-              <input
-                type="checkbox"
-                checked={editForm.is_default}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, is_default: e.target.checked })
-                }
-              />
-              Đặt làm địa chỉ giao hàng mặc định
-            </label>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setEditingAddress(null)}
-            >
-              Hủy
-            </Button>
-            <Button
-              type="button"
-              disabled={updateMutation.isPending}
-              className="bg-[#D9362B] font-bold text-white hover:bg-[#B4271D]"
-              onClick={handleSaveEdit}
-            >
-              {updateMutation.isPending ? "Đang lưu..." : "Lưu thay đổi"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        initialAddress={editingAddress}
+        isPending={
+          createAddressMutation.isPending || updateAddressMutation.isPending
+        }
+        onSubmit={(payload) => {
+          if (editingAddress) {
+            updateAddressMutation.mutate({
+              addressId: editingAddress.id,
+              body: payload,
+            })
+          } else {
+            createAddressMutation.mutate(payload)
+          }
+        }}
+      />
     </Card>
   )
 }

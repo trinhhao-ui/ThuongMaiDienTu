@@ -1,6 +1,7 @@
 import { MapPin } from "lucide-react"
 import { useEffect, useState } from "react"
 
+import type { UserAddressPublic } from "@/client"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -12,29 +13,27 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import type { AddressPayload } from "@/hooks/useAddressBook"
+import { VN_PHONE_REGEX } from "@/lib/format"
 
-export const VN_PHONE_REGEX = /^(0|\+84)[35789]\d{8}$/
+export { VN_PHONE_REGEX }
 
 interface AddAddressDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   isPending: boolean
-  onSubmit: (payload: {
-    recipient_name: string
-    phone: string
-    address_line: string
-    district: string
-    city: string
-    is_default: boolean
-  }) => void
+  initialAddress?: UserAddressPublic | null
+  onSubmit: (payload: AddressPayload) => void
 }
 
 export function AddAddressDialog({
   open,
   onOpenChange,
   isPending,
+  initialAddress = null,
   onSubmit,
 }: AddAddressDialogProps) {
+  const isEditing = Boolean(initialAddress)
   const [recipient, setRecipient] = useState("")
   const [phone, setPhone] = useState("")
   const [line, setLine] = useState("")
@@ -45,15 +44,26 @@ export function AddAddressDialog({
 
   useEffect(() => {
     if (!open) {
+      setError(null)
+      return
+    }
+    if (initialAddress) {
+      setRecipient(initialAddress.recipient_name)
+      setPhone(initialAddress.phone)
+      setLine(initialAddress.address_line)
+      setDistrict(initialAddress.district)
+      setCity(initialAddress.city || "TP.HCM")
+      setIsDefault(Boolean(initialAddress.is_default))
+    } else {
       setRecipient("")
       setPhone("")
       setLine("")
       setDistrict("Quận 3")
       setCity("TP.HCM")
       setIsDefault(false)
-      setError(null)
     }
-  }, [open])
+    setError(null)
+  }, [open, initialAddress])
 
   const handleSave = () => {
     const cleanPhone = phone.replace(/\s+/g, "")
@@ -78,11 +88,14 @@ export function AddAddressDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="size-5 text-orange-600" />
-            Thêm địa chỉ giao hàng mới
+            {isEditing
+              ? "Chỉnh sửa địa chỉ giao hàng"
+              : "Thêm địa chỉ giao hàng mới"}
           </DialogTitle>
           <DialogDescription>
-            Lưu địa chỉ vào sổ địa chỉ để tự động tính phí ship 3PL cho các lần
-            đặt sau.
+            {isEditing
+              ? "Cập nhật thông tin người nhận và địa chỉ giao Pizza."
+              : "Lưu địa chỉ vào sổ địa chỉ để tự động tính phí ship 3PL cho các lần đặt sau."}
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
@@ -148,7 +161,11 @@ export function AddAddressDialog({
             }
             onClick={handleSave}
           >
-            Lưu địa chỉ
+            {isPending
+              ? "Đang lưu..."
+              : isEditing
+                ? "Lưu thay đổi"
+                : "Lưu địa chỉ"}
           </Button>
         </div>
       </DialogContent>

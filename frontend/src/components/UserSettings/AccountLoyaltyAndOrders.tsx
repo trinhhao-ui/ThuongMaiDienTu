@@ -28,7 +28,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { formatDateTime, formatVnd } from "@/lib/format"
+import { formatDateTime, formatVnd, ORDER_STATUS_META } from "@/lib/format"
 
 interface UsableVoucherPreview {
   code: string
@@ -41,40 +41,6 @@ interface AccountLoyaltyAndOrdersProps {
   loyalty?: LoyaltySummaryPublic
   orders: OrderPublic[]
   usableVouchers: UsableVoucherPreview[]
-}
-
-const ORDER_STATUS_META: Record<
-  string,
-  { label: string; className: string }
-> = {
-  PENDING: {
-    label: "Chờ xác nhận",
-    className: "bg-amber-100 text-amber-800 border-amber-200",
-  },
-  PREPARING: {
-    label: "Đang chuẩn bị",
-    className: "bg-orange-100 text-orange-800 border-orange-200",
-  },
-  PACKING: {
-    label: "Đang chuẩn bị",
-    className: "bg-orange-100 text-orange-800 border-orange-200",
-  },
-  DISPATCHING: {
-    label: "Đang điều phối tài xế",
-    className: "bg-indigo-100 text-indigo-800 border-indigo-200",
-  },
-  DELIVERING: {
-    label: "Đang giao",
-    className: "bg-blue-100 text-blue-800 border-blue-200",
-  },
-  COMPLETED: {
-    label: "Đã hoàn thành",
-    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
-  },
-  CANCELLED: {
-    label: "Đã hủy",
-    className: "bg-rose-100 text-rose-800 border-rose-200",
-  },
 }
 
 export function AccountLoyaltyAndOrders({

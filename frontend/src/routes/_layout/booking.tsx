@@ -11,11 +11,9 @@ import {
   Loader2,
   MapPin,
   PartyPopper,
-  Search,
   Sparkles,
   Users,
   UtensilsCrossed,
-  XCircle,
 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -31,8 +29,12 @@ import {
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { isLoggedIn } from "@/hooks/useAuth"
-import { formatDateTime, formatVnd } from "@/lib/format"
+import { getAuthHeaders, makeIdempotencyKey } from "@/lib/api"
+import {
+  BOOKING_TYPE_LABELS,
+  formatVnd,
+  SEATING_AREA_LABELS,
+} from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/booking")({
   component: BookingPage,
@@ -138,44 +140,6 @@ const DECOR_PRESETS = [
   "Hỗ trợ xuất hóa đơn VAT công ty",
 ]
 
-const BOOKING_TYPE_LABELS: Record<string, string> = {
-  TABLE: "Đặt bàn ăn tại tiệm",
-  BIRTHDAY: "Tiệc sinh nhật",
-  FAMILY_PARTY: "Tiệc gia đình",
-  KIDS_PARTY: "Tiệc thiếu nhi làm Pizza",
-  CORPORATE: "Tiệc công ty / Liên hoan",
-}
-
-const SEATING_LABELS: Record<string, string> = {
-  INDOOR: "Trong nhà máy lạnh",
-  WINDOW: "Gần cửa sổ",
-  PRIVATE_ROOM: "Phòng riêng / Khu vực tiệc",
-  OUTDOOR: "Sân vườn / Ngoài trời",
-}
-
-const STATUS_META: Record<string, { label: string; className: string }> = {
-  PENDING: {
-    label: "Chờ xác nhận",
-    className: "bg-amber-500 text-stone-950",
-  },
-  CONFIRMED: {
-    label: "Đã xác nhận giữ bàn",
-    className: "bg-emerald-600 text-white",
-  },
-  ARRIVED: {
-    label: "Khách đã đến",
-    className: "bg-blue-600 text-white",
-  },
-  COMPLETED: {
-    label: "Hoàn thành",
-    className: "bg-stone-700 text-white",
-  },
-  CANCELLED: {
-    label: "Đã hủy",
-    className: "bg-red-600 text-white",
-  },
-}
-
 interface BookingSlotAvail {
   time: string
   is_past: boolean
@@ -208,14 +172,7 @@ function getVnDateIso(offsetDays = 0): string {
   return `${y}-${m}-${d}`
 }
 
-function makeIdempotencyKey(): string {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? `bk-${crypto.randomUUID()}`
-    : `bk-${Date.now()}-${Math.random().toString(36).slice(2)}`
-}
-
 function BookingPage() {
-  const loggedIn = isLoggedIn()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -235,17 +192,10 @@ function BookingPage() {
   const [selectedDecors, setSelectedDecors] = useState<string[]>([])
   const [customDecor, setCustomDecor] = useState("")
   const [specialNotes, setSpecialNotes] = useState("")
-  const idempotencyKeyRef = useRef<string>(makeIdempotencyKey())
+  const idempotencyKeyRef = useRef<string>(makeIdempotencyKey("bk"))
 
   const [confirmedBooking, setConfirmedBooking] =
     useState<TableBookingItem | null>(null)
-  const [lookupCode, setLookupCode] = useState("")
-  const [lookupPhone, setLookupPhone] = useState("")
-  const [activeLookup, setActiveLookup] = useState<{
-    phone?: string
-    code?: string
-  }>({})
-  const [sessionBookings, setSessionBookings] = useState<TableBookingItem[]>([])
 
   const storesQuery = useQuery({
     queryKey: ["public-stores-booking"],
@@ -265,40 +215,6 @@ function BookingPage() {
       if (!res.ok) return []
       return res.json()
     },
-  })
-
-  const myBookingsQuery = useQuery({
-    queryKey: ["my-table-bookings"],
-    queryFn: async (): Promise<{ data: TableBookingItem[]; count: number }> => {
-      const token = localStorage.getItem("access_token")
-      const res = await fetch("/api/v1/bookings/me", {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      })
-      if (!res.ok) return { data: [], count: 0 }
-      return res.json()
-    },
-    enabled: loggedIn,
-  })
-
-  const lookupQuery = useQuery({
-    queryKey: ["lookup-table-bookings", activeLookup.phone, activeLookup.code],
-    queryFn: async (): Promise<{ data: TableBookingItem[]; count: number }> => {
-      const params = new URLSearchParams()
-      if (activeLookup.phone) params.set("phone", activeLookup.phone)
-      if (activeLookup.code) params.set("code", activeLookup.code)
-      const res = await fetch(`/api/v1/bookings/lookup?${params.toString()}`)
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(
-          typeof err?.detail === "string"
-            ? err.detail
-            : "Không tìm thấy lịch đặt bàn phù hợp.",
-        )
-      }
-      return res.json()
-    },
-    enabled: Boolean(activeLookup.phone && activeLookup.code),
-    retry: false,
   })
 
   const stores = storesQuery.data?.data ?? []
@@ -363,7 +279,7 @@ function BookingPage() {
   useEffect(() => {
     if (lastDraftSigRef.current !== bookingDraftSig) {
       lastDraftSigRef.current = bookingDraftSig
-      idempotencyKeyRef.current = makeIdempotencyKey()
+      idempotencyKeyRef.current = makeIdempotencyKey("bk")
     }
   }, [bookingDraftSig])
 
@@ -410,12 +326,11 @@ function BookingPage() {
           "Không có khung giờ khả dụng trong ngày đã chọn. Vui lòng chọn ngày khác.",
         )
       }
-      const token = localStorage.getItem("access_token")
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         "Idempotency-Key": idempotencyKeyRef.current,
+        ...getAuthHeaders(),
       }
-      if (token) headers.Authorization = `Bearer ${token}`
 
       const res = await fetch("/api/v1/bookings", {
         method: "POST",
@@ -448,9 +363,8 @@ function BookingPage() {
     },
     onSuccess: (created) => {
       // Generate a fresh key so any later booking is distinct, and redirect IMMEDIATELY
-      idempotencyKeyRef.current = makeIdempotencyKey()
+      idempotencyKeyRef.current = makeIdempotencyKey("bk")
       setConfirmedBooking(created)
-      setSessionBookings((prev) => [created, ...prev])
       toast.success(
         `Đặt bàn thành công! Mã lịch hẹn: ${created.booking_code}`,
       )
@@ -475,50 +389,6 @@ function BookingPage() {
       toast.error(err.message || "Không thể tạo lịch đặt bàn.")
     },
   })
-
-  const cancelMutation = useMutation({
-    mutationFn: async (item: TableBookingItem) => {
-      const token = localStorage.getItem("access_token")
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      }
-      if (token) headers.Authorization = `Bearer ${token}`
-      const res = await fetch(`/api/v1/bookings/${item.id}/cancel`, {
-        method: "PATCH",
-        headers,
-        body: JSON.stringify({ guest_phone: item.guest_phone }),
-      })
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        throw new Error(err?.detail || "Không thể hủy lịch đặt bàn này.")
-      }
-      return res.json() as Promise<TableBookingItem>
-    },
-    onSuccess: (updated) => {
-      toast.success(`Đã hủy lịch hẹn ${updated.booking_code}`)
-      setSessionBookings((prev) =>
-        prev.map((b) => (b.id === updated.id ? updated : b)),
-      )
-      if (confirmedBooking?.id === updated.id) {
-        setConfirmedBooking(updated)
-      }
-      queryClient.invalidateQueries({ queryKey: ["my-table-bookings"] })
-      queryClient.invalidateQueries({ queryKey: ["lookup-table-bookings"] })
-    },
-    onError: (err: Error) => toast.error(err.message),
-  })
-
-  const historyItems: TableBookingItem[] = useMemo(() => {
-    const remote = loggedIn
-      ? (myBookingsQuery.data?.data ?? [])
-      : (lookupQuery.data?.data ?? [])
-    const seen = new Set(remote.map((b) => b.id))
-    const merged = [...remote]
-    for (const s of sessionBookings) {
-      if (!seen.has(s.id)) merged.unshift(s)
-    }
-    return merged
-  }, [loggedIn, myBookingsQuery.data, lookupQuery.data, sessionBookings])
 
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-8">
@@ -1006,7 +876,7 @@ function BookingPage() {
                 </p>
                 <p>
                   <strong>Số khách:</strong> {confirmedBooking.guest_count}{" "}
-                  người ({SEATING_LABELS[confirmedBooking.seating_area]})
+                  người ({SEATING_AREA_LABELS[confirmedBooking.seating_area]})
                 </p>
                 <p>
                   <strong>Loại tiệc:</strong>{" "}
@@ -1024,125 +894,30 @@ function BookingPage() {
             </Card>
           )}
 
-          {/* Lookup Card */}
+          {/* Link to unified /my-bookings page */}
           <Card className="border-stone-200/90 bg-white shadow-sm">
             <CardHeader>
-              <CardTitle className="text-base font-extrabold text-[#1F1714]">
-                {loggedIn
-                  ? "Lịch đặt bàn & tiệc của bạn"
-                  : "Tra cứu lịch đặt bàn / tiệc"}
+              <CardTitle className="flex items-center gap-2 text-base font-extrabold text-[#1F1714]">
+                <CalendarCheck2 className="size-4 text-[#D9362B]" />
+                Quản lý &amp; Tra cứu lịch đặt bàn
               </CardTitle>
               <CardDescription className="text-xs">
-                Nhập đồng thời mã <code>UNO-BK-...</code> và số điện thoại đặt
-                bàn để bảo mật thông tin lịch hẹn
+                Xem trạng thái xác nhận từ chi nhánh, tra cứu bằng mã{" "}
+                <code>UNO-BK-...</code> + SĐT hoặc hủy lịch hẹn tại một nơi duy
+                nhất.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {!loggedIn && (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault()
-                    const codeVal = lookupCode.trim().toUpperCase()
-                    const phoneVal = lookupPhone.trim()
-                    if (!codeVal.startsWith("UNO-BK")) {
-                      toast.error("Vui lòng nhập mã đặt bàn dạng UNO-BK-...")
-                      return
-                    }
-                    if (phoneVal.length < 8) {
-                      toast.error("Vui lòng nhập số điện thoại đặt bàn (8+ số)")
-                      return
-                    }
-                    setActiveLookup({ code: codeVal, phone: phoneVal })
-                  }}
-                  className="space-y-2"
-                >
-                  <Input
-                    placeholder="Mã đặt bàn (vd: UNO-BK-20260401-1234)"
-                    value={lookupCode}
-                    onChange={(e) => setLookupCode(e.target.value)}
-                  />
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder="Số điện thoại đặt bàn"
-                      value={lookupPhone}
-                      onChange={(e) => setLookupPhone(e.target.value)}
-                    />
-                    <Button type="submit" variant="secondary" size="icon">
-                      <Search className="size-4" />
-                    </Button>
-                  </div>
-                </form>
-              )}
-
-              {lookupQuery.isError && (
-                <p className="rounded-md bg-red-50 p-2 text-xs font-medium text-red-700">
-                  {lookupQuery.error instanceof Error
-                    ? lookupQuery.error.message
-                    : "Không tìm thấy lịch đặt bàn phù hợp."}
-                </p>
-              )}
-
-              {historyItems.length === 0 ? (
-                <p className="text-xs text-stone-500">
-                  Chưa có lịch đặt bàn nào được hiển thị.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {historyItems.map((b) => {
-                    const stMeta = STATUS_META[b.status] ?? {
-                      label: b.status,
-                      className: "bg-stone-500 text-white",
-                    }
-                    return (
-                      <div
-                        key={b.id}
-                        className="space-y-1.5 rounded-xl border border-stone-200 p-3 text-xs"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-bold text-[#D9362B]">
-                            {b.booking_code}
-                          </span>
-                          <Badge className={stMeta.className}>
-                            {stMeta.label}
-                          </Badge>
-                        </div>
-                        <div className="font-bold text-[#1F1714]">
-                          {BOOKING_TYPE_LABELS[b.booking_type] ??
-                            b.booking_type}{" "}
-                          · {b.guest_count} khách
-                        </div>
-                        <div className="text-stone-600">
-                          {b.branch_name} · {b.booking_time} ({b.booking_date})
-                        </div>
-                        {b.decor_request && (
-                          <div className="text-stone-600">
-                            <strong>Trang trí:</strong> {b.decor_request}
-                          </div>
-                        )}
-                        {b.staff_note && (
-                          <div className="rounded-md bg-emerald-50 p-2 text-emerald-900">
-                            <strong>Chi nhánh phản hồi:</strong> {b.staff_note}
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between pt-1 text-[11px] text-stone-400">
-                          <span>Đặt lúc {formatDateTime(b.created_at)}</span>
-                          {(b.status === "PENDING" ||
-                            b.status === "CONFIRMED") && (
-                            <button
-                              type="button"
-                              onClick={() => cancelMutation.mutate(b)}
-                              className="inline-flex items-center gap-1 font-semibold text-red-600 hover:underline"
-                            >
-                              <XCircle className="size-3" />
-                              Hủy lịch
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              )}
+            <CardContent>
+              <Button
+                asChild
+                variant="outline"
+                className="w-full gap-2 border-[#D9362B] font-bold text-[#D9362B] hover:bg-[#FFF4E5]"
+              >
+                <Link to="/my-bookings">
+                  <CalendarCheck2 className="size-4" />
+                  Mở Lịch đặt bàn của tôi
+                </Link>
+              </Button>
             </CardContent>
           </Card>
         </div>

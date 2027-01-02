@@ -60,6 +60,69 @@ export const CARRIER_LABELS: Record<string, string> = {
   GHN: "Giao Hàng Nhanh (GHN)",
 }
 
+export const VN_PHONE_REGEX = /^(0|\+84)[35789]\d{8}$/
+
+export const ORDER_STATUS_META: Record<
+  string,
+  { label: string; className: string }
+> = {
+  PENDING: {
+    label: "Chờ xác nhận",
+    className: "bg-amber-100 text-amber-800 border-amber-200",
+  },
+  PREPARING: {
+    label: "Đang chuẩn bị",
+    className: "bg-orange-100 text-orange-800 border-orange-200",
+  },
+  PACKING: {
+    label: "Đang chuẩn bị",
+    className: "bg-orange-100 text-orange-800 border-orange-200",
+  },
+  DISPATCHING: {
+    label: "Đang điều phối tài xế",
+    className: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  },
+  DELIVERING: {
+    label: "Đang giao",
+    className: "bg-blue-100 text-blue-800 border-blue-200",
+  },
+  COMPLETED: {
+    label: "Đã hoàn thành",
+    className: "bg-emerald-100 text-emerald-800 border-emerald-200",
+  },
+  CANCELLED: {
+    label: "Đã hủy",
+    className: "bg-rose-100 text-rose-800 border-rose-200",
+  },
+}
+
+export const BOOKING_TYPE_LABELS: Record<string, string> = {
+  TABLE: "Đặt bàn ăn tại tiệm",
+  BIRTHDAY: "Tiệc sinh nhật",
+  FAMILY_PARTY: "Tiệc gia đình",
+  KIDS_PARTY: "Tiệc thiếu nhi làm Pizza",
+  CORPORATE: "Tiệc công ty / Liên hoan",
+}
+
+export const SEATING_AREA_LABELS: Record<string, string> = {
+  INDOOR: "Trong nhà máy lạnh",
+  WINDOW: "Bàn gần cửa sổ",
+  PRIVATE_ROOM: "Phòng riêng / Khu vực tiệc",
+  OUTDOOR: "Sân vườn / Không gian mở",
+}
+
+export const BOOKING_STATUS_META: Record<
+  string,
+  { label: string; cls: string }
+> = {
+  PENDING: { label: "Chờ xác nhận", cls: "bg-amber-500 text-stone-950" },
+  CONFIRMED: { label: "Đã xác nhận", cls: "bg-emerald-600 text-white" },
+  ARRIVED: { label: "Đã đến", cls: "bg-blue-600 text-white" },
+  COMPLETED: { label: "Hoàn thành", cls: "bg-stone-700 text-white" },
+  CANCELLED: { label: "Đã hủy", cls: "bg-red-600 text-white" },
+  REJECTED: { label: "Từ chối", cls: "bg-rose-700 text-white" },
+}
+
 export function formatEta(minutes: number): string {
   if (minutes < 60) return `~${minutes} phút`
   const hours = Math.round(minutes / 60)

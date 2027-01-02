@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { getAuthHeaders } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
 
 interface BranchProductStatus {
@@ -47,10 +48,6 @@ interface BranchProductStatusesResponse {
   count: number
 }
 
-const authHeader = () => ({
-  Authorization: `Bearer ${localStorage.getItem("access_token") || ""}`,
-})
-
 export function AdminBranchAvailabilityTab({
   isAdmin,
 }: {
@@ -75,7 +72,7 @@ export function AdminBranchAvailabilityTab({
       if (search.trim()) params.set("q", search.trim())
       const r = await fetch(
         `/api/v1/admin/branch-availability?${params.toString()}`,
-        { headers: authHeader() },
+        { headers: getAuthHeaders() },
       )
       if (!r.ok) {
         const err = await r.json().catch(() => ({}))
@@ -96,7 +93,7 @@ export function AdminBranchAvailabilityTab({
         `/api/v1/admin/branch-availability/${vars.productId}`,
         {
           method: "PUT",
-          headers: { ...authHeader(), "Content-Type": "application/json" },
+          headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
           body: JSON.stringify({
             store_id: vars.storeId,
             is_available: vars.isAvailable,

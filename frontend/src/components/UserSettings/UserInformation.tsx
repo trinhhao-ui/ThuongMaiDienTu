@@ -14,7 +14,6 @@ import { useForm } from "react-hook-form"
 import { z } from "zod"
 
 import { UsersService, type UserUpdateMe } from "@/client"
-import { VN_PHONE_REGEX } from "@/components/Checkout/AddAddressDialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -36,7 +35,7 @@ import { Input } from "@/components/ui/input"
 import { LoadingButton } from "@/components/ui/loading-button"
 import useAuth from "@/hooks/useAuth"
 import useCustomToast from "@/hooks/useCustomToast"
-import { formatDateTime } from "@/lib/format"
+import { formatDateTime, VN_PHONE_REGEX } from "@/lib/format"
 import { handleError } from "@/utils"
 
 const formSchema = z.object({

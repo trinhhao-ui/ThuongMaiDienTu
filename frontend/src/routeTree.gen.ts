@@ -21,7 +21,6 @@ import { Route as LayoutBookingRouteImport } from './routes/_layout/booking'
 import { Route as LayoutBookingSuccessRouteImport } from './routes/_layout/booking-success'
 import { Route as LayoutBuilderRouteImport } from './routes/_layout/builder'
 import { Route as LayoutCheckoutRouteImport } from './routes/_layout/checkout'
-import { Route as LayoutContactRouteImport } from './routes/_layout/contact'
 import { Route as LayoutFavoritesRouteImport } from './routes/_layout/favorites'
 import { Route as LayoutLoyaltyRouteImport } from './routes/_layout/loyalty'
 import { Route as LayoutMenuRouteImport } from './routes/_layout/menu'
@@ -94,11 +93,6 @@ const LayoutBuilderRoute = LayoutBuilderRouteImport.update({
 const LayoutCheckoutRoute = LayoutCheckoutRouteImport.update({
   id: '/checkout',
   path: '/checkout',
-  getParentRoute: () => LayoutRoute,
-} as any)
-const LayoutContactRoute = LayoutContactRouteImport.update({
-  id: '/contact',
-  path: '/contact',
   getParentRoute: () => LayoutRoute,
 } as any)
 const LayoutFavoritesRoute = LayoutFavoritesRouteImport.update({
@@ -185,7 +179,6 @@ export interface FileRoutesByFullPath {
   '/booking-success': typeof LayoutBookingSuccessRoute
   '/builder': typeof LayoutBuilderRoute
   '/checkout': typeof LayoutCheckoutRoute
-  '/contact': typeof LayoutContactRoute
   '/favorites': typeof LayoutFavoritesRoute
   '/loyalty': typeof LayoutLoyaltyRoute
   '/menu': typeof LayoutMenuRoute
@@ -212,7 +205,6 @@ export interface FileRoutesByTo {
   '/booking-success': typeof LayoutBookingSuccessRoute
   '/builder': typeof LayoutBuilderRoute
   '/checkout': typeof LayoutCheckoutRoute
-  '/contact': typeof LayoutContactRoute
   '/favorites': typeof LayoutFavoritesRoute
   '/loyalty': typeof LayoutLoyaltyRoute
   '/menu': typeof LayoutMenuRoute
@@ -242,7 +234,6 @@ export interface FileRoutesById {
   '/_layout/booking-success': typeof LayoutBookingSuccessRoute
   '/_layout/builder': typeof LayoutBuilderRoute
   '/_layout/checkout': typeof LayoutCheckoutRoute
-  '/_layout/contact': typeof LayoutContactRoute
   '/_layout/favorites': typeof LayoutFavoritesRoute
   '/_layout/loyalty': typeof LayoutLoyaltyRoute
   '/_layout/menu': typeof LayoutMenuRoute
@@ -273,7 +264,6 @@ export interface FileRouteTypes {
     | '/booking-success'
     | '/builder'
     | '/checkout'
-    | '/contact'
     | '/favorites'
     | '/loyalty'
     | '/menu'
@@ -300,7 +290,6 @@ export interface FileRouteTypes {
     | '/booking-success'
     | '/builder'
     | '/checkout'
-    | '/contact'
     | '/favorites'
     | '/loyalty'
     | '/menu'
@@ -329,7 +318,6 @@ export interface FileRouteTypes {
     | '/_layout/booking-success'
     | '/_layout/builder'
     | '/_layout/checkout'
-    | '/_layout/contact'
     | '/_layout/favorites'
     | '/_layout/loyalty'
     | '/_layout/menu'
@@ -441,13 +429,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LayoutCheckoutRouteImport
       parentRoute: typeof LayoutRoute
     }
-    '/_layout/contact': {
-      id: '/_layout/contact'
-      path: '/contact'
-      fullPath: '/contact'
-      preLoaderRoute: typeof LayoutContactRouteImport
-      parentRoute: typeof LayoutRoute
-    }
     '/_layout/favorites': {
       id: '/_layout/favorites'
       path: '/favorites'
@@ -556,7 +537,6 @@ interface LayoutRouteChildren {
   LayoutBookingSuccessRoute: typeof LayoutBookingSuccessRoute
   LayoutBuilderRoute: typeof LayoutBuilderRoute
   LayoutCheckoutRoute: typeof LayoutCheckoutRoute
-  LayoutContactRoute: typeof LayoutContactRoute
   LayoutFavoritesRoute: typeof LayoutFavoritesRoute
   LayoutLoyaltyRoute: typeof LayoutLoyaltyRoute
   LayoutMenuRoute: typeof LayoutMenuRoute
@@ -581,7 +561,6 @@ const LayoutRouteChildren: LayoutRouteChildren = {
   LayoutBookingSuccessRoute: LayoutBookingSuccessRoute,
   LayoutBuilderRoute: LayoutBuilderRoute,
   LayoutCheckoutRoute: LayoutCheckoutRoute,
-  LayoutContactRoute: LayoutContactRoute,
   LayoutFavoritesRoute: LayoutFavoritesRoute,
   LayoutLoyaltyRoute: LayoutLoyaltyRoute,
   LayoutMenuRoute: LayoutMenuRoute,

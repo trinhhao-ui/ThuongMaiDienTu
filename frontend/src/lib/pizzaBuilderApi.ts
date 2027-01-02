@@ -1,5 +1,7 @@
 import axios from "axios"
 
+import { API_ORIGIN, getAuthHeaders } from "@/lib/api"
+
 export type IngredientCategory =
   | "CRUST"
   | "SAUCE"
@@ -71,19 +73,14 @@ export const PIZZA_SIZE_OPTIONS: {
   },
 ]
 
-const apiBase = import.meta.env.VITE_API_URL || ""
-
-function authHeaders() {
-  const token = localStorage.getItem("access_token")
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
+const apiBase = API_ORIGIN
 
 export async function fetchIngredients(includeUnavailable = false) {
   const res = await axios.get<{ data: IngredientItem[]; count: number }>(
     `${apiBase}/api/v1/ingredients/`,
     {
       params: { include_unavailable: includeUnavailable },
-      headers: authHeaders(),
+      headers: getAuthHeaders(),
     },
   )
   return res.data
@@ -104,7 +101,7 @@ export async function createIngredient(payload: {
   const res = await axios.post<IngredientItem>(
     `${apiBase}/api/v1/ingredients/`,
     payload,
-    { headers: authHeaders() },
+    { headers: getAuthHeaders() },
   )
   return res.data
 }
@@ -127,7 +124,7 @@ export async function updateIngredient(
   const res = await axios.patch<IngredientItem>(
     `${apiBase}/api/v1/ingredients/${id}`,
     payload,
-    { headers: authHeaders() },
+    { headers: getAuthHeaders() },
   )
   return res.data
 }
@@ -155,7 +152,7 @@ export async function uploadIngredientImage(
     form,
     {
       headers: {
-        ...authHeaders(),
+        ...getAuthHeaders(),
         "Content-Type": "multipart/form-data",
       },
     },
@@ -166,7 +163,7 @@ export async function uploadIngredientImage(
 export async function deleteIngredient(id: string) {
   const res = await axios.delete<{ message: string }>(
     `${apiBase}/api/v1/ingredients/${id}`,
-    { headers: authHeaders() },
+    { headers: getAuthHeaders() },
   )
   return res.data
 }
@@ -180,7 +177,7 @@ export async function addCustomPizzaToCart(payload: {
   replace_cart?: boolean
 }) {
   const res = await axios.post(`${apiBase}/api/v1/carts/custom-pizza`, payload, {
-    headers: authHeaders(),
+    headers: getAuthHeaders(),
   })
   return res.data
 }
@@ -197,7 +194,7 @@ export async function updateCustomPizzaInCart(
   const res = await axios.put(
     `${apiBase}/api/v1/carts/custom-pizza/${itemId}`,
     payload,
-    { headers: authHeaders() },
+    { headers: getAuthHeaders() },
   )
   return res.data
 }

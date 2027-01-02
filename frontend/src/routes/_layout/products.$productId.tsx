@@ -470,18 +470,16 @@ function ProductDetailPage() {
             Quay lại Thực đơn
           </Link>
         </Button>
-        {product.store_name && (
-          <Button variant="outline" size="sm" asChild className="gap-1.5">
-            <Link
-              to="/stores/$storeId"
-              params={{ storeId: product.store_id }}
-              search={{ productId: undefined }}
-            >
-              <Store className="size-3.5" />
-              {product.store_name}
-            </Link>
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-1.5"
+          onClick={() => openPicker()}
+        >
+          <Store className="size-3.5" />
+          {selectedBranch?.name || product.store_name || "Chọn chi nhánh"}
+        </Button>
       </div>
 
       {/* Main 2-column Product + 3D Studio & 4-Angle Photo Gallery */}

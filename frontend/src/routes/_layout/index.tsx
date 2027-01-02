@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { createFileRoute, Link } from "@tanstack/react-router"
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import {
   ArrowRight,
   Box,
@@ -42,6 +42,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { type BranchInfo, useBranch } from "@/contexts/BranchContext"
 import { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 
@@ -188,6 +189,8 @@ function HomeMarketplace() {
     setSubmittedQuery(semanticQuery.trim())
   }
 
+  const navigate = useNavigate()
+  const { requestSelectBranch } = useBranch()
   const stores = storesQuery.data?.data ?? []
   const activeStore =
     stores.find((s) => s.id === selectedStoreId) ?? stores[0] ?? null
@@ -197,12 +200,7 @@ function HomeMarketplace() {
     const found = stores.find((s) => s.id === storeId)
     if (found) {
       setDeliveryAddressInput(`${found.address}, ${found.district}`)
-      toast.success(`Đã chọn chi nhánh ${found.name} (${found.district})`)
-    }
-    try {
-      localStorage.setItem("unopizza_selected_branch_id", storeId)
-    } catch {
-      // ignore
+      void requestSelectBranch(found as BranchInfo)
     }
   }
 
@@ -320,19 +318,16 @@ function HomeMarketplace() {
                 </select>
               </div>
               <Button
-                asChild
+                type="button"
                 className="h-11 shrink-0 rounded-xl bg-[#D9362B] px-5 text-[15px] font-extrabold text-white shadow-md hover:bg-[#B82A20]"
+                onClick={async () => {
+                  if (activeStore) {
+                    await requestSelectBranch(activeStore as BranchInfo)
+                  }
+                  navigate({ to: "/menu" })
+                }}
               >
-                {deliveryBarMode === "PICKUP" && activeStore ? (
-                  <Link
-                    to="/stores/$storeId"
-                    params={{ storeId: activeStore.id }}
-                  >
-                    Đặt tại quán
-                  </Link>
-                ) : (
-                  <Link to="/menu">Đặt ngay</Link>
-                )}
+                {deliveryBarMode === "PICKUP" ? "Đặt tại quán" : "Đặt ngay"}
               </Button>
             </div>
 
@@ -919,11 +914,14 @@ function HomeMarketplace() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {(storesQuery.data?.data ?? []).slice(0, 6).map((st) => (
-              <Link
+              <button
                 key={st.id}
-                to="/stores/$storeId"
-                params={{ storeId: st.id }}
-                className="group flex items-start gap-3.5 rounded-2xl border border-[#ECDCC9] bg-white p-4 shadow-xs transition hover:-translate-y-0.5 hover:border-[#D9362B] hover:shadow-md dark:border-border dark:bg-card"
+                type="button"
+                onClick={async () => {
+                  await requestSelectBranch(st as BranchInfo)
+                  navigate({ to: "/menu" })
+                }}
+                className="group flex items-start gap-3.5 rounded-2xl border border-[#ECDCC9] bg-white p-4 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-[#D9362B] hover:shadow-md dark:border-border dark:bg-card"
               >
                 <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[#FFF4E5] text-[#D9362B]">
                   <Pizza className="size-5" />
@@ -939,7 +937,7 @@ function HomeMarketplace() {
                     ● {st.district} · Đang nhận đơn
                   </p>
                 </div>
-              </Link>
+              </button>
             ))}
           </div>
         </section>

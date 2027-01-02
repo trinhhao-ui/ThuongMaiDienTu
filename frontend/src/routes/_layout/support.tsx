@@ -17,6 +17,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { EngagementService } from "@/client"
+import { openSupportChat } from "@/components/Support/SupportChatWidget"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -230,16 +231,26 @@ function SupportPage() {
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
-      <div className="rounded-2xl bg-gradient-to-r from-[#922820] via-[#D9362B] to-[#C2410C] p-6 text-white shadow-md">
-        <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight">
-          <HeadphonesIcon className="size-6" />
-          Trung Tâm Hỗ Trợ &amp; Khiếu Nại Khách Hàng
-        </h1>
-        <p className="mt-1.5 text-sm text-red-50/95">
-          Dù bạn là khách mới, khách ăn trực tiếp tại tiệm hay đặt giao hàng — gửi
-          phản hồi ngay tại đây <strong>không cần đăng nhập</strong>. CSKH UnoPizza
-          luôn tiếp nhận và phản hồi nhanh chóng.
-        </p>
+      <div className="flex flex-col gap-4 rounded-2xl bg-gradient-to-r from-[#922820] via-[#D9362B] to-[#C2410C] p-6 text-white shadow-md sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight">
+            <HeadphonesIcon className="size-6" />
+            Trung Tâm Hỗ Trợ &amp; Khiếu Nại Khách Hàng
+          </h1>
+          <p className="mt-1.5 text-sm text-red-50/95">
+            Gửi phiếu hỗ trợ / khiếu nại chính thức (có mã theo dõi,{" "}
+            <strong>không cần đăng nhập</strong>) bên dưới, hoặc mở Chat trực
+            tuyến nếu cần hỏi nhanh AI / nhân viên trực ca.
+          </p>
+        </div>
+        <Button
+          type="button"
+          className="shrink-0 gap-2 bg-white font-bold text-[#922820] hover:bg-amber-50"
+          onClick={() => openSupportChat({ mode: "STAFF" })}
+        >
+          <MessageCircle className="size-4" />
+          Chat trực tuyến ngay
+        </Button>
       </div>
 
       {!loggedIn && (

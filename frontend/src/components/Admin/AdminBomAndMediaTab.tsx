@@ -32,6 +32,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { getAuthHeaders } from "@/lib/api"
 
 interface BomRecipeItem {
   id: string
@@ -68,11 +69,6 @@ interface ProductMediaItem {
   is_approved: boolean
 }
 
-function authHeader(): Record<string, string> {
-  const tok = localStorage.getItem("access_token")
-  return tok ? { Authorization: `Bearer ${tok}` } : {}
-}
-
 export function AdminBomTab() {
   const qc = useQueryClient()
   const [productId, setProductId] = useState("")
@@ -95,7 +91,7 @@ export function AdminBomTab() {
       data: Array<{ id: string; name: string; unit: string; stock_qty: number }>
     }> => {
       const r = await fetch("/api/v1/admin/ingredients", {
-        headers: authHeader(),
+        headers: getAuthHeaders(),
       })
       return r.ok ? r.json() : { data: [] }
     },
@@ -105,7 +101,7 @@ export function AdminBomTab() {
     queryKey: ["admin-bom-recipes"],
     queryFn: async (): Promise<{ data: BomRecipeItem[]; count: number }> => {
       const r = await fetch("/api/v1/admin/bom/recipes", {
-        headers: authHeader(),
+        headers: getAuthHeaders(),
       })
       if (!r.ok) return { data: [], count: 0 }
       return r.json()
@@ -116,7 +112,7 @@ export function AdminBomTab() {
     queryKey: ["admin-bom-consumption"],
     queryFn: async (): Promise<{ data: ConsumptionItem[]; count: number }> => {
       const r = await fetch("/api/v1/admin/bom/consumption", {
-        headers: authHeader(),
+        headers: getAuthHeaders(),
       })
       if (!r.ok) return { data: [], count: 0 }
       return r.json()
@@ -127,7 +123,7 @@ export function AdminBomTab() {
     mutationFn: async () => {
       const r = await fetch("/api/v1/admin/bom/recipes", {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...authHeader() },
+        headers: { "Content-Type": "application/json", ...getAuthHeaders() },
         body: JSON.stringify({
           product_id: productId,
           ingredient_id: ingredientId,
@@ -153,7 +149,7 @@ export function AdminBomTab() {
     mutationFn: async (id: string) => {
       const r = await fetch(`/api/v1/admin/bom/recipes/${id}`, {
         method: "DELETE",
-        headers: authHeader(),
+        headers: getAuthHeaders(),
       })
       if (!r.ok) throw new Error("Xóa công thức thất bại")
     },
@@ -411,7 +407,7 @@ export function AdminMediaGovernanceTab() {
   const mediaQuery = useQuery({
     queryKey: ["admin-product-media"],
     queryFn: async (): Promise<{ data: ProductMediaItem[]; count: number }> => {
-      const r = await fetch("/api/v1/admin/media", { headers: authHeader() })
+      const r = await fetch("/api/v1/admin/media", { headers: getAuthHeaders() })
       return r.ok ? r.json() : { data: [], count: 0 }
     },
   })
@@ -435,7 +431,7 @@ export function AdminMediaGovernanceTab() {
       fd.append("verification_status", uploadStatus)
       const r = await fetch("/api/v1/admin/media/upload", {
         method: "POST",
-        headers: authHeader(),
+        headers: getAuthHeaders(),
         body: fd,
       })
       if (!r.ok) {
@@ -464,7 +460,7 @@ export function AdminMediaGovernanceTab() {
     }) => {
       const r = await fetch(`/api/v1/admin/media/${payload.id}`, {
         method: "PATCH",
-        headers: { ...authHeader(), "Content-Type": "application/json" },
+        headers: { ...getAuthHeaders(), "Content-Type": "application/json" },
         body: JSON.stringify({
           ...(payload.media_type ? { media_type: payload.media_type } : {}),
           ...(payload.verification_status
@@ -490,7 +486,7 @@ export function AdminMediaGovernanceTab() {
     mutationFn: async (id: string) => {
       const r = await fetch(`/api/v1/admin/media/${id}`, {
         method: "DELETE",
-        headers: authHeader(),
+        headers: getAuthHeaders(),
       })
       if (!r.ok) throw new Error("Không thể xóa bản ghi ảnh")
     },
