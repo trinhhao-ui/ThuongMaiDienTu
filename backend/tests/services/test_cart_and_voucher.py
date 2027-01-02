@@ -49,7 +49,7 @@ def test_calculate_discount_percent_fixed_and_freeship() -> None:
     assert calculate_discount(v_pct, subtotal=200_000, shipping_fee=25_000) == 40_000
     assert calculate_discount(v_pct, subtotal=400_000, shipping_fee=25_000) == 50_000
 
-    with pytest.raises(ValueError, match="minimum"):
+    with pytest.raises(ValueError, match="tối thiểu"):
         calculate_discount(v_pct, subtotal=80_000, shipping_fee=25_000)
 
     v_fixed = Voucher(
@@ -87,13 +87,13 @@ def test_dual_carts_instant_single_store_and_standard_multi_store(
     m1 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     m2 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     c_email, c_pass = random_email(), random_lower_string()
@@ -156,42 +156,58 @@ def test_dual_carts_instant_single_store_and_standard_multi_store(
     for p in (pizza_a, pizza_b, diy_a, sauce_b):
         db.refresh(p)
 
-    # 1. Add Pizza A -> goes into INSTANT cart
+    # 1. Add Pizza A at branch A -> goes into INSTANT cart bound to store_a
     r1 = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
-        json={"product_id": str(pizza_a.id), "quantity": 1, "selected_modifier_ids": []},
+        json={
+            "product_id": str(pizza_a.id),
+            "store_id": str(store_a.id),
+            "quantity": 1,
+            "selected_modifier_ids": [],
+        },
     )
     assert r1.status_code == 200
     assert r1.json()["cart_type"] == "INSTANT"
     assert len(r1.json()["items"]) == 1
 
-    # 2. Try adding Pizza B without replace_cart -> 400 Bad Request
+    # 2. Try adding Pizza B at branch B without replace_cart -> 409 Conflict (single-branch rule)
     r2 = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
-        json={"product_id": str(pizza_b.id), "quantity": 1, "selected_modifier_ids": []},
+        json={
+            "product_id": str(pizza_b.id),
+            "store_id": str(store_b.id),
+            "quantity": 1,
+            "selected_modifier_ids": [],
+        },
     )
-    assert r2.status_code == 400
+    assert r2.status_code == 409
 
-    # 3. Try adding Half-and-Half mixing Store A & Store B -> 400 Bad Request
+    # 3. Try adding Half-and-Half with same product on both halves -> 400 Bad Request
     r_bad_half = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
         json={
             "product_id": str(pizza_a.id),
-            "second_half_product_id": str(pizza_b.id),
+            "store_id": str(store_a.id),
+            "second_half_product_id": str(pizza_a.id),
             "quantity": 1,
             "selected_modifier_ids": [],
         },
     )
     assert r_bad_half.status_code == 400
 
-    # 4. Add STANDARD DIY Kit from Store A + STANDARD Sauce from Store B -> both in STANDARD cart!
+    # 4. Add STANDARD DIY Kit + STANDARD Sauce at branch A -> both in STANDARD cart!
     r3 = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
-        json={"product_id": str(diy_a.id), "quantity": 2, "selected_modifier_ids": []},
+        json={
+            "product_id": str(diy_a.id),
+            "store_id": str(store_a.id),
+            "quantity": 2,
+            "selected_modifier_ids": [],
+        },
     )
     assert r3.status_code == 200
     assert r3.json()["cart_type"] == "STANDARD"
@@ -199,7 +215,12 @@ def test_dual_carts_instant_single_store_and_standard_multi_store(
     r4 = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
-        json={"product_id": str(sauce_b.id), "quantity": 1, "selected_modifier_ids": []},
+        json={
+            "product_id": str(sauce_b.id),
+            "store_id": str(store_a.id),
+            "quantity": 1,
+            "selected_modifier_ids": [],
+        },
     )
     assert r4.status_code == 200
     assert r4.json()["cart_type"] == "STANDARD"
@@ -211,12 +232,13 @@ def test_dual_carts_instant_single_store_and_standard_multi_store(
     assert len(r_instant.json()["items"]) == 1
     assert r_instant.json()["items"][0]["product_id"] == str(pizza_a.id)
 
-    # 6. Replace INSTANT cart with Pizza B using replace_cart=True
+    # 6. Replace INSTANT cart with Pizza B at branch B using replace_cart=True
     r5 = client.post(
         f"{settings.API_V1_STR}/carts/items",
         headers=c_headers,
         json={
             "product_id": str(pizza_b.id),
+            "store_id": str(store_b.id),
             "quantity": 1,
             "selected_modifier_ids": [],
             "replace_cart": True,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import secrets
 import time
 import uuid
@@ -22,14 +23,15 @@ from fastapi import (
     WebSocketDisconnect,
     status,
 )
-from fastapi.security import OAuth2PasswordBearer
 from jwt.exceptions import InvalidTokenError
+from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 from sqlmodel import Session, select
 
-from app.api.deps import CurrentUser, SessionDep, require_roles
+from app.api.deps import CurrentUser, OptionalCurrentUser, SessionDep, require_roles
 from app.core import security
 from app.core.config import settings
+from app.core.db import engine
 from app.models import Order, OrderItem, Store, SubOrder, TokenPayload, User, UserRole
 from app.models.support_chat import (
     ChatSenderRole,
@@ -50,6 +52,7 @@ from app.models.support_chat import (
     SupportMessageCreate,
     SupportMessagePublic,
 )
+from app.models.user import RevokedToken
 from app.services.ai_support import generate_ai_support_reply, get_ai_provider_info
 
 router = APIRouter(tags=["support-chat"])
@@ -65,12 +68,7 @@ STAFF_ROLES = (
     UserRole.STAFF,
     UserRole.STORE_MANAGER,
 )
-HERO_MANAGER_ROLES = (UserRole.ADMIN, UserRole.STORE_MANAGER)
-
-# Optional bearer token so both logged-in customers and guests can use support chat
-optional_oauth2 = OAuth2PasswordBearer(
-    tokenUrl=f"{settings.API_V1_STR}/login/access-token", auto_error=False
-)
+HERO_MANAGER_ROLES = (UserRole.ADMIN,)
 
 # Real live staff presence tracker: user_id -> last heartbeat epoch seconds
 _STAFF_HEARTBEATS: dict[uuid.UUID, float] = {}
@@ -94,30 +92,7 @@ def _online_staff_count() -> int:
     return len(_STAFF_HEARTBEATS)
 
 
-def get_optional_user(
-    session: SessionDep,
-    token: Annotated[str | None, Depends(optional_oauth2)] = None,
-) -> User | None:
-    if not token:
-        return None
-    try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-        )
-        token_data = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
-        return None
-    if token_data.purpose != "access":
-        return None
-    user = session.get(User, token_data.sub)
-    if not user or not user.is_active:
-        return None
-    if token_data.tv is None or token_data.tv != user.token_version:
-        return None
-    return user
-
-
-OptionalUser = Annotated[User | None, Depends(get_optional_user)]
+OptionalUser = OptionalCurrentUser
 
 
 def _is_staff(user: User | None) -> bool:
@@ -365,7 +340,28 @@ def staff_presence_heartbeat(
 
 
 @router.post("/support-chat/upload")
-async def upload_chat_image(file: UploadFile = File(...)) -> dict[str, str]:
+async def upload_chat_image(
+    session: SessionDep,
+    file: UploadFile = File(...),
+    current_user: OptionalCurrentUser = None,
+    conversation_id: uuid.UUID | None = Query(default=None),
+    guest_token: str | None = Query(default=None),
+) -> dict[str, str]:
+    if current_user is None:
+        if conversation_id is None or not guest_token:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Vui lòng đăng nhập hoặc bắt đầu phiên chat trước khi gửi ảnh.",
+            )
+        conv = session.get(SupportConversation, conversation_id)
+        if not conv or not conv.guest_token or not secrets.compare_digest(
+            conv.guest_token, guest_token
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Phiên chat không hợp lệ để tải ảnh.",
+            )
+
     allowed_exts = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
     ext = Path(file.filename or "").suffix.lower()
     if ext not in allowed_exts:
@@ -374,8 +370,18 @@ async def upload_chat_image(file: UploadFile = File(...)) -> dict[str, str]:
             detail="Chỉ hỗ trợ gửi ảnh định dạng JPG, PNG, WebP hoặc GIF.",
         )
     content = await file.read()
+    if len(content) == 0:
+        raise HTTPException(status_code=400, detail="Tệp ảnh rỗng.")
     if len(content) > 5 * 1024 * 1024:
         raise HTTPException(status_code=400, detail="Ảnh gửi lên không được vượt quá 5MB.")
+    try:
+        img = Image.open(io.BytesIO(content))
+        img.verify()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(
+            status_code=400,
+            detail="Nội dung tệp không phải hình ảnh hợp lệ.",
+        )
     filename = f"{uuid.uuid4().hex}{ext}"
     (CHAT_UPLOAD_DIR / filename).write_bytes(content)
     return {"url": f"/uploads/chat/{filename}"}
@@ -845,11 +851,63 @@ def admin_update_conversation(
 # ===========================================================================
 
 
+def _resolve_ws_user(session: Session, token: str | None) -> User | None:
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
+        )
+        token_data = TokenPayload(**payload)
+    except (InvalidTokenError, ValidationError):
+        return None
+    if token_data.purpose != "access" or not token_data.sub:
+        return None
+    try:
+        uid = uuid.UUID(token_data.sub)
+    except ValueError:
+        return None
+    user = session.get(User, uid)
+    if not user or not user.is_active:
+        return None
+    if token_data.tv is None or token_data.tv != user.token_version:
+        return None
+    if token_data.jti:
+        revoked = session.exec(
+            select(RevokedToken).where(RevokedToken.jti == token_data.jti)
+        ).first()
+        if revoked is not None:
+            return None
+    return user
+
+
 @router.websocket("/support-chat/ws/{conversation_id}")
 async def support_chat_websocket(
     websocket: WebSocket,
     conversation_id: uuid.UUID,
+    token: str | None = Query(default=None),
+    guest_token: str | None = Query(default=None),
 ) -> None:
+    authorized = False
+    with Session(engine) as session:
+        conv = session.get(SupportConversation, conversation_id)
+        if conv is not None:
+            user = _resolve_ws_user(session, token)
+            if _is_staff(user):
+                authorized = True
+            elif user is not None and conv.user_id == user.id:
+                authorized = True
+            elif (
+                guest_token
+                and conv.guest_token
+                and secrets.compare_digest(conv.guest_token, guest_token)
+            ):
+                authorized = True
+
+    if not authorized:
+        await websocket.close(code=4403)
+        return
+
     await websocket.accept()
     _CONV_SOCKETS[conversation_id].add(websocket)
     try:

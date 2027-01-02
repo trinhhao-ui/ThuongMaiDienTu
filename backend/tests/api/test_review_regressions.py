@@ -80,7 +80,7 @@ def _make_store(
 def test_cart_handles_deactivated_product_and_modifier_without_500(
     client: TestClient, db: Session
 ) -> None:
-    merchant, _, _ = _make_user(db, UserRole.MERCHANT)
+    merchant, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     customer, c_email, c_pass = _make_user(db, UserRole.CUSTOMER)
     store = _make_store(db, merchant, name="Deact Store")
 
@@ -112,6 +112,7 @@ def test_cart_handles_deactivated_product_and_modifier_without_500(
             "product_id": str(pizza.id),
             "quantity": 1,
             "selected_modifier_ids": [str(mod.id)],
+            "store_id": str(store.id),
         },
     )
     assert r_add.status_code == 200
@@ -149,7 +150,7 @@ def test_cart_handles_deactivated_product_and_modifier_without_500(
 
 
 def test_concurrent_double_cancel_restores_stock_and_voucher_once(db: Session) -> None:
-    merchant, _, _ = _make_user(db, UserRole.MERCHANT)
+    merchant, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     customer, _, _ = _make_user(db, UserRole.CUSTOMER)
     store = _make_store(db, merchant, name="Lock Cancel Store")
 
@@ -178,7 +179,9 @@ def test_concurrent_double_cancel_restores_stock_and_voucher_once(db: Session) -
     db.refresh(prod)
     db.refresh(voucher)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=prod.id, quantity=2))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=prod.id, quantity=2, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -219,8 +222,8 @@ def test_concurrent_double_cancel_restores_stock_and_voucher_once(db: Session) -
 def test_concurrent_sibling_cancels_refund_platform_voucher_exactly_once(
     db: Session,
 ) -> None:
-    m1, _, _ = _make_user(db, UserRole.MERCHANT)
-    m2, _, _ = _make_user(db, UserRole.MERCHANT)
+    m1, _, _ = _make_user(db, UserRole.STORE_MANAGER)
+    m2, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     customer, _, _ = _make_user(db, UserRole.CUSTOMER)
     s1 = _make_store(db, m1, name="Sibling Store 1")
     s2 = _make_store(db, m2, name="Sibling Store 2")
@@ -256,20 +259,54 @@ def test_concurrent_sibling_cancels_refund_platform_voucher_exactly_once(
     for obj in (p1, p2, plat_v):
         db.refresh(obj)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p2.id, quantity=1))
-    order = execute_checkout(
-        db,
-        customer,
-        CheckoutRequest(
-            fulfillment_type=FulfillmentType.STANDARD,
-            payment_method=PaymentMethod.COD,
-            shipping_address=ADDR,
-            platform_voucher_code=plat_v.code,
-        ),
+    from app.models.order import Order
+
+    plat_v.used_count = 1
+    db.add(plat_v)
+    order = Order(
+        customer_id=customer.id,
+        fulfillment_type=FulfillmentType.STANDARD,
+        payment_method=PaymentMethod.COD,
+        payment_status=PaymentStatus.UNPAID,
+        payment_txn_ref=f"COD{random_lower_string()[:10].upper()}",
+        shipping_address_snapshot=ADDR,
+        platform_voucher_id=plat_v.id,
+        subtotal=200_000,
+        platform_discount=30_000,
+        shipping_fee=50_000,
+        grand_total=220_000,
     )
-    sub_orders = db.exec(select(SubOrder).where(SubOrder.order_id == order.id)).all()
-    assert len(sub_orders) == 2
+    db.add(order)
+    db.flush()
+    so1 = SubOrder(
+        order_id=order.id,
+        store_id=s1.id,
+        status=OrderStatus.PENDING,
+        subtotal=100_000,
+        platform_discount_allocated=15_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=s1.commission_rate,
+        customer_paid=110_000,
+        platform_fee=15_000,
+        merchant_payout=85_000,
+    )
+    so2 = SubOrder(
+        order_id=order.id,
+        store_id=s2.id,
+        status=OrderStatus.PENDING,
+        subtotal=100_000,
+        platform_discount_allocated=15_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=s2.commission_rate,
+        customer_paid=110_000,
+        platform_fee=15_000,
+        merchant_payout=85_000,
+    )
+    db.add_all([so1, so2])
+    db.commit()
+    sub_orders = [so1, so2]
 
     barrier = Barrier(2)
 
@@ -293,7 +330,7 @@ def test_concurrent_sibling_cancels_refund_platform_voucher_exactly_once(
 
 
 def test_concurrent_checkout_last_voucher_use_with_abundant_stock(db: Session) -> None:
-    merchant, _, _ = _make_user(db, UserRole.MERCHANT)
+    merchant, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     b1, _, _ = _make_user(db, UserRole.CUSTOMER)
     b2, _, _ = _make_user(db, UserRole.CUSTOMER)
     store = _make_store(db, merchant, name="Voucher Race Store")
@@ -321,8 +358,12 @@ def test_concurrent_checkout_last_voucher_use_with_abundant_stock(db: Session) -
     db.refresh(pizza)
     db.refresh(voucher)
 
-    add_item_to_cart(db, b1.id, CartItemAdd(product_id=pizza.id, quantity=1))
-    add_item_to_cart(db, b2.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, b1.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
+    add_item_to_cart(
+        db, b2.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
 
     barrier = Barrier(2)
 
@@ -358,9 +399,9 @@ def test_concurrent_checkout_last_voucher_use_with_abundant_stock(db: Session) -
 def test_freeship_multi_store_standard_and_invalid_store_voucher_rejected(
     db: Session,
 ) -> None:
-    m1, _, _ = _make_user(db, UserRole.MERCHANT)
-    m2, _, _ = _make_user(db, UserRole.MERCHANT)
-    m3, _, _ = _make_user(db, UserRole.MERCHANT)
+    m1, _, _ = _make_user(db, UserRole.STORE_MANAGER)
+    m2, _, _ = _make_user(db, UserRole.STORE_MANAGER)
+    m3, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     buyer, _, _ = _make_user(db, UserRole.CUSTOMER)
     s1 = _make_store(db, m1, name="FS Store 1", commission_rate=0.10)
     s2 = _make_store(db, m2, name="FS Store 2", commission_rate=0.15)
@@ -397,8 +438,12 @@ def test_freeship_multi_store_standard_and_invalid_store_voucher_rejected(
     for obj in (p1, p2, v_fs):
         db.refresh(obj)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=p1.id, quantity=1, store_id=s1.id)
+    )
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1, store_id=s1.id)
+    )
 
     # Passing a store voucher for a store not in cart -> 400
     import pytest
@@ -417,7 +462,7 @@ def test_freeship_multi_store_standard_and_invalid_store_voucher_rejected(
         )
     assert exc_info.value.status_code == 400
 
-    # Valid FREESHIP multi-store checkout (2 * 25k shipping - 30k freeship = 20k shipping total)
+    # Valid FREESHIP single-branch chain-store checkout (25k shipping - 30k freeship cap => 0 shipping)
     order = execute_checkout(
         db,
         buyer,
@@ -429,15 +474,16 @@ def test_freeship_multi_store_standard_and_invalid_store_voucher_rejected(
         ),
     )
     subs = db.exec(select(SubOrder).where(SubOrder.order_id == order.id)).all()
-    assert sum(so.shipping_fee for so in subs) == 20_000
+    assert len(subs) == 1
+    assert sum(so.shipping_fee for so in subs) == 0
     assert sum(so.customer_paid for so in subs) == order.grand_total
-    assert order.grand_total == 100_000 + 150_000 + 20_000
+    assert order.grand_total == 100_000 + 150_000
 
 
 def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rbac(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_email, m_pass = _make_user(db, UserRole.MERCHANT)
+    merchant, m_email, m_pass = _make_user(db, UserRole.STORE_MANAGER)
     customer, c_email, c_pass = _make_user(db, UserRole.CUSTOMER)
     admin_only, a_email, a_pass = _make_user(db, UserRole.ADMIN, is_superuser=False)
 
@@ -530,7 +576,9 @@ def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rba
     assert r_prev.json()["discount_amount"] == 20000
 
     # 4. Checkout with MOCK disabled -> 400
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p_std.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=p_std.id, quantity=1, store_id=store.id)
+    )
     with patch("app.core.config.settings.ENABLE_MOCK_PAYMENT", False):
         r_mock_off = client.post(
             f"{settings.API_V1_STR}/orders/checkout",
@@ -600,14 +648,17 @@ def test_catalog_delete_conflict_unapproved_leak_payments_vouchers_and_admin_rba
     assert r_pay_cancelled_vnp.status_code == 400
 
 
-def test_preview_voucher_rejects_platform_voucher_in_store_context(
+def test_preview_voucher_enforces_branch_and_store_scope(
     client: TestClient, db: Session
 ) -> None:
-    merchant, _, _ = _make_user(db, UserRole.MERCHANT)
+    merchant, _, _ = _make_user(db, UserRole.STORE_MANAGER)
+    m2, _, _ = _make_user(db, UserRole.STORE_MANAGER)
     store = _make_store(db, merchant, name="Preview Scope Store")
+    other_store = _make_store(db, m2, name="Other Preview Store")
 
     now = datetime.now(UTC)
     plat_code = f"PLAT{random_lower_string()[:6].upper()}"
+    branch_plat_code = f"BPLT{random_lower_string()[:6].upper()}"
     store_code = f"STOR{random_lower_string()[:6].upper()}"
     db.add_all(
         [
@@ -617,6 +668,18 @@ def test_preview_voucher_rejects_platform_voucher_in_store_context(
                 store_id=None,
                 discount_type=DiscountType.FIXED,
                 discount_value=30_000,
+                min_order_amount=100_000,
+                usage_limit=50,
+                valid_from=now - timedelta(days=1),
+                valid_to=now + timedelta(days=30),
+            ),
+            Voucher(
+                code=branch_plat_code,
+                scope=VoucherScope.PLATFORM,
+                store_id=None,
+                applicable_store_ids=[str(other_store.id)],
+                discount_type=DiscountType.FIXED,
+                discount_value=35_000,
                 min_order_amount=100_000,
                 usage_limit=50,
                 valid_from=now - timedelta(days=1),
@@ -637,8 +700,20 @@ def test_preview_voucher_rejects_platform_voucher_in_store_context(
     )
     db.commit()
 
-    # Platform voucher used with store_id must be rejected (400)
-    r_bad_store = client.post(
+    # Branch-restricted PLATFORM voucher used on a different branch must be rejected (400)
+    r_bad_branch = client.post(
+        f"{settings.API_V1_STR}/vouchers/preview",
+        json={
+            "code": branch_plat_code,
+            "subtotal": 200_000,
+            "shipping_fee": 25_000,
+            "store_id": str(store.id),
+        },
+    )
+    assert r_bad_branch.status_code == 400
+
+    # Global PLATFORM voucher works both with and without branch store_id
+    r_ok_plat = client.post(
         f"{settings.API_V1_STR}/vouchers/preview",
         json={
             "code": plat_code,
@@ -646,14 +721,6 @@ def test_preview_voucher_rejects_platform_voucher_in_store_context(
             "shipping_fee": 25_000,
             "store_id": str(store.id),
         },
-    )
-    assert r_bad_store.status_code == 400
-    assert "store voucher" in r_bad_store.json()["detail"].lower()
-
-    # Platform voucher used without store_id succeeds (200)
-    r_ok_plat = client.post(
-        f"{settings.API_V1_STR}/vouchers/preview",
-        json={"code": plat_code, "subtotal": 200_000, "shipping_fee": 25_000},
     )
     assert r_ok_plat.status_code == 200
     assert r_ok_plat.json()["discount_amount"] == 30_000

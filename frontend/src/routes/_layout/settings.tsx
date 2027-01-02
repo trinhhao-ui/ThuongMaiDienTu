@@ -194,7 +194,9 @@ function UserSettings() {
   const statCards = [
     {
       label: "Tổng số đơn hàng",
-      value: ordersQuery.isLoading ? "..." : String(orders.length),
+      value: ordersQuery.isLoading
+        ? "..."
+        : String(ordersQuery.data?.count ?? orders.length),
       desc: "Xem lịch sử & theo dõi đơn",
       icon: ReceiptText,
       to: "/orders" as const,

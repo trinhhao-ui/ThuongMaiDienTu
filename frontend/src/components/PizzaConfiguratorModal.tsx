@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useBranch } from "@/contexts/BranchContext"
 import { isLoggedIn } from "@/hooks/useAuth"
 import { formatVnd } from "@/lib/format"
 
@@ -40,6 +41,7 @@ export function PizzaConfiguratorModal({
 }: PizzaConfiguratorModalProps) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { selectedBranch } = useBranch()
   const [isHalfMode, setIsHalfMode] = useState(false)
   const [secondHalfId, setSecondHalfId] = useState<string>("")
   const [selectedModifiers, setSelectedModifiers] = useState<
@@ -173,7 +175,8 @@ export function PizzaConfiguratorModal({
           quantity,
           selected_modifier_ids: allSelectedModifierIds,
           replace_cart: replaceCart,
-        },
+          store_id: selectedBranch?.id ?? product!.store_id,
+        } as never,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cart"] })
@@ -182,14 +185,17 @@ export function PizzaConfiguratorModal({
       onClose()
     },
     onError: (err) => {
-      if (err instanceof AxiosError && err.response?.status === 400) {
+      if (
+        err instanceof AxiosError &&
+        (err.response?.status === 400 || err.response?.status === 409)
+      ) {
         const detail = String(
           (err.response.data as { detail?: string })?.detail ??
             "Lỗi cấu hình bánh",
         )
-        if (detail.includes("replace_cart")) {
+        if (err.response.status === 409 || detail.includes("replace_cart")) {
           setStoreConflictMsg(
-            "Giỏ Pizza Giao Ngay hiện đang có món của một quán khác. Bạn có muốn xóa giỏ quán cũ để đặt bánh từ quán này không?",
+            "Giỏ Pizza Giao Ngay hiện đang có món của một chi nhánh khác. Bạn có muốn xóa giỏ cũ để đặt bánh từ chi nhánh này không?",
           )
           return
         }
@@ -207,7 +213,8 @@ export function PizzaConfiguratorModal({
           product_id: standardProductId,
           quantity: 1,
           selected_modifier_ids: [],
-        },
+          store_id: selectedBranch?.id ?? product!.store_id,
+        } as never,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cart"] })

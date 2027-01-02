@@ -132,6 +132,10 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_column("orders", "shipping_voucher_id")
     op.drop_column("voucher_usages", "discount_amount")
+    op.execute(
+        "UPDATE vouchers SET usage_limit = GREATEST(usage_limit, used_count) "
+        "WHERE used_count > usage_limit"
+    )
     op.drop_constraint("ck_vouchers_used_le_limit", "vouchers", type_="check")
     op.create_check_constraint(
         "ck_vouchers_used_le_limit",

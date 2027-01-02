@@ -167,7 +167,12 @@ export function SupportChatWidget() {
   useEffect(() => {
     if (!convId) return
     const proto = window.location.protocol === "https:" ? "wss" : "ws"
-    const wsUrl = `${proto}://${window.location.host}/api/v1/support-chat/ws/${convId}`
+    const wsParams = new URLSearchParams()
+    const accessToken = localStorage.getItem("access_token")
+    if (accessToken) wsParams.set("token", accessToken)
+    if (guestToken) wsParams.set("guest_token", guestToken)
+    const qs = wsParams.toString() ? `?${wsParams.toString()}` : ""
+    const wsUrl = `${proto}://${window.location.host}/api/v1/support-chat/ws/${convId}${qs}`
     let ws: WebSocket | null = null
     let pingTimer: number | null = null
     try {
@@ -193,11 +198,12 @@ export function SupportChatWidget() {
   }, [convId, guestToken, queryClient])
 
   // Auto-scroll to newest message
+  const messageCount = convQuery.data?.messages?.length ?? 0
   useEffect(() => {
-    if (open) {
+    if (open && messageCount >= 0) {
       scrollEndRef.current?.scrollIntoView({ behavior: "smooth" })
     }
-  }, [open, convQuery.data?.messages?.length])
+  }, [open, messageCount])
 
   // Mark messages read when customer opens chat with unread staff replies
   useEffect(() => {
@@ -335,6 +341,10 @@ export function SupportChatWidget() {
     onError: (err: Error) => toast.error(err.message),
   })
 
+  const createConvMutateRef = useRef(createConvMutation.mutate)
+  createConvMutateRef.current = createConvMutation.mutate
+  const hasAutoInitRef = useRef(false)
+
   // Listen to global open-support-chat events (from Order Detail / Tracker buttons)
   useEffect(() => {
     const handler = (e: Event) => {
@@ -346,7 +356,7 @@ export function SupportChatWidget() {
         setPendingOrderId(detail.orderId)
         // Start a fresh order-linked conversation so staff immediately sees the exact order summary
         if (loggedIn) {
-          createConvMutation.mutate({
+          createConvMutateRef.current({
             mode: targetMode,
             orderId: detail.orderId,
             initialMessage: detail.initialMessage,
@@ -360,15 +370,14 @@ export function SupportChatWidget() {
     }
     window.addEventListener("unopizza:open-support-chat", handler)
     return () => window.removeEventListener("unopizza:open-support-chat", handler)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loggedIn])
 
-  // Auto-initialize AI conversation when user opens widget in AI mode for the first time
+  // Auto-initialize AI conversation once when user opens widget in AI mode
   useEffect(() => {
-    if (open && !convId && activeTab === "AI" && !createConvMutation.isPending) {
-      createConvMutation.mutate({ mode: "AI" })
+    if (open && !convId && activeTab === "AI" && !hasAutoInitRef.current) {
+      hasAutoInitRef.current = true
+      createConvMutateRef.current({ mode: "AI" })
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, convId, activeTab])
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -378,7 +387,13 @@ export function SupportChatWidget() {
     try {
       const fd = new FormData()
       fd.append("file", file)
-      const res = await fetch("/api/v1/support-chat/upload", {
+      const uploadParams = new URLSearchParams()
+      if (convId) uploadParams.set("conversation_id", convId)
+      if (guestToken) uploadParams.set("guest_token", guestToken)
+      const uploadQs = uploadParams.toString()
+        ? `?${uploadParams.toString()}`
+        : ""
+      const res = await fetch(`/api/v1/support-chat/upload${uploadQs}`, {
         method: "POST",
         headers: getAuthHeaders(),
         body: fd,

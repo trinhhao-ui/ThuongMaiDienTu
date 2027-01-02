@@ -461,7 +461,6 @@ export function DualCartDrawer() {
   }
 
   return (
-    <>
     <Sheet open={open} onOpenChange={handleOpenChange}>
       <SheetTrigger asChild>
         <Button
@@ -575,6 +574,5 @@ export function DualCartDrawer() {
         </Tabs>
       </SheetContent>
     </Sheet>
-    </>
   )
 }

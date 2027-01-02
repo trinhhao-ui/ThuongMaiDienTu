@@ -99,7 +99,7 @@ def _new_store(
 def test_same_user_concurrent_double_checkout_creates_single_order_and_idempotency(
     client: TestClient, db: Session
 ) -> None:
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -114,7 +114,9 @@ def test_same_user_concurrent_double_checkout_creates_single_order_and_idempoten
     db.refresh(prod)
 
     # 1. Two simultaneous requests from the SAME user (no Idempotency-Key) -> only 1 succeeds
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     barrier = Barrier(2)
 
     def _run() -> str:
@@ -145,7 +147,9 @@ def test_same_user_concurrent_double_checkout_creates_single_order_and_idempoten
     assert p_after is not None and p_after.stock_quantity == 9
 
     # 2. Idempotency-Key replay returns exact same Order ID without re-deducting stock
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     idem_key = f"idem-{random_lower_string()[:8]}"
     r1 = client.post(
         f"{settings.API_V1_STR}/orders/checkout",
@@ -175,7 +179,7 @@ def test_same_user_concurrent_double_checkout_creates_single_order_and_idempoten
 def test_mock_payment_blocked_on_vnpay_cod_and_merchant_blocked_on_unpaid_online(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -188,7 +192,9 @@ def test_mock_payment_blocked_on_vnpay_cod_and_merchant_blocked_on_unpaid_online
     db.commit()
     db.refresh(prod)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         buyer,
@@ -241,7 +247,7 @@ def test_mock_payment_blocked_on_vnpay_cod_and_merchant_blocked_on_unpaid_online
 def test_vnpay_failed_restores_stock_and_cancel_paid_creates_refund_record(
     client: TestClient, db: Session
 ) -> None:
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -269,7 +275,9 @@ def test_vnpay_failed_restores_stock_and_cancel_paid_creates_refund_record(
     db.refresh(voucher)
 
     # 1. Failed VNPay IPN cancels sub-order & restores stock + voucher + per-user usage
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=2))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=2, store_id=store.id)
+    )
     order1 = execute_checkout(
         db,
         buyer,
@@ -297,7 +305,9 @@ def test_vnpay_failed_restores_stock_and_cancel_paid_creates_refund_record(
     assert db.get(Voucher, voucher.id).used_count == 0  # type: ignore[union-attr]
 
     # 2. Same user can reuse voucher since prior order failed; pay via VNPay then cancel -> REFUND_REQUIRED
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     order2 = execute_checkout(
         db,
         buyer,
@@ -339,7 +349,7 @@ def test_vnpay_failed_restores_stock_and_cancel_paid_creates_refund_record(
 def test_store_freeship_deducts_merchant_payout_and_per_user_voucher_limit(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, _ = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant, commission_rate=0.10)
     prod = Product(
@@ -366,7 +376,9 @@ def test_store_freeship_deducts_merchant_payout_and_per_user_voucher_limit(
     db.refresh(prod)
     db.refresh(v_fs)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         buyer,
@@ -398,7 +410,9 @@ def test_store_freeship_deducts_merchant_payout_and_per_user_voucher_limit(
     assert dash["reconciliation_diff"] == 0
 
     # Same user trying to reuse max_uses_per_user=1 voucher -> 409 Conflict
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     with pytest.raises(Exception) as exc_info:
         execute_checkout(
             db,
@@ -416,7 +430,7 @@ def test_store_freeship_deducts_merchant_payout_and_per_user_voucher_limit(
 def test_privacy_reviews_no_email_public_stores_hide_commission_and_accentless_search(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     # Customer with NO full_name (raw email MUST NOT leak in public reviews)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER, full_name=None)
     store = _new_store(db, merchant, name="Quán Bếp Củi Sài Gòn", district="Quận 1", commission_rate=0.17)
@@ -452,7 +466,9 @@ def test_privacy_reviews_no_email_public_stores_hide_commission_and_accentless_s
     assert any(item["id"] == str(prod.id) for item in r_ai.json()["data"])
 
     # 3. Complete order, post review, verify email NEVER exposed
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         buyer,
@@ -485,7 +501,7 @@ def test_privacy_reviews_no_email_public_stores_hide_commission_and_accentless_s
 def test_user_soft_delete_preserves_orders_and_blocks_active_order_delete(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -498,7 +514,9 @@ def test_user_soft_delete_preserves_orders_and_blocks_active_order_delete(
     db.commit()
     db.refresh(prod)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         buyer,
@@ -533,7 +551,7 @@ def test_user_soft_delete_preserves_orders_and_blocks_active_order_delete(
 def test_ghn_delivery_fail_no_premature_restock_hmac_webhook_and_ttl_expiry(
     client: TestClient, db: Session
 ) -> None:
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, _ = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     kit = Product(
@@ -547,7 +565,9 @@ def test_ghn_delivery_fail_no_premature_restock_hmac_webhook_and_ttl_expiry(
     db.commit()
     db.refresh(kit)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=kit.id, quantity=2))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=kit.id, quantity=2, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         buyer,
@@ -590,7 +610,9 @@ def test_ghn_delivery_fail_no_premature_restock_hmac_webhook_and_ttl_expiry(
     assert db.exec(select(Shipment).where(Shipment.tracking_code == code)).one().carrier_status == CarrierStatus.DELIVERY_FAILED
 
     # Test TTL expiry of unpaid VNPAY order releases stock
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=kit.id, quantity=1))
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=kit.id, quantity=1, store_id=store.id)
+    )
     stale_order = execute_checkout(
         db,
         buyer,

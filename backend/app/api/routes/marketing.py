@@ -102,7 +102,7 @@ def admin_list_campaigns(session: SessionDep) -> Any:
     "/admin/campaigns",
     response_model=MarketingCampaign,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_create_campaign(body: MarketingCampaignCreate, session: SessionDep) -> Any:
     if body.ends_at <= body.starts_at:
@@ -117,7 +117,7 @@ def admin_create_campaign(body: MarketingCampaignCreate, session: SessionDep) ->
 @router.patch(
     "/admin/campaigns/{campaign_id}",
     response_model=MarketingCampaign,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_update_campaign(
     campaign_id: uuid.UUID,
@@ -180,7 +180,7 @@ def list_active_flash_sales(session: SessionDep) -> Any:
     "/admin/flash-sales",
     response_model=FlashSalePublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_create_flash_sale(body: FlashSaleCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -200,7 +200,7 @@ def admin_create_flash_sale(body: FlashSaleCreate, session: SessionDep) -> Any:
 @router.patch(
     "/admin/flash-sales/{flash_sale_id}/toggle",
     response_model=FlashSalePublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_toggle_flash_sale(flash_sale_id: uuid.UUID, session: SessionDep) -> Any:
     fs = session.get(FlashSale, flash_sale_id)
@@ -251,7 +251,7 @@ def list_product_videos(session: SessionDep) -> Any:
     "/admin/videos",
     response_model=ProductVideoPublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_create_video(body: ProductVideoCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -294,7 +294,7 @@ def admin_list_media(session: SessionDep, product_id: uuid.UUID | None = None) -
     "/admin/media",
     response_model=ProductMedia,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_add_media(body: ProductMediaCreate, session: SessionDep) -> Any:
     prod = session.get(Product, body.product_id)
@@ -315,7 +315,7 @@ def admin_add_media(body: ProductMediaCreate, session: SessionDep) -> Any:
     "/admin/media/upload",
     response_model=ProductMedia,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 async def admin_upload_media(
     session: SessionDep,
@@ -388,7 +388,7 @@ async def admin_upload_media(
 @router.patch(
     "/admin/media/{media_id}",
     response_model=ProductMedia,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_update_media(
     media_id: uuid.UUID, body: ProductMediaUpdate, session: SessionDep
@@ -432,7 +432,7 @@ def admin_update_media(
 @router.delete(
     "/admin/media/{media_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def admin_delete_media(media_id: uuid.UUID, session: SessionDep) -> None:
     media = session.get(ProductMedia, media_id)

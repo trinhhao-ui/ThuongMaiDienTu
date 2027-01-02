@@ -36,7 +36,9 @@ const handleApiError = (error: Error) => {
       ?.detail
     if (
       status === 401 ||
-      (status === 403 && detail === "Could not validate credentials")
+      (status === 403 &&
+        (detail === "Could not validate credentials" ||
+          detail === "Session expired. Please sign in again."))
     ) {
       localStorage.removeItem("access_token")
       window.location.href = "/login"

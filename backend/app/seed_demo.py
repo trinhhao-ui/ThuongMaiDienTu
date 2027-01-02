@@ -355,6 +355,7 @@ def _seed_sample_orders(
             customer.id,
             CartItemAdd(
                 product_id=p_marg.id,
+                store_id=store_napoli.id,
                 second_half_product_id=p_pepp.id,
                 quantity=1,
                 selected_modifier_ids=req_mod_ids,
@@ -366,6 +367,7 @@ def _seed_sample_orders(
             CheckoutRequest(
                 fulfillment_type=FulfillmentType.INSTANT,
                 payment_method=PaymentMethod.COD,
+                store_id=store_napoli.id,
                 shipping_address=addr,
                 store_voucher_codes={str(store_napoli.id): "NAPOLI15"},
             ),
@@ -389,14 +391,23 @@ def _seed_sample_orders(
 
         p_sauce = products_by_name["Chai Xốt Cà Chua San Marzano 350ml"]
         p_diy = products_by_name["Hộp DIY Tự Làm Pizza Gia Đình (2 bánh)"]
-        add_item_to_cart(session, customer.id, CartItemAdd(product_id=p_sauce.id, quantity=1))
-        add_item_to_cart(session, customer.id, CartItemAdd(product_id=p_diy.id, quantity=1))
+        add_item_to_cart(
+            session,
+            customer.id,
+            CartItemAdd(product_id=p_sauce.id, store_id=store_napoli.id, quantity=1),
+        )
+        add_item_to_cart(
+            session,
+            customer.id,
+            CartItemAdd(product_id=p_diy.id, store_id=store_napoli.id, quantity=1),
+        )
         order_std = execute_checkout(
             session,
             customer,
             CheckoutRequest(
                 fulfillment_type=FulfillmentType.STANDARD,
                 payment_method=PaymentMethod.VNPAY,
+                store_id=store_napoli.id,
                 shipping_address=addr,
                 platform_voucher_code="UNOPIZZA30K",
             ),
@@ -475,7 +486,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             role=UserRole.STAFF,
             phone="0900000002",
         )
-        _get_or_create_user(
+        mgr_default = _get_or_create_user(
             session,
             email="manager@unopizza.vn",
             password="Password123!",
@@ -523,6 +534,27 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             phone="0901110003", cover_image_url="/images/store-rome.svg",
             open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.14,
         )
+
+        # Ensure real HCMC branch coordinates and STORE_MANAGER managed_store_id bindings
+        for st, lat, lng in (
+            (store_napoli, 10.7824169, 106.6944401),
+            (store_craft, 10.7758788, 106.6893957),
+            (store_rome, 10.8029885, 106.7274172),
+        ):
+            if st.latitude is None or st.longitude is None:
+                st.latitude = lat
+                st.longitude = lng
+                session.add(st)
+        for mgr_user, st in (
+            (m1, store_napoli),
+            (m2, store_craft),
+            (m3, store_rome),
+            (mgr_default, store_napoli),
+        ):
+            if mgr_user.managed_store_id is None:
+                mgr_user.managed_store_id = st.id
+                session.add(mgr_user)
+        session.commit()
 
         stores_by_key = {"napoli": store_napoli, "craft": store_craft, "rome": store_rome}
         products_by_name: dict[str, Product] = {}

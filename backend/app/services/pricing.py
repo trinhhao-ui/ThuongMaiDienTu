@@ -29,8 +29,6 @@ def calculate_configured_item_price(
             raise ValueError("Half-and-Half is only allowed for INSTANT products")
         if not primary.is_half_eligible or not second_half.is_half_eligible:
             raise ValueError("Both products must be eligible for half-and-half")
-        if primary.store_id != second_half.store_id:
-            raise ValueError("Half-and-Half flavors must belong to the same store")
         if not second_half.is_active:
             raise ValueError(f"Second half product '{second_half.name}' is not active")
         base_price = max(base_price, int(second_half.base_price))

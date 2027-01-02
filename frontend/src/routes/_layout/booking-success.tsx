@@ -83,13 +83,26 @@ const STATUS_META: Record<string, { label: string; cls: string }> = {
 function BookingSuccessPage() {
   const { code, phone } = Route.useSearch()
   const [showDetails, setShowDetails] = useState(false)
+  const resolvedPhone = (() => {
+    if (phone) return phone
+    if (!code) return undefined
+    try {
+      return (
+        sessionStorage.getItem(`unopizza_booking_phone_${code}`) || undefined
+      )
+    } catch {
+      return undefined
+    }
+  })()
 
   const bookingQuery = useQuery({
-    queryKey: ["booking-by-code", code, phone],
+    queryKey: ["booking-by-code", code, resolvedPhone],
     queryFn: async (): Promise<BookingRecord> => {
       if (!code) throw new Error("Thiếu mã đặt bàn")
       const token = localStorage.getItem("access_token")
-      const qs = phone ? `?phone=${encodeURIComponent(phone)}` : ""
+      const qs = resolvedPhone
+        ? `?phone=${encodeURIComponent(resolvedPhone)}`
+        : ""
       const res = await fetch(
         `/api/v1/bookings/code/${encodeURIComponent(code)}${qs}`,
         {

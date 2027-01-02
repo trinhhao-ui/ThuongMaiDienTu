@@ -31,7 +31,7 @@ def test_admin_and_merchant_reconciliation_exact_zero_diff_and_reviews(
     m_email, m_pass = random_email(), random_lower_string()
     merchant = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
     m_headers = user_authentication_headers(client=client, email=m_email, password=m_pass)
 
@@ -75,7 +75,9 @@ def test_admin_and_merchant_reconciliation_exact_zero_diff_and_reviews(
     }
 
     # Order 1 -> will be COMPLETED
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, store_id=store.id, quantity=1)
+    )
     order1 = execute_checkout(
         db,
         customer,
@@ -87,7 +89,9 @@ def test_admin_and_merchant_reconciliation_exact_zero_diff_and_reviews(
     )
 
     # Order 2 -> will be CANCELLED (must NOT count in revenue, MUST count in cancellation_rate)
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=2))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, store_id=store.id, quantity=2)
+    )
     order2 = execute_checkout(
         db,
         customer,

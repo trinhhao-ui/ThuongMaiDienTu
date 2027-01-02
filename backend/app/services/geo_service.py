@@ -11,11 +11,15 @@ import re
 import time
 import urllib.parse
 import urllib.request
+from collections import OrderedDict
 from dataclasses import dataclass
+from threading import Lock
 from typing import Any
 
 from sqlmodel import Session, select
 
+from app.core.config import settings
+from app.core.db import engine
 from app.models.store import Store, StoreStatus
 
 MAX_DELIVERY_RADIUS_KM = 10.0
@@ -24,9 +28,84 @@ OUT_OF_RANGE_MESSAGE = (
     "UnoPizza chỉ hỗ trợ giao hàng trong bán kính 10 km."
 )
 
-# In-memory TTL cache for geocoding lookups: query_key -> (lat, lng, display_name, expires_at)
-_GEOCODE_CACHE: dict[str, tuple[float, float, str, float]] = {}
+# Bounded thread-safe TTL cache for geocoding lookups: query_key -> (lat, lng, display_name, expires_at)
+_GEOCODE_CACHE: OrderedDict[str, tuple[float, float, str, float]] = OrderedDict()
+_GEOCODE_LOCK = Lock()
+_GEOCODE_CACHE_MAX_SIZE = 2000
 _CACHE_TTL_SECONDS = 3600.0  # 1 hour
+
+# Deterministic HCMC district centroids used only when offline/mock shipping is enabled
+# or external OSM geocoders are unreachable.
+_HCMC_DISTRICT_CENTROIDS: dict[str, tuple[float, float]] = {
+    "quan 1": (10.7756, 106.7019),
+    "q1": (10.7756, 106.7019),
+    "quan 2": (10.7872, 106.7498),
+    "quan 3": (10.7844, 106.6844),
+    "q3": (10.7844, 106.6844),
+    "quan 4": (10.7578, 106.7013),
+    "quan 5": (10.7540, 106.6634),
+    "quan 6": (10.7481, 106.6352),
+    "quan 7": (10.7340, 106.7218),
+    "q7": (10.7340, 106.7218),
+    "quan 8": (10.7241, 106.6286),
+    "quan 9": (10.8428, 106.8287),
+    "quan 10": (10.7746, 106.6679),
+    "quan 11": (10.7629, 106.6501),
+    "quan 12": (10.8672, 106.6413),
+    "binh thanh": (10.8106, 106.7091),
+    "tan binh": (10.8015, 106.6526),
+    "tan phu": (10.7901, 106.6282),
+    "phu nhuan": (10.7992, 106.6803),
+    "go vap": (10.8387, 106.6653),
+    "binh tan": (10.7652, 106.6038),
+    "thu duc": (10.8494, 106.7537),
+    "tp. thu duc": (10.8494, 106.7537),
+    "nha be": (10.6953, 106.7049),
+    "binh chanh": (10.6874, 106.5939),
+    "hoc mon": (10.8837, 106.5955),
+    "cu chi": (11.0067, 106.5132),
+    "can gio": (10.4112, 106.9547),
+}
+
+
+def _strip_vn_accents(text: str) -> str:
+    import unicodedata
+
+    nfkd = unicodedata.normalize("NFKD", text.replace("đ", "d").replace("Đ", "D"))
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower().strip()
+
+
+def _fallback_district_centroid(district: str) -> tuple[float, float, str] | None:
+    norm = _strip_vn_accents(district)
+    for prefix in ("huyen ", "thanh pho ", "tp ", "tp. "):
+        if norm.startswith(prefix):
+            norm = norm[len(prefix) :].strip()
+    coords = _HCMC_DISTRICT_CENTROIDS.get(norm)
+    if coords:
+        return coords[0], coords[1], district
+    for key, val in _HCMC_DISTRICT_CENTROIDS.items():
+        if key in norm:
+            return val[0], val[1], district
+    return None
+
+
+def _cache_get(cache_key: str, now: float) -> tuple[float, float, str] | None:
+    with _GEOCODE_LOCK:
+        cached = _GEOCODE_CACHE.get(cache_key)
+        if cached is not None:
+            if cached[3] > now:
+                _GEOCODE_CACHE.move_to_end(cache_key)
+                return cached[0], cached[1], cached[2]
+            _GEOCODE_CACHE.pop(cache_key, None)
+    return None
+
+
+def _cache_set(cache_key: str, res: tuple[float, float, str], now: float) -> None:
+    with _GEOCODE_LOCK:
+        _GEOCODE_CACHE[cache_key] = (res[0], res[1], res[2], now + _CACHE_TTL_SECONDS)
+        _GEOCODE_CACHE.move_to_end(cache_key)
+        while len(_GEOCODE_CACHE) > _GEOCODE_CACHE_MAX_SIZE:
+            _GEOCODE_CACHE.popitem(last=False)
 
 
 @dataclass
@@ -144,10 +223,18 @@ def geocode_address(
     norm_city = _normalize_city(city or "TP.HCM")
 
     cache_key = f"{clean_line.lower()}|{clean_dist.lower()}|{norm_city.lower()}"
-    cached = _GEOCODE_CACHE.get(cache_key)
     now = time.monotonic()
-    if cached and cached[3] > now:
-        return cached[0], cached[1], cached[2]
+    cached = _cache_get(cache_key, now)
+    if cached is not None:
+        return cached
+
+    # Fast deterministic fallback in offline/mock-shipping mode to avoid blocking tests
+    # on external OSM network calls while still enforcing real Haversine distance.
+    if settings.ENABLE_MOCK_SHIPPING:
+        fb = _fallback_district_centroid(clean_dist)
+        if fb is not None:
+            _cache_set(cache_key, fb, now)
+            return fb
 
     # Build progressively broader real geocoding candidates (exact -> street -> district)
     candidates: list[str] = []
@@ -166,32 +253,51 @@ def geocode_address(
     for q in candidates:
         res = _query_photon(q)
         if res is not None:
-            _GEOCODE_CACHE[cache_key] = (res[0], res[1], res[2], now + _CACHE_TTL_SECONDS)
+            _cache_set(cache_key, res, now)
             return res
 
     for q in candidates:
         res = _query_nominatim(q)
         if res is not None:
-            _GEOCODE_CACHE[cache_key] = (res[0], res[1], res[2], now + _CACHE_TTL_SECONDS)
+            _cache_set(cache_key, res, now)
             return res
+
+    # Last-resort HCMC centroid fallback if external OSM APIs are down
+    fb = _fallback_district_centroid(clean_dist)
+    if fb is not None:
+        _cache_set(cache_key, fb, now)
+        return fb
 
     return None
 
 
-def resolve_store_coordinates(session: Session, store: Store) -> tuple[float, float]:
-    """Return store's real (latitude, longitude), geocoding & caching in DB if missing."""
+def resolve_store_coordinates(_session: Session, store: Store) -> tuple[float, float]:
+    """Return store's real (latitude, longitude) without committing the caller's transaction."""
     if store.latitude is not None and store.longitude is not None:
         return float(store.latitude), float(store.longitude)
 
-    geo = geocode_address(store.address, store.district, "TP.HCM")
+    store_city = getattr(store, "city", None) or "TP.HCM"
+    geo = geocode_address(store.address, store.district, store_city)
     if geo is None:
         raise ValueError(
             f"Không thể xác định tọa độ của chi nhánh '{store.name}'. Vui lòng liên hệ quản trị viên."
         )
-    store.latitude, store.longitude = geo[0], geo[1]
-    session.add(store)
-    session.commit()
-    return float(store.latitude), float(store.longitude)
+    lat, lng = float(geo[0]), float(geo[1])
+    store.latitude, store.longitude = lat, lng
+    # Persist asynchronously in an isolated short session so caller's TX/FOR UPDATE locks are untouched.
+    try:
+        with Session(engine) as isolated:
+            db_store = isolated.get(Store, store.id)
+            if db_store is not None and (
+                db_store.latitude is None or db_store.longitude is None
+            ):
+                db_store.latitude = lat
+                db_store.longitude = lng
+                isolated.add(db_store)
+                isolated.commit()
+    except Exception:
+        pass
+    return lat, lng
 
 
 def evaluate_delivery_distance(

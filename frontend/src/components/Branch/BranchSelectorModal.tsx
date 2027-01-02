@@ -63,13 +63,18 @@ export function BranchSelectorModal() {
   return (
     <>
       {isPickerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 backdrop-blur-xs sm:p-6"
-          onClick={closePicker}
-        >
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+          <button
+            type="button"
+            aria-label="Đóng hộp thoại chọn chi nhánh"
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            onClick={closePicker}
+          />
           <div
-            className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DFCBB4] bg-[#FFFDF9] shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Chọn Chi Nhánh Phục Vụ Gần Bạn"
+            className="relative z-10 flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#DFCBB4] bg-[#FFFDF9] shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-4 bg-[#241B18] px-5 py-4 text-[#FFF4E5]">
@@ -191,14 +196,17 @@ export function BranchSelectorModal() {
                   return (
                     <div
                       key={b.id}
-                      onClick={() => setMapFocusBranch(b)}
                       className={`flex flex-col justify-between rounded-xl border p-4 transition ${
                         isSelected
                           ? "border-[#8D2525] bg-[#FFF4E5]/70 ring-2 ring-[#8D2525]/25"
                           : "border-stone-200 bg-white hover:border-[#C99A56] hover:shadow-md"
                       }`}
                     >
-                      <div className="flex gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setMapFocusBranch(b)}
+                        className="flex w-full gap-3 text-left"
+                      >
                         <img
                           src={
                             b.cover_image_url || "/images/menu/pizza-margherita.jpg"
@@ -240,7 +248,7 @@ export function BranchSelectorModal() {
                             )}
                           </div>
                         </div>
-                      </div>
+                      </button>
 
                       <div className="mt-3 flex items-center justify-between gap-2 border-t pt-2.5">
                         <div className="flex gap-1.5 text-[10px] font-semibold text-stone-600">
@@ -294,13 +302,18 @@ export function BranchSelectorModal() {
 
       {/* Confirmation Dialog when switching branch with non-empty cart (TC06) */}
       {pendingSwitchBranch && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
-          onClick={cancelBranchSwitch}
-        >
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Hủy chuyển chi nhánh"
+            className="fixed inset-0 bg-black/75"
+            onClick={cancelBranchSwitch}
+          />
           <div
-            className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Xác nhận chuyển chi nhánh đặt hàng"
+            className="relative z-10 w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">

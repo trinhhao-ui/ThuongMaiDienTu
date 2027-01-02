@@ -239,7 +239,8 @@ function BookingPage() {
 
   const [confirmedBooking, setConfirmedBooking] =
     useState<TableBookingItem | null>(null)
-  const [lookupInput, setLookupInput] = useState("")
+  const [lookupCode, setLookupCode] = useState("")
+  const [lookupPhone, setLookupPhone] = useState("")
   const [activeLookup, setActiveLookup] = useState<{
     phone?: string
     code?: string
@@ -286,10 +287,18 @@ function BookingPage() {
       if (activeLookup.phone) params.set("phone", activeLookup.phone)
       if (activeLookup.code) params.set("code", activeLookup.code)
       const res = await fetch(`/api/v1/bookings/lookup?${params.toString()}`)
-      if (!res.ok) throw new Error("Không tìm thấy lịch đặt bàn phù hợp.")
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(
+          typeof err?.detail === "string"
+            ? err.detail
+            : "Không tìm thấy lịch đặt bàn phù hợp.",
+        )
+      }
       return res.json()
     },
-    enabled: Boolean(activeLookup.phone || activeLookup.code),
+    enabled: Boolean(activeLookup.phone && activeLookup.code),
+    retry: false,
   })
 
   const stores = storesQuery.data?.data ?? []
@@ -349,9 +358,14 @@ function BookingPage() {
   }, [liveSlots, availableSlots, bookingTime])
 
   // Regenerate idempotency key when user intentionally changes slot/date/branch
+  const bookingDraftSig = `${activeStore?.id ?? ""}|${bookingDate}|${bookingTime}|${guestCount}|${guestPhone}`
+  const lastDraftSigRef = useRef(bookingDraftSig)
   useEffect(() => {
-    idempotencyKeyRef.current = makeIdempotencyKey()
-  }, [activeStore?.id, bookingDate, bookingTime, guestCount, guestPhone])
+    if (lastDraftSigRef.current !== bookingDraftSig) {
+      lastDraftSigRef.current = bookingDraftSig
+      idempotencyKeyRef.current = makeIdempotencyKey()
+    }
+  }, [bookingDraftSig])
 
   const selectedPackage = useMemo(
     () => packages.find((p) => p.code === selectedPackageCode) ?? null,
@@ -443,9 +457,17 @@ function BookingPage() {
       queryClient.invalidateQueries({ queryKey: ["my-table-bookings"] })
       queryClient.invalidateQueries({ queryKey: ["booking-availability"] })
       queryClient.invalidateQueries({ queryKey: ["notifications"] })
+      try {
+        sessionStorage.setItem(
+          `unopizza_booking_phone_${created.booking_code}`,
+          created.guest_phone,
+        )
+      } catch {
+        // ignore storage restrictions
+      }
       navigate({
         to: "/booking-success",
-        search: { code: created.booking_code, phone: created.guest_phone },
+        search: { code: created.booking_code },
         replace: true,
       })
     },
@@ -1011,8 +1033,8 @@ function BookingPage() {
                   : "Tra cứu lịch đặt bàn / tiệc"}
               </CardTitle>
               <CardDescription className="text-xs">
-                Nhập số điện thoại hoặc mã <code>UNO-BK-...</code> để xem xác
-                nhận từ chi nhánh
+                Nhập đồng thời mã <code>UNO-BK-...</code> và số điện thoại đặt
+                bàn để bảo mật thông tin lịch hẹn
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -1020,28 +1042,44 @@ function BookingPage() {
                 <form
                   onSubmit={(e) => {
                     e.preventDefault()
-                    const q = lookupInput.trim()
-                    if (q.length < 6) {
-                      toast.error("Nhập SĐT (8+ số) hoặc mã UNO-BK-...")
+                    const codeVal = lookupCode.trim().toUpperCase()
+                    const phoneVal = lookupPhone.trim()
+                    if (!codeVal.startsWith("UNO-BK")) {
+                      toast.error("Vui lòng nhập mã đặt bàn dạng UNO-BK-...")
                       return
                     }
-                    if (q.toUpperCase().startsWith("UNO-BK")) {
-                      setActiveLookup({ code: q.toUpperCase() })
-                    } else {
-                      setActiveLookup({ phone: q })
+                    if (phoneVal.length < 8) {
+                      toast.error("Vui lòng nhập số điện thoại đặt bàn (8+ số)")
+                      return
                     }
+                    setActiveLookup({ code: codeVal, phone: phoneVal })
                   }}
-                  className="flex gap-2"
+                  className="space-y-2"
                 >
                   <Input
-                    placeholder="SĐT hoặc mã UNO-BK-..."
-                    value={lookupInput}
-                    onChange={(e) => setLookupInput(e.target.value)}
+                    placeholder="Mã đặt bàn (vd: UNO-BK-20260401-1234)"
+                    value={lookupCode}
+                    onChange={(e) => setLookupCode(e.target.value)}
                   />
-                  <Button type="submit" variant="secondary" size="icon">
-                    <Search className="size-4" />
-                  </Button>
+                  <div className="flex gap-2">
+                    <Input
+                      placeholder="Số điện thoại đặt bàn"
+                      value={lookupPhone}
+                      onChange={(e) => setLookupPhone(e.target.value)}
+                    />
+                    <Button type="submit" variant="secondary" size="icon">
+                      <Search className="size-4" />
+                    </Button>
+                  </div>
                 </form>
+              )}
+
+              {lookupQuery.isError && (
+                <p className="rounded-md bg-red-50 p-2 text-xs font-medium text-red-700">
+                  {lookupQuery.error instanceof Error
+                    ? lookupQuery.error.message
+                    : "Không tìm thấy lịch đặt bàn phù hợp."}
+                </p>
               )}
 
               {historyItems.length === 0 ? (

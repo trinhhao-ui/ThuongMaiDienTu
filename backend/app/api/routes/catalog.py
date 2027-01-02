@@ -59,7 +59,7 @@ from app.services.branch_availability_service import (
 from app.services.embedding_service import reindex_product_embedding
 
 router = APIRouter(tags=["catalog"])
-PRODUCT_UPLOADS_DIR = Path(__file__).resolve().parents[2] / "uploads" / "products"
+PRODUCT_UPLOADS_DIR = Path(__file__).resolve().parents[3] / "uploads" / "products"
 
 
 def _to_product_public(
@@ -257,6 +257,9 @@ def toggle_favorite(
     product = session.get(Product, product_id)
     if not product or not product.is_active:
         raise HTTPException(status_code=404, detail="Product not found")
+    owner_store = session.get(Store, product.store_id)
+    if not owner_store or owner_store.status != StoreStatus.APPROVED:
+        raise HTTPException(status_code=404, detail="Product not found")
     existing = session.exec(
         select(UserFavorite).where(
             UserFavorite.user_id == current_user.id,
@@ -282,10 +285,13 @@ def admin_list_products(
     session: SessionDep,
     q: str | None = Query(default=None),
     category: str | None = Query(default=None),
+    store_id: uuid.UUID | None = Query(default=None),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=100, ge=1, le=200),
 ) -> Any:
     stmt = select(Product, Store).join(Store, col(Product.store_id) == col(Store.id))
+    if store_id is not None:
+        stmt = stmt.where(Product.store_id == store_id)
     if q and q.strip():
         stmt = stmt.where(col(Product.name).ilike(f"%{q.strip()}%"))
     if category and category.strip():
@@ -339,8 +345,15 @@ def list_store_products(
     if not store or store.status != StoreStatus.APPROVED:
         raise HTTPException(status_code=404, detail="Store not found")
 
-    # Unified chain catalog: every approved UnoPizza branch serves ALL active products
-    stmt = select(Product).where(Product.is_active == True)  # noqa: E712
+    # Unified chain catalog: every approved UnoPizza branch serves active products from approved stores
+    stmt = (
+        select(Product)
+        .join(Store, col(Product.store_id) == col(Store.id))
+        .where(
+            Product.is_active == True,  # noqa: E712
+            Store.status == StoreStatus.APPROVED,
+        )
+    )
     if fulfillment_type is not None:
         stmt = stmt.where(Product.fulfillment_type == fulfillment_type)
     stmt = stmt.order_by(col(Product.is_featured).desc(), col(Product.sold_count).desc())
@@ -375,6 +388,9 @@ def get_product_detail(
 ) -> Any:
     product = session.get(Product, product_id)
     if not product or not product.is_active:
+        raise HTTPException(status_code=404, detail="Product not found")
+    owner_store = session.get(Store, product.store_id)
+    if not owner_store or owner_store.status != StoreStatus.APPROVED:
         raise HTTPException(status_code=404, detail="Product not found")
     selected_store = session.get(Store, store_id) if store_id else None
     detail = _load_product_detail(session, product)
@@ -840,27 +856,6 @@ async def upload_product_image(file: UploadFile = File(...)) -> dict[str, Any]:
         "height": 420,
         "size_bytes": len(raw),
     }
-
-
-# --- Admin Full Menu & Product Management ---
-@router.get(
-    "/admin/products",
-    response_model=ProductsPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN))],
-)
-def admin_list_all_products(
-    session: SessionDep,
-    store_id: uuid.UUID | None = Query(default=None),
-) -> Any:
-    stmt = select(Product)
-    if store_id is not None:
-        stmt = stmt.where(Product.store_id == store_id)
-    stmt = stmt.order_by(col(Product.created_at).desc())
-    rows = list(session.exec(stmt).all())
-    return ProductsPublic(
-        data=[_to_product_public(p) for p in rows],
-        count=len(rows),
-    )
 
 
 @router.post(

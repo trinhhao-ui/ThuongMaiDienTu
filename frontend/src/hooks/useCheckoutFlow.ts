@@ -278,6 +278,31 @@ export function useCheckoutFlow(initialType?: CartType) {
     () => items.map((i) => i.product_id).filter(Boolean),
     [items],
   )
+  const cartCategories = useMemo(() => {
+    const cats = new Set<string>()
+    for (const item of items) {
+      const cat = (item as { product_category?: string | null })
+        .product_category
+      if (cat) cats.add(cat)
+    }
+    return Array.from(cats)
+  }, [items])
+  const cartProductSubtotals = useMemo(() => {
+    const map: Record<string, number> = {}
+    for (const item of items) {
+      if (item.product_id) {
+        map[item.product_id] = (map[item.product_id] ?? 0) + item.line_total
+      }
+      if (
+        item.second_half_product_id &&
+        item.second_half_product_id !== item.product_id
+      ) {
+        map[item.second_half_product_id] =
+          (map[item.second_half_product_id] ?? 0) + item.line_total
+      }
+    }
+    return map
+  }, [items])
   const activeStoreId = selectedBranch?.id ?? storeEntries[0]?.[0] ?? null
 
   const hasGeocodableAddress = Boolean(debouncedAddressLine && debouncedDistrict)
@@ -323,6 +348,7 @@ export function useCheckoutFlow(initialType?: CartType) {
       activeStoreId,
       deliveryMode,
       cartProductIds.join(","),
+      cartCategories.join(","),
     ],
     queryFn: async () => {
       const res = await api.post<CheckoutVoucherOptionsData>(
@@ -333,7 +359,8 @@ export function useCheckoutFlow(initialType?: CartType) {
           store_id: activeStoreId,
           delivery_mode: deliveryMode,
           product_ids: cartProductIds,
-          product_categories: [],
+          categories: cartCategories,
+          product_subtotals: cartProductSubtotals,
         },
       )
       return res.data
@@ -417,6 +444,8 @@ export function useCheckoutFlow(initialType?: CartType) {
         store_id: storeId,
         delivery_mode: deliveryMode,
         product_ids: cartProductIds,
+        categories: cartCategories,
+        product_subtotals: cartProductSubtotals,
       })
       return { storeId, data: res.data }
     },
@@ -491,6 +520,8 @@ export function useCheckoutFlow(initialType?: CartType) {
         store_id: activeStoreId,
         delivery_mode: deliveryMode,
         product_ids: cartProductIds,
+        categories: cartCategories,
+        product_subtotals: cartProductSubtotals,
       })
       return res
     },
@@ -540,6 +571,8 @@ export function useCheckoutFlow(initialType?: CartType) {
         store_id: activeStoreId,
         delivery_mode: deliveryMode,
         product_ids: cartProductIds,
+        categories: cartCategories,
+        product_subtotals: cartProductSubtotals,
       })
       return { res, requestedCode: code }
     },
@@ -603,11 +636,14 @@ export function useCheckoutFlow(initialType?: CartType) {
     if (!VN_PHONE_REGEX.test(draft.phone.replace(/\s+/g, ""))) {
       return "Vui lòng nhập số điện thoại Việt Nam hợp lệ (vd: 0909123456)"
     }
-    if (!draft.addressLine.trim() || !draft.district.trim()) {
+    if (
+      deliveryMode === "DELIVERY" &&
+      (!draft.addressLine.trim() || !draft.district.trim())
+    ) {
       return "Vui lòng điền đầy đủ địa chỉ và quận/huyện giao hàng"
     }
     return null
-  }, [draft])
+  }, [draft, deliveryMode])
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
@@ -729,7 +765,10 @@ export function useCheckoutFlow(initialType?: CartType) {
     cartType,
     setCartType: (next: CartType) => {
       setCartType(next)
+      setPlatformVoucher("")
       setPlatformPreview(null)
+      setShippingVoucher("")
+      setShippingPreview(null)
       setStoreVouchers({})
       setStoreDiscountPreviews({})
     },

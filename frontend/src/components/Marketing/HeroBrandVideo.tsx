@@ -214,7 +214,7 @@ export function HeroBrandVideo() {
       .play()
       .then(() => setIsPlaying(true))
       .catch(() => setIsPlaying(false))
-  }, [safeIdx, currentSlide?.kind, currentSlide?.videoUrl, reducedMotion])
+  }, [currentSlide?.kind, currentSlide?.videoUrl, reducedMotion])
 
   if (!currentSlide) return null
 

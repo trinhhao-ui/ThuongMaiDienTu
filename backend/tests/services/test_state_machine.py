@@ -21,7 +21,7 @@ def _seed_standard_order(client: TestClient, db: Session):
     m_email, m_pass = random_email(), random_lower_string()
     merchant = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
     c_email, c_pass = random_email(), random_lower_string()
     customer = crud.create_user(
@@ -67,7 +67,11 @@ def _seed_standard_order(client: TestClient, db: Session):
     db.refresh(product)
     db.refresh(voucher)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=product.id, quantity=2))
+    add_item_to_cart(
+        db,
+        customer.id,
+        CartItemAdd(product_id=product.id, quantity=2, store_id=store.id),
+    )
     order = execute_checkout(
         db,
         customer,

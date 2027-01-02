@@ -59,6 +59,10 @@ const ORDER_STATUS_META: Record<
     label: "Đang chuẩn bị",
     className: "bg-orange-100 text-orange-800 border-orange-200",
   },
+  DISPATCHING: {
+    label: "Đang điều phối tài xế",
+    className: "bg-indigo-100 text-indigo-800 border-indigo-200",
+  },
   DELIVERING: {
     label: "Đang giao",
     className: "bg-blue-100 text-blue-800 border-blue-200",

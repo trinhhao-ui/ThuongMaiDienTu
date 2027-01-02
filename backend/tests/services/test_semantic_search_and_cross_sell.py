@@ -31,13 +31,13 @@ def test_semantic_search_hybrid_filters_and_ranking(
     m1 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     m2 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     approved_store = Store(
@@ -138,13 +138,13 @@ def test_cross_sell_returns_only_in_stock_standard_items_from_same_store(
     m1 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     m2 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     store_a = Store(

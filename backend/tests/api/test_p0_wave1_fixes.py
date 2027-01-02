@@ -129,7 +129,7 @@ def test_suspended_and_pending_merchant_blocked_on_mutations_but_can_read(
 ) -> None:
     """SUSPENDED and PENDING stores must get 403 on all merchant mutation/ops routes."""
     for blocked_status in (StoreStatus.SUSPENDED, StoreStatus.PENDING):
-        merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+        merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
         buyer, _ = _new_user(client, db, UserRole.CUSTOMER)
         # Create APPROVED briefly to seed an order, then switch status
         store = _new_store(db, merchant, status=StoreStatus.APPROVED)
@@ -143,7 +143,7 @@ def test_suspended_and_pending_merchant_blocked_on_mutations_but_can_read(
         db.commit()
         db.refresh(prod)
 
-        add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+        add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id))
         order = execute_checkout(
             db,
             buyer,
@@ -220,8 +220,8 @@ def test_partial_cancel_unpaid_multi_store_then_vnpay_ipn_creates_partial_refund
     client: TestClient, db: Session
 ) -> None:
     """Cancelling 1 of 2 sub-orders while UNPAID then receiving VNPay 00 MUST create a partial RefundRecord."""
-    m1, _ = _new_user(client, db, UserRole.MERCHANT)
-    m2, m2_hdr = _new_user(client, db, UserRole.MERCHANT)
+    m1, _ = _new_user(client, db, UserRole.STORE_MANAGER)
+    m2, m2_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     s1 = _new_store(db, m1, name="Shop A")
     s2 = _new_store(db, m2, name="Shop B")
@@ -244,20 +244,50 @@ def test_partial_cancel_unpaid_multi_store_then_vnpay_ipn_creates_partial_refund
     db.refresh(p1)
     db.refresh(p2)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1))
-    order = execute_checkout(
-        db,
-        buyer,
-        CheckoutRequest(
-            fulfillment_type=FulfillmentType.STANDARD,
-            payment_method=PaymentMethod.VNPAY,
-            shipping_address=ADDR,
-        ),
+    # Seed a 2-sub-order UNPAID VNPay order directly (Chain-store carts are single-branch,
+    # while order/IPN refund state machine still guarantees exact multi-sub-order reconciliation).
+    order = Order(
+        customer_id=buyer.id,
+        fulfillment_type=FulfillmentType.STANDARD,
+        payment_method=PaymentMethod.VNPAY,
+        payment_status=PaymentStatus.UNPAID,
+        payment_txn_ref=f"TXN{random_lower_string()[:10].upper()}",
+        shipping_address_snapshot=ADDR,
+        subtotal=350_000,
+        shipping_fee=50_000,
+        grand_total=400_000,
     )
-    subs = db.exec(select(SubOrder).where(SubOrder.order_id == order.id)).all()
-    sub_a = next(so for so in subs if so.store_id == s1.id)
-    sub_b = next(so for so in subs if so.store_id == s2.id)
+    db.add(order)
+    db.flush()
+    sub_a = SubOrder(
+        order_id=order.id,
+        store_id=s1.id,
+        status=OrderStatus.PENDING,
+        subtotal=150_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=s1.commission_rate,
+        customer_paid=175_000,
+        platform_fee=22_500,
+        merchant_payout=127_500,
+    )
+    sub_b = SubOrder(
+        order_id=order.id,
+        store_id=s2.id,
+        status=OrderStatus.PENDING,
+        subtotal=200_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=s2.commission_rate,
+        customer_paid=225_000,
+        platform_fee=30_000,
+        merchant_payout=170_000,
+    )
+    db.add_all([sub_a, sub_b])
+    db.commit()
+    db.refresh(order)
+    db.refresh(sub_a)
+    db.refresh(sub_b)
 
     # Customer cancels Shop A while Order is still UNPAID
     r_cancel = client.post(
@@ -306,7 +336,7 @@ def test_store_freeship_exceeding_net_keeps_exact_negative_payout_and_zero_recon
     client: TestClient, db: Session
 ) -> None:
     """When store FREESHIP exceeds (net - platform_fee), merchant_payout must go negative so ledger reconciles to 0."""
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     admin, a_hdr = _new_user(client, db, UserRole.ADMIN, is_superuser=True)
     buyer, _ = _new_user(client, db, UserRole.CUSTOMER)
     _ = admin
@@ -335,7 +365,7 @@ def test_store_freeship_exceeding_net_keeps_exact_negative_payout_and_zero_recon
     db.refresh(sauce)
     db.refresh(v_fs)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=sauce.id, quantity=1))
+    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=sauce.id, quantity=1, store_id=store.id))
     order = execute_checkout(
         db,
         buyer,
@@ -390,7 +420,7 @@ def test_zero_grand_total_order_rejects_vnpay(
     client: TestClient, db: Session
 ) -> None:
     """VNPay rejects 0 VND transactions; checkout must return 400 if grand_total == 0."""
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant, district="Quận 1")
     prod = Product(
@@ -425,7 +455,7 @@ def test_zero_grand_total_order_rejects_vnpay(
     db.commit()
     db.refresh(prod)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id))
     resp = client.post(
         f"{settings.API_V1_STR}/orders/checkout",
         headers=b_hdr,
@@ -445,7 +475,7 @@ def test_admin_refund_list_and_resolve_lifecycle(
 ) -> None:
     """Admin can list & resolve PENDING RefundRecords; non-admin gets 403; double-resolve gets 409."""
     admin, a_hdr = _new_user(client, db, UserRole.ADMIN, is_superuser=True)
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -458,7 +488,7 @@ def test_admin_refund_list_and_resolve_lifecycle(
     db.commit()
     db.refresh(prod)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id))
     order = execute_checkout(
         db,
         buyer,
@@ -550,7 +580,7 @@ def test_concurrent_3pl_dispatch_calls_carrier_once_and_rolls_back_on_carrier_er
     from app.services.shipping.adapters import AhaMoveAdapter
     from app.services.shipping.dispatch import dispatch_sub_order_to_carrier
 
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, _ = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant)
     prod = Product(
@@ -564,7 +594,7 @@ def test_concurrent_3pl_dispatch_calls_carrier_once_and_rolls_back_on_carrier_er
     db.refresh(prod)
 
     # Case 1: Carrier HTTP fails (502) -> sub_order MUST roll back from DISPATCHING to PREPARING
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id))
     order_fail = execute_checkout(
         db,
         buyer,
@@ -654,7 +684,7 @@ def test_ghn_outer_hcmc_districts_and_reject_out_of_area_instant(
     assert exc_info.value.status_code == 400
 
     # INSTANT checkout to Hà Nội must be rejected with 400 Bad Request
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     buyer, b_hdr = _new_user(client, db, UserRole.CUSTOMER)
     store = _new_store(db, merchant, district="Quận 1")
     prod = Product(
@@ -667,7 +697,7 @@ def test_ghn_outer_hcmc_districts_and_reject_out_of_area_instant(
     db.commit()
     db.refresh(prod)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1))
+    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=prod.id, quantity=1, store_id=store.id))
     r_hanoi = client.post(
         f"{settings.API_V1_STR}/orders/checkout",
         headers=b_hdr,

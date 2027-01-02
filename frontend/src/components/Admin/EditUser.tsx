@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Pencil } from "lucide-react"
 import { useState } from "react"
 import { useForm } from "react-hook-form"
@@ -11,6 +11,7 @@ import {
   UsersService,
   type UserUpdate,
 } from "@/client"
+import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -41,6 +42,7 @@ const formSchema = z
     email: z.email({ message: "Địa chỉ email không hợp lệ" }),
     full_name: z.string().optional(),
     role: z.enum(["CUSTOMER", "STAFF", "STORE_MANAGER", "ADMIN"]),
+    managed_store_id: z.string().optional(),
     password: z
       .string()
       .min(8, { message: "Mật khẩu phải có ít nhất 8 ký tự" })
@@ -53,6 +55,15 @@ const formSchema = z
     message: "Mật khẩu xác nhận không khớp",
     path: ["confirm_password"],
   })
+  .refine(
+    (data) =>
+      data.role !== "STORE_MANAGER" ||
+      Boolean(data.managed_store_id?.trim()),
+    {
+      message: "Vui lòng chọn chi nhánh quản lý cho tài khoản STORE_MANAGER",
+      path: ["managed_store_id"],
+    },
+  )
 
 type FormData = z.infer<typeof formSchema>
 
@@ -82,7 +93,22 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
       )
         ? initialRole
         : "CUSTOMER") as FormData["role"],
+      managed_store_id:
+        ((user as unknown as { managed_store_id?: string | null })
+          .managed_store_id ?? ""),
       is_active: user.is_active,
+    },
+  })
+
+  const selectedRole = form.watch("role")
+  const storesQuery = useQuery({
+    queryKey: ["admin-stores-options"],
+    enabled: isOpen && selectedRole === "STORE_MANAGER",
+    queryFn: async () => {
+      const res = await api.get<{
+        data: Array<{ id: string; name: string; district: string }>
+      }>("/stores")
+      return res.data.data ?? []
     },
   })
 
@@ -101,15 +127,18 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
   })
 
   const onSubmit = (data: FormData) => {
-    const { confirm_password: _, ...rest } = data
+    const { confirm_password: _, managed_store_id, ...rest } = data
     const submitData: UserUpdate = {
       email: rest.email,
       full_name: rest.full_name,
       role: rest.role as UserRole,
       is_superuser: rest.role === "ADMIN",
       is_active: rest.is_active,
+      ...(rest.role === "STORE_MANAGER" && managed_store_id
+        ? { managed_store_id }
+        : { managed_store_id: null }),
       ...(rest.password ? { password: rest.password } : {}),
-    }
+    } as UserUpdate
     mutation.mutate(submitData)
   }
 
@@ -193,6 +222,36 @@ const EditUser = ({ user, onSuccess }: EditUserProps) => {
                   </FormItem>
                 )}
               />
+
+              {selectedRole === "STORE_MANAGER" && (
+                <FormField
+                  control={form.control}
+                  name="managed_store_id"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>
+                        Chi nhánh quản lý{" "}
+                        <span className="text-destructive">*</span>
+                      </FormLabel>
+                      <FormControl>
+                        <select
+                          className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                          value={field.value ?? ""}
+                          onChange={field.onChange}
+                        >
+                          <option value="">-- Chọn chi nhánh UnoPizza --</option>
+                          {(storesQuery.data ?? []).map((st) => (
+                            <option key={st.id} value={st.id}>
+                              {st.name} ({st.district})
+                            </option>
+                          ))}
+                        </select>
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
 
               <FormField
                 control={form.control}

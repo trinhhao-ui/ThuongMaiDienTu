@@ -55,8 +55,8 @@ def test_half_and_half_rejects_different_stores_or_standard_products() -> None:
     pizza_a = _make_product(store_id=store_a, name="Pizza A", base_price=180_000)
     pizza_b = _make_product(store_id=store_b, name="Pizza B", base_price=200_000)
 
-    with pytest.raises(ValueError, match="same store"):
-        calculate_configured_item_price(pizza_a, pizza_b, [])
+    # Chain-store unified menu allows pairing two active half-eligible pizzas across template stores
+    assert calculate_configured_item_price(pizza_a, pizza_b, []) == 200_000
 
     diy_kit = _make_product(
         store_id=store_a,

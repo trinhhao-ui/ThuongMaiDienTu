@@ -28,7 +28,6 @@ export interface BranchInfo {
 }
 
 const STORAGE_KEY = "unopizza_selected_branch_id"
-const FIRST_VISIT_KEY = "unopizza_branch_prompt_seen"
 
 interface BranchContextValue {
   branches: BranchInfo[]
@@ -87,28 +86,6 @@ export function BranchProvider({ children }: { children: ReactNode }) {
       setSelectedBranchId(null)
     }
   }, [branches, selectedBranchId, storesQuery.isLoading])
-
-  // Open picker gently on first customer visit if no branch selected yet (skip /admin, /login)
-  useEffect(() => {
-    if (typeof window === "undefined") return
-    const p = window.location.pathname
-    if (
-      p.startsWith("/admin") ||
-      p.startsWith("/login") ||
-      p.startsWith("/signup") ||
-      p.startsWith("/merchant")
-    ) {
-      return
-    }
-    if (
-      !selectedBranchId &&
-      !sessionStorage.getItem(FIRST_VISIT_KEY) &&
-      branches.length > 0
-    ) {
-      sessionStorage.setItem(FIRST_VISIT_KEY, "1")
-      // Don't fight with promo modal; open picker only when explicitly triggered or from header/menu
-    }
-  }, [branches.length, selectedBranchId])
 
   const openPicker = useCallback((prompt?: string) => {
     setPickerPrompt(prompt ?? null)

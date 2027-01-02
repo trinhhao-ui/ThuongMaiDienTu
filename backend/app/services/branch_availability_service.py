@@ -80,7 +80,7 @@ def evaluate_products_availability_for_store(
         manual_unavailable = ov is not None and not ov.is_available
         manual_reason = (
             (ov.unavailable_reason or "Tạm hết hàng tại chi nhánh này")
-            if manual_unavailable
+            if (ov is not None and not ov.is_available)
             else None
         )
 

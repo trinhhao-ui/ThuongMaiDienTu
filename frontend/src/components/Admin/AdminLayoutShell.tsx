@@ -361,7 +361,9 @@ export function AdminLayoutShell({
       {/* Mobile / Tablet Slide-over Drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
+          <button
+            type="button"
+            aria-label="Đóng menu điều hướng"
             className="fixed inset-0 bg-black/55 backdrop-blur-[2px]"
             onClick={() => setMobileOpen(false)}
           />

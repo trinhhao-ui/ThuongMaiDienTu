@@ -206,6 +206,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                     store_id=effective_store_id,
                     store_name=effective_store.name if effective_store else "UnoPizza Kitchen",
                     product_name=f"{pizza_name} (Size {size_label})",
+                    product_category=str(primary.category),
                     product_image_url=primary.image_url,
                     second_half_product_id=None,
                     second_half_product_name=None,
@@ -241,6 +242,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
                 store_id=effective_store_id,
                 store_name=effective_store.name if effective_store else "",
                 product_name=primary.name,
+                product_category=str(primary.category),
                 product_image_url=primary.image_url,
                 second_half_product_id=second.id if second else None,
                 second_half_product_name=second.name if second else None,
@@ -279,10 +281,6 @@ def add_item_to_cart(
     product = session.get(Product, payload.product_id)
     if not product or not product.is_active:
         raise HTTPException(status_code=404, detail="Product not found or inactive")
-
-    store = session.get(Store, product.store_id)
-    if not store or store.status != StoreStatus.APPROVED:
-        raise HTTPException(status_code=400, detail="Store is not available")
 
     second_half: Product | None = None
     if payload.second_half_product_id is not None:
@@ -333,6 +331,17 @@ def add_item_to_cart(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chi nhánh đã chọn hiện không khả dụng.",
+        )
+    custom_avail = evaluate_products_availability_for_store(
+        session, target_store.id, [product.id]
+    )
+    ok_custom, manual_r, bom_r = custom_avail.get(product.id, (True, None, None))
+    if not ok_custom:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=manual_r
+            or bom_r
+            or f"Pizza tự tạo hiện tạm ngừng phục vụ tại chi nhánh {target_store.name}.",
         )
 
     # Check per-branch product availability & branch BOM ingredients
@@ -535,6 +544,17 @@ def add_custom_pizza_to_cart(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chi nhánh đã chọn hiện không khả dụng.",
         )
+    custom_avail = evaluate_products_availability_for_store(
+        session, target_store.id, [product.id]
+    )
+    ok_custom, manual_r, bom_r = custom_avail.get(product.id, (True, None, None))
+    if not ok_custom:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=manual_r
+            or bom_r
+            or f"Pizza tự tạo hiện tạm ngừng phục vụ tại chi nhánh {target_store.name}.",
+        )
     if existing_items and cart.store_id is not None and cart.store_id != target_store.id:
         if not payload.replace_cart:
             raise HTTPException(
@@ -571,6 +591,12 @@ def update_custom_pizza_in_cart(
     cart = session.get(Cart, item.cart_id)
     if not cart or cart.user_id != user_id:
         raise HTTPException(status_code=404, detail="Cart item not found")
+    if cart.cart_type != CartType.INSTANT or not (
+        item.custom_config and item.custom_config.get("is_custom_builder")
+    ):
+        raise HTTPException(
+            status_code=400, detail="Chỉ có thể chỉnh sửa pizza tự tạo trong giỏ giao ngay"
+        )
 
     item.custom_config = _build_custom_config(session, payload)
     item.quantity = payload.quantity
@@ -593,7 +619,12 @@ def update_cart_item_in_cart(
     item = session.get(CartItem, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm trong giỏ hàng")
-    cart = session.get(Cart, item.cart_id)
+    cart = session.exec(
+        select(Cart)
+        .where(Cart.id == item.cart_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
     if not cart or cart.user_id != user_id:
         raise HTTPException(status_code=404, detail="Không tìm thấy sản phẩm trong giỏ hàng")
 
@@ -633,17 +664,37 @@ def update_cart_item_in_cart(
                 status_code=404, detail="Sản phẩm nửa còn lại không khả dụng"
             )
 
-    # Validate & update modifiers when provided
-    if payload.selected_modifier_ids is not None:
+    if cart.store_id is not None:
+        upd_pids = [product.id]
+        if second_half is not None:
+            upd_pids.append(second_half.id)
+        upd_avail = evaluate_products_availability_for_store(
+            session, cart.store_id, upd_pids
+        )
+        for pid in upd_pids:
+            ok_u, manual_u, bom_u = upd_avail.get(pid, (True, None, None))
+            if not ok_u:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=manual_u or bom_u or "Món hiện tạm hết hàng tại chi nhánh đã chọn.",
+                )
+
+    # Always validate configuration (modifiers + half-and-half) for non-custom items
+    is_custom = bool(item.custom_config and item.custom_config.get("is_custom_builder"))
+    if not is_custom:
+        eff_mod_ids = (
+            payload.selected_modifier_ids
+            if payload.selected_modifier_ids is not None
+            else [uuid.UUID(str(mid)) for mid in item.selected_modifier_ids]
+        )
         groups, group_mods = _load_groups_and_modifiers(session, product.id)
         try:
-            selected_mods = validate_modifier_selection(
-                groups, payload.selected_modifier_ids, group_mods
-            )
+            selected_mods = validate_modifier_selection(groups, eff_mod_ids, group_mods)
             calculate_configured_item_price(product, second_half, selected_mods)
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-        item.selected_modifier_ids = [str(mid) for mid in payload.selected_modifier_ids]
+        if payload.selected_modifier_ids is not None:
+            item.selected_modifier_ids = [str(mid) for mid in payload.selected_modifier_ids]
 
     item.second_half_product_id = second_half_id
     item.quantity = payload.quantity

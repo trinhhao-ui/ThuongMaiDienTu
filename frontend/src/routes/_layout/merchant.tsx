@@ -41,19 +41,19 @@ export const Route = createFileRoute("/_layout/merchant")({
   component: MerchantPortal,
   beforeLoad: async () => {
     if (!isLoggedIn()) {
-      throw redirect({ to: "/login" })
+      throw redirect({ to: "/login", search: { redirect: "/admin" } })
     }
     const { data: user } = await UsersService.readUserMe()
     if (
-      user.role !== "MERCHANT" &&
-      user.role !== "ADMIN" &&
-      !user.is_superuser
+      user.is_superuser ||
+      ["ADMIN", "STORE_MANAGER", "STAFF"].includes(user.role)
     ) {
-      throw redirect({ to: "/" })
+      throw redirect({ to: "/admin" })
     }
+    throw redirect({ to: "/" })
   },
   head: () => ({
-    meta: [{ title: "Kênh Người Bán - Unopizza" }],
+    meta: [{ title: "Quản trị Chi nhánh - UnoPizza" }],
   }),
 })
 

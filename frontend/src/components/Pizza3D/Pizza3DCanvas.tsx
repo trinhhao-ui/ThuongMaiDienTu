@@ -1712,10 +1712,10 @@ export function Pizza3DCanvas({
       if (hits.length === 0) return
       // Walk up from hit mesh to direct child of topping group (piece)
       let obj: THREE.Object3D | null = hits[0].object
-      while (obj && obj.parent && obj.parent.parent !== tRoot) {
+      while (obj?.parent && obj.parent.parent !== tRoot) {
         obj = obj.parent
       }
-      if (obj && obj.parent && obj.parent.parent === tRoot) {
+      if (obj?.parent && obj.parent.parent === tRoot) {
         draggedPiece = obj
         controls.enabled = false
         const baseY =
@@ -2437,9 +2437,12 @@ export function Pizza3DCanvas({
     sceneRefs.current.cheeseWebRig = undefined
 
     const inferred = inferPizzaBaseFromProduct(productName, category)
+    const parsedSauces = saucesKey
+      ? (saucesKey.split(",").filter(Boolean) as PizzaSauce3D[])
+      : []
     const activeSauces: PizzaSauce3D[] =
-      sauces && sauces.length > 0
-        ? Array.from(new Set<PizzaSauce3D>(sauces)).slice(0, 4)
+      parsedSauces.length > 0
+        ? Array.from(new Set<PizzaSauce3D>(parsedSauces)).slice(0, 4)
         : blankCanvasMode
           ? []
           : [sauceOverride ?? inferred.sauce]
@@ -2746,8 +2749,16 @@ export function Pizza3DCanvas({
     } else if (crustCrownGroup) {
       addCrustCrownBites(crustCrownGroup, null)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [crust, size, liftedSliceIndex, productName, category, sauceOverride, saucesKey, blenderPackReady])
+  }, [
+    crust,
+    size,
+    liftedSliceIndex,
+    productName,
+    category,
+    sauceOverride,
+    saucesKey,
+    blankCanvasMode,
+  ])
 
   // Recipe-accurate, incremental 3D topping placement:
   // - Only newly added toppings drop down
@@ -3271,7 +3282,16 @@ export function Pizza3DCanvas({
 
       toppingsRoot.add(grp)
     }
-  }, [productName, category, crust, size, toppings, liftedSliceIndex, blenderPackReady])
+  }, [
+    productName,
+    category,
+    crust,
+    size,
+    toppings,
+    liftedSliceIndex,
+    blenderPackReady,
+    blankCanvasMode,
+  ])
 
   const setCameraView = (preset: "hero" | "top" | "side" | "crust") => {
     setCameraPreset(preset)

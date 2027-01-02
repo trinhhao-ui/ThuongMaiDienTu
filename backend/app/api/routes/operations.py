@@ -164,8 +164,12 @@ def adjust_ingredient_stock(
         )
     ],
 )
-def list_drivers(session: SessionDep) -> Any:
-    items = list(session.exec(select(Driver).order_by(col(Driver.created_at).desc())).all())
+def list_drivers(session: SessionDep, current_user: CurrentUser) -> Any:
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    stmt = select(Driver)
+    if scoped_store_id is not None:
+        stmt = stmt.where(Driver.store_id == scoped_store_id)
+    items = list(session.exec(stmt.order_by(col(Driver.created_at).desc())).all())
     return DriversPublic(data=items, count=len(items))
 
 
@@ -175,8 +179,19 @@ def list_drivers(session: SessionDep) -> Any:
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
 )
-def create_driver(body: DriverCreate, session: SessionDep) -> Any:
-    drv = Driver.model_validate(body)
+def create_driver(
+    body: DriverCreate, session: SessionDep, current_user: CurrentUser
+) -> Any:
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    if scoped_store_id is not None:
+        if body.store_id is not None and body.store_id != scoped_store_id:
+            raise HTTPException(
+                status_code=403,
+                detail="STORE_MANAGER chỉ được tạo tài xế thuộc chi nhánh mình quản lý.",
+            )
+        drv = Driver.model_validate(body, update={"store_id": scoped_store_id})
+    else:
+        drv = Driver.model_validate(body)
     session.add(drv)
     session.commit()
     session.refresh(drv)
@@ -202,7 +217,8 @@ def list_bom_recipes(
     current_user: CurrentUser,
     product_id: uuid.UUID | None = None,
 ) -> Any:
-    scoped_store_id = resolve_scoped_store_id(current_user)
+    # Enforce valid branch assignment for STORE_MANAGER, while allowing read-only view of unified chain recipes
+    resolve_scoped_store_id(current_user)
     stmt = select(ProductRecipe)
     if product_id is not None:
         stmt = stmt.where(ProductRecipe.product_id == product_id)
@@ -212,8 +228,6 @@ def list_bom_recipes(
     for r in recipes:
         prod = session.get(Product, r.product_id)
         ing = session.get(Ingredient, r.ingredient_id)
-        if scoped_store_id is not None and prod and prod.store_id != scoped_store_id:
-            continue
         out.append(
             ProductRecipePublic(
                 id=r.id,
@@ -237,28 +251,18 @@ def list_bom_recipes(
     "/admin/bom/recipes",
     response_model=ProductRecipePublic,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def create_bom_recipe(
     body: ProductRecipeCreate,
     session: SessionDep,
-    current_user: CurrentUser,
 ) -> Any:
-    scoped_store_id = resolve_scoped_store_id(current_user)
     prod = session.get(Product, body.product_id)
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found")
     ing = session.get(Ingredient, body.ingredient_id)
     if not ing:
         raise HTTPException(status_code=404, detail="Ingredient not found")
-    if scoped_store_id is not None and (
-        prod.store_id != scoped_store_id
-        or (ing.store_id is not None and ing.store_id != scoped_store_id)
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail="STORE_MANAGER chỉ được cấu hình BOM cho sản phẩm/nguyên liệu thuộc chi nhánh mình quản lý.",
-        )
 
     rec = ProductRecipe(
         product_id=body.product_id,
@@ -291,21 +295,15 @@ def create_bom_recipe(
 @router.delete(
     "/admin/bom/recipes/{recipe_id}",
     status_code=status.HTTP_204_NO_CONTENT,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def delete_bom_recipe(
     recipe_id: uuid.UUID,
     session: SessionDep,
-    current_user: CurrentUser,
 ) -> None:
-    scoped_store_id = resolve_scoped_store_id(current_user)
     rec = session.get(ProductRecipe, recipe_id)
     if not rec:
         raise HTTPException(status_code=404, detail="BOM recipe not found")
-    if scoped_store_id is not None:
-        prod = session.get(Product, rec.product_id)
-        if prod and prod.store_id != scoped_store_id:
-            raise HTTPException(status_code=403, detail="Forbidden for another branch")
     session.delete(rec)
     session.commit()
 
@@ -370,10 +368,28 @@ def assign_driver_order(
     driver_id: uuid.UUID,
     body: DriverAssignRequest,
     session: SessionDep,
+    current_user: CurrentUser,
 ) -> Any:
+    from app.models.order import SubOrder
+
+    scoped_store_id = resolve_scoped_store_id(current_user)
     drv = session.get(Driver, driver_id)
     if not drv:
         raise HTTPException(status_code=404, detail="Driver not found")
+    if scoped_store_id is not None and drv.store_id != scoped_store_id:
+        raise HTTPException(
+            status_code=403,
+            detail="STORE_MANAGER chỉ được điều phối tài xế thuộc chi nhánh mình quản lý.",
+        )
+    if body.sub_order_id is not None:
+        so = session.get(SubOrder, body.sub_order_id)
+        if not so:
+            raise HTTPException(status_code=404, detail="Sub-order not found")
+        if scoped_store_id is not None and so.store_id != scoped_store_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Không thể gán đơn hàng của chi nhánh khác cho tài xế này.",
+            )
     if body.status == "AVAILABLE" and drv.active_sub_order_id is not None:
         drv.completed_deliveries += 1
     drv.active_sub_order_id = body.sub_order_id

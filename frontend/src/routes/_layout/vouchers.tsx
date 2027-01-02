@@ -131,7 +131,7 @@ const SOURCE_LABEL: Record<string, string> = {
   CAMPAIGN: "Chiến dịch khuyến mãi",
   APOLOGY: "Voucher xin lỗi CSKH",
   APPRECIATION: "Voucher tri ân",
-  PERSONAL: "Ưu đãi cá nhân",
+  LOYALTY: "Đổi điểm tích lũy",
 }
 
 function VoucherWalletPage() {
@@ -307,7 +307,8 @@ function VoucherWalletPage() {
             const isPersonal =
               v.target_audience === "SPECIFIC_USER" ||
               v.voucher_source === "APOLOGY" ||
-              v.voucher_source === "APPRECIATION"
+              v.voucher_source === "APPRECIATION" ||
+              v.voucher_source === "LOYALTY"
 
             return (
               <div

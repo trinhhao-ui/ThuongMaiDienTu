@@ -110,8 +110,11 @@ function StoreMenuPage() {
 
   const { user } = useAuth()
   const isAdmin = Boolean(user?.is_superuser || user?.role === "ADMIN")
-  const isInternalRole = Boolean(isAdmin || user?.role === "MERCHANT")
-  const managePath: "/admin" | "/merchant" = isAdmin ? "/admin" : "/merchant"
+  const isInternalRole = Boolean(
+    isAdmin ||
+      (user?.role && ["STORE_MANAGER", "STAFF"].includes(user.role)),
+  )
+  const managePath: "/admin" | "/merchant" = "/admin"
 
   useEffect(() => {
     if (!productId || autoOpenedId === productId || allProducts.length === 0) {
@@ -133,7 +136,12 @@ function StoreMenuPage() {
   const addStandardMutation = useMutation({
     mutationFn: (id: string) =>
       CartsService.addCartItem({
-        body: { product_id: id, quantity: 1, selected_modifier_ids: [] },
+        body: {
+          product_id: id,
+          quantity: 1,
+          selected_modifier_ids: [],
+          store_id: storeId,
+        } as never,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["cart"] })

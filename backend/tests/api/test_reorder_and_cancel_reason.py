@@ -39,7 +39,7 @@ def test_cancel_reason_saved_and_reported_on_admin_dashboard(
     m_email, m_pass = random_email(), "Password123!"
     merchant = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
 
     c_email, c_pass = random_email(), "Password123!"
@@ -74,7 +74,9 @@ def test_cancel_reason_saved_and_reported_on_admin_dashboard(
 
     unique_reason = f"Đổi địa chỉ giao hàng {random_lower_string()[:6]}"
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, store_id=store.id, quantity=1)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -110,7 +112,7 @@ def test_reorder_one_click_with_partial_unavailable_items_and_instant_modifiers(
     m_email, m_pass = random_email(), "Password123!"
     merchant = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
     c1_email, c1_pass = random_email(), "Password123!"
     customer = crud.create_user(
@@ -159,8 +161,16 @@ def test_reorder_one_click_with_partial_unavailable_items_and_instant_modifiers(
     db.refresh(std_active)
     db.refresh(std_retired)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=std_active.id, quantity=2))
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=std_retired.id, quantity=1))
+    add_item_to_cart(
+        db,
+        customer.id,
+        CartItemAdd(product_id=std_active.id, store_id=store.id, quantity=2),
+    )
+    add_item_to_cart(
+        db,
+        customer.id,
+        CartItemAdd(product_id=std_retired.id, store_id=store.id, quantity=1),
+    )
     std_order = execute_checkout(
         db,
         customer,
@@ -226,6 +236,7 @@ def test_reorder_one_click_with_partial_unavailable_items_and_instant_modifiers(
         customer.id,
         CartItemAdd(
             product_id=pizza.id,
+            store_id=store.id,
             quantity=1,
             selected_modifier_ids=[mod_l.id],
         ),

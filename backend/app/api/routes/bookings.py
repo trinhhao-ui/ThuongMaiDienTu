@@ -5,24 +5,19 @@ from __future__ import annotations
 import secrets
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Annotated, Any
+from typing import Any
 
-import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from fastapi.security import OAuth2PasswordBearer
-from jwt.exceptions import InvalidTokenError
-from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
-from sqlmodel import col, func, select
+from sqlmodel import col, select
 
 from app.api.deps import (
     CurrentUser,
+    OptionalCurrentUser,
     SessionDep,
     require_roles,
     resolve_scoped_store_id,
 )
-from app.core import security
-from app.core.config import settings
 from app.models.booking import (
     BookingAvailabilityPublic,
     BookingSlotAvailability,
@@ -35,7 +30,7 @@ from app.models.booking import (
 )
 from app.models.enterprise import Notification
 from app.models.store import Store, StoreStatus
-from app.models.user import TokenPayload, User, UserRole, get_datetime_utc
+from app.models.user import UserRole, get_datetime_utc
 
 VN_TZ = timezone(timedelta(hours=7))  # Asia/Ho_Chi_Minh (UTC+7, no DST)
 ACTIVE_BOOKING_STATUSES = ("PENDING", "CONFIRMED", "ARRIVED")
@@ -104,38 +99,30 @@ def _parse_date_time_vn(booking_date: str, booking_time: str) -> tuple[date, tim
 
 router = APIRouter(tags=["bookings"])
 
-_optional_oauth2 = OAuth2PasswordBearer(
-    tokenUrl=f"{settings.API_V1_STR}/login/access-token",
-    auto_error=False,
-)
+
+def _time_str_to_minutes(t_str: str) -> int:
+    parts = t_str.strip().split(":")
+    return int(parts[0]) * 60 + int(parts[1])
 
 
-def _get_optional_current_user(
-    session: SessionDep,
-    token: Annotated[str | None, Depends(_optional_oauth2)] = None,
-) -> User | None:
-    if not token:
-        return None
-    try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-        )
-        token_data = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
-        return None
-    if not token_data.sub:
-        return None
-    try:
-        user_id = uuid.UUID(token_data.sub)
-    except ValueError:
-        return None
-    user = session.get(User, user_id)
-    if not user or not user.is_active:
-        return None
-    return user
-
-
-OptionalCurrentUser = Annotated[User | None, Depends(_get_optional_current_user)]
+def _overlapping_booked_guests(
+    day_bookings: list[TableBooking],
+    start_min: int,
+    duration_min: int = 90,
+) -> int:
+    """Sum guest_count across all active bookings whose [start, start+duration) overlaps [start_min, start_min+duration_min)."""
+    req_end = start_min + duration_min
+    total = 0
+    for b in day_bookings:
+        try:
+            b_start = _time_str_to_minutes(b.booking_time)
+        except (ValueError, IndexError):
+            continue
+        b_dur = int(b.duration_minutes or 90)
+        b_end = b_start + b_dur
+        if b_start < req_end and b_end > start_min:
+            total += int(b.guest_count)
+    return total
 
 PARTY_PACKAGES: list[PartyPackagePublic] = [
     PartyPackagePublic(
@@ -267,17 +254,16 @@ def get_booking_slot_availability(
     open_t, close_t = _effective_dining_hours(store)
     capacity = int(store.seating_capacity or 40)
 
-    # Query booked guest sums per time slot for this store & date
-    rows = session.exec(
-        select(TableBooking.booking_time, func.coalesce(func.sum(TableBooking.guest_count), 0))
-        .where(
-            TableBooking.store_id == store.id,
-            TableBooking.booking_date == target_date.isoformat(),
-            col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
-        )
-        .group_by(TableBooking.booking_time)
-    ).all()
-    booked_by_time: dict[str, int] = {str(bt): int(total) for bt, total in rows}
+    # Query all active bookings for this store & date so 90-minute overlaps are enforced
+    day_bookings = list(
+        session.exec(
+            select(TableBooking).where(
+                TableBooking.store_id == store.id,
+                TableBooking.booking_date == target_date.isoformat(),
+                col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
+            )
+        ).all()
+    )
 
     slots: list[BookingSlotAvailability] = []
     for slot_str in STANDARD_TIME_SLOTS:
@@ -288,7 +274,7 @@ def get_booking_slot_availability(
         )
         is_past = slot_dt <= now_vn
         is_outside = not (open_t <= slot_t <= close_t)
-        booked = booked_by_time.get(slot_str, 0)
+        booked = _overlapping_booked_guests(day_bookings, hh * 60 + mm, 90)
         remaining = max(0, capacity - booked)
         is_avail = (not is_past) and (not is_outside) and (remaining >= guest_count)
         slots.append(
@@ -330,14 +316,6 @@ def create_table_booking(
     """Create a table reservation with strict VN timezone, capacity & anti-duplicate checks."""
     clean_idem_key = idempotency_key.strip()[:128] if idempotency_key and idempotency_key.strip() else None
 
-    # 1. Fast Idempotency-Key check (prevents double-click / retry duplicates)
-    if clean_idem_key:
-        existing_idem = session.exec(
-            select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
-        ).first()
-        if existing_idem is not None:
-            return existing_idem
-
     clean_phone = _normalize_phone(body.guest_phone)
     if len(clean_phone) < 8:
         raise HTTPException(
@@ -345,10 +323,40 @@ def create_table_booking(
             detail="Vui lòng nhập số điện thoại liên hệ hợp lệ (tối thiểu 8 chữ số).",
         )
 
+    def _check_idem_owner(existing: TableBooking) -> TableBooking:
+        owner_ok = (
+            (current_user is not None and existing.user_id == current_user.id)
+            or (existing.user_id is None and existing.guest_phone == clean_phone)
+            or (
+                current_user is not None
+                and existing.guest_phone == clean_phone
+                and existing.user_id is None
+            )
+        )
+        if not owner_ok:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Khóa yêu cầu đặt bàn (Idempotency-Key) không hợp lệ hoặc đã được sử dụng.",
+            )
+        return existing
+
+    # 1. Fast Idempotency-Key check scoped to caller (prevents PII leak & duplicate retries)
+    if clean_idem_key:
+        existing_idem = session.exec(
+            select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
+        ).first()
+        if existing_idem is not None:
+            return _check_idem_owner(existing_idem)
+
     # 2. Strict Vietnam timezone (Asia/Ho_Chi_Minh) real-time validation
     target_date, target_time, target_dt_vn = _parse_date_time_vn(
         body.booking_date, body.booking_time
     )
+    if target_time.minute not in {0, 30}:
+        raise HTTPException(
+            status_code=422,
+            detail="Vui lòng chọn khung giờ theo bước 30 phút (ví dụ 18:00, 18:30, 19:00).",
+        )
     now_vn = _now_vn()
     if target_date < now_vn.date():
         raise HTTPException(
@@ -408,7 +416,7 @@ def create_table_booking(
             select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
         ).first()
         if existing_idem is not None:
-            return existing_idem
+            return _check_idem_owner(existing_idem)
 
     norm_date = target_date.isoformat()
     norm_time = target_time.strftime("%H:%M")
@@ -437,31 +445,21 @@ def create_table_booking(
             ),
         )
 
-    # 7. Real branch capacity check (TC06)
+    # 7. Real branch capacity check with 90-minute overlap enforcement (TC06)
     capacity = int(store.seating_capacity or 40)
-    already_booked = int(
+    day_bookings = list(
         session.exec(
-            select(func.coalesce(func.sum(TableBooking.guest_count), 0)).where(
+            select(TableBooking).where(
                 TableBooking.store_id == store.id,
                 TableBooking.booking_date == norm_date,
-                TableBooking.booking_time == norm_time,
                 col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
             )
-        ).one()
+        ).all()
     )
+    req_start_min = target_time.hour * 60 + target_time.minute
+    already_booked = _overlapping_booked_guests(day_bookings, req_start_min, 90)
     if already_booked + body.guest_count > capacity:
         remaining = max(0, capacity - already_booked)
-        # Suggest alternative open slots on the same day
-        day_rows = session.exec(
-            select(TableBooking.booking_time, func.coalesce(func.sum(TableBooking.guest_count), 0))
-            .where(
-                TableBooking.store_id == store.id,
-                TableBooking.booking_date == norm_date,
-                col(TableBooking.status).in_(ACTIVE_BOOKING_STATUSES),
-            )
-            .group_by(TableBooking.booking_time)
-        ).all()
-        booked_map = {str(bt): int(tot) for bt, tot in day_rows}
         suggestions: list[str] = []
         for s_str in STANDARD_TIME_SLOTS:
             if s_str == norm_time:
@@ -469,7 +467,8 @@ def create_table_booking(
             sh, sm = (int(x) for x in s_str.split(":"))
             st = time(sh, sm)
             sdt = datetime(target_date.year, target_date.month, target_date.day, sh, sm, tzinfo=VN_TZ)
-            if sdt > now_vn and open_t <= st <= close_t and (capacity - booked_map.get(s_str, 0)) >= body.guest_count:
+            slot_booked = _overlapping_booked_guests(day_bookings, sh * 60 + sm, 90)
+            if sdt > now_vn and open_t <= st <= close_t and (capacity - slot_booked) >= body.guest_count:
                 suggestions.append(s_str)
             if len(suggestions) >= 3:
                 break
@@ -622,12 +621,16 @@ def lookup_bookings_by_guest(
     items = list(
         session.exec(stmt.order_by(col(TableBooking.created_at).desc()).limit(20)).all()
     )
-    # Hide account-owned bookings from a different logged-in account
-    if current_user is not None and not (
+    # Hide account-owned bookings from unauthenticated callers or other non-ops accounts
+    is_ops_viewer = current_user is not None and (
         current_user.is_superuser
         or current_user.role in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
-    ):
-        items = [b for b in items if b.user_id is None or b.user_id == current_user.id]
+    )
+    if not is_ops_viewer:
+        if current_user is None:
+            items = [b for b in items if b.user_id is None]
+        else:
+            items = [b for b in items if b.user_id is None or b.user_id == current_user.id]
     return TableBookingsPublic(data=items, count=len(items))
 
 
@@ -657,15 +660,24 @@ def cancel_booking(
         raise HTTPException(status_code=404, detail="Không tìm thấy lịch đặt bàn.")
 
     is_owner = current_user is not None and booking.user_id == current_user.id
-    is_ops = current_user is not None and (
-        current_user.is_superuser
-        or current_user.role
-        in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
-    )
+    is_ops = False
+    if current_user is not None:
+        if current_user.is_superuser or current_user.role in {
+            UserRole.ADMIN,
+            UserRole.STAFF,
+        }:
+            is_ops = True
+        elif current_user.role == UserRole.STORE_MANAGER:
+            scoped_sid = resolve_scoped_store_id(current_user)
+            is_ops = scoped_sid is not None and booking.store_id == scoped_sid
     provided_phone = (
         _normalize_phone(body.guest_phone) if body and body.guest_phone else ""
     )
-    phone_matches = bool(provided_phone and provided_phone == booking.guest_phone)
+    phone_matches = bool(
+        booking.user_id is None
+        and provided_phone
+        and provided_phone == booking.guest_phone
+    )
 
     if not (is_owner or is_ops or phone_matches):
         raise HTTPException(

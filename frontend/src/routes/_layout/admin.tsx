@@ -127,7 +127,8 @@ function AdminDashboardPage() {
     }
   }, [currentUser, isOps, navigate])
   const canOrders = isAdmin || ["STAFF", "STORE_MANAGER"].includes(role)
-  const canMarketing = isAdmin || role === "STORE_MANAGER"
+  const canBranchManage = isAdmin || role === "STORE_MANAGER"
+  const canMarketing = isAdmin
   const canInventory = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
   const canDrivers = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
   const canSupport = isAdmin || ["STORE_MANAGER", "STAFF"].includes(role)
@@ -324,24 +325,26 @@ function AdminDashboardPage() {
     }
 
     const opsItems = []
+    if (canBranchManage) {
+      opsItems.push({
+        id: "BRANCH_AVAIL",
+        label: "Trạng thái món Chi nhánh",
+        icon: StoreIcon,
+      })
+    }
     if (canInventory || canDrivers) {
-      opsItems.push(
-        {
-          id: "BRANCH_AVAIL",
-          label: "Trạng thái món Chi nhánh",
-          icon: StoreIcon,
-        },
-        {
-          id: "OPERATIONS",
-          label: "Kho & Tài xế",
-          icon: Package,
-        },
-        {
-          id: "BOM",
-          label: "Định lượng BOM",
-          icon: ChefHat,
-        },
-      )
+      opsItems.push({
+        id: "OPERATIONS",
+        label: "Kho & Tài xế",
+        icon: Package,
+      })
+    }
+    if (canBranchManage) {
+      opsItems.push({
+        id: "BOM",
+        label: "Định lượng BOM",
+        icon: ChefHat,
+      })
     }
     if (isAdmin) {
       opsItems.push({
@@ -427,6 +430,7 @@ function AdminDashboardPage() {
   }, [
     isAdmin,
     canOrders,
+    canBranchManage,
     canMarketing,
     canInventory,
     canDrivers,
@@ -715,7 +719,7 @@ function AdminDashboardPage() {
       )}
 
       {/* BRANCH PRODUCT AVAILABILITY (ADMIN & STORE_MANAGER) */}
-      {activeTab === "BRANCH_AVAIL" && (canInventory || canDrivers) && (
+      {activeTab === "BRANCH_AVAIL" && canBranchManage && (
         <AdminBranchAvailabilityTab isAdmin={isAdmin} />
       )}
 
@@ -728,7 +732,7 @@ function AdminDashboardPage() {
       )}
 
       {/* BOM RECIPES & CONSUMPTION */}
-      {activeTab === "BOM" && (canInventory || canDrivers) && <AdminBomTab />}
+      {activeTab === "BOM" && canBranchManage && <AdminBomTab />}
 
       {/* BUILDER INGREDIENTS */}
       {activeTab === "INGREDIENTS" && isAdmin && <AdminIngredientsTab />}

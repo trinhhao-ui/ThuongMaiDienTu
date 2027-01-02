@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { Flame, Sparkles, TicketPercent, X } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 
 import { MarketingService } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -30,6 +30,15 @@ export function PromoWelcomeModal() {
     return () => window.clearTimeout(timer)
   }, [])
 
+  const handleClose = useCallback(() => {
+    setOpen(false)
+    try {
+      sessionStorage.setItem(SESSION_KEY, "1")
+    } catch {
+      // ignore
+    }
+  }, [])
+
   // Allow closing with Escape key
   useEffect(() => {
     if (!open) return
@@ -38,16 +47,7 @@ export function PromoWelcomeModal() {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [open])
-
-  const handleClose = () => {
-    setOpen(false)
-    try {
-      sessionStorage.setItem(SESSION_KEY, "1")
-    } catch {
-      // ignore
-    }
-  }
+  }, [open, handleClose])
 
   if (!open) return null
 
@@ -70,13 +70,15 @@ export function PromoWelcomeModal() {
       role="dialog"
       aria-modal="true"
       aria-label="Ưu đãi nổi bật UnoPizza"
-      onClick={handleClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-[3px] animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-200"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-[780px] animate-in zoom-in-95 duration-200"
-      >
+      <button
+        type="button"
+        aria-label="Đóng quảng cáo"
+        onClick={handleClose}
+        className="fixed inset-0 bg-black/65 backdrop-blur-[3px]"
+      />
+      <div className="relative z-10 w-full max-w-[780px] animate-in zoom-in-95 duration-200">
         {/* Floating Circular Close Button at top-right corner */}
         <button
           type="button"

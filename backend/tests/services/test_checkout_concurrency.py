@@ -23,7 +23,7 @@ def test_concurrent_checkout_last_stock_item_only_one_succeeds(db: Session) -> N
     merchant = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     buyer_1 = crud.create_user(
@@ -77,8 +77,12 @@ def test_concurrent_checkout_last_stock_item_only_one_succeeds(db: Session) -> N
     db.refresh(voucher)
 
     # Both buyers add the last remaining unit to their own STANDARD carts
-    add_item_to_cart(db, buyer_1.id, CartItemAdd(product_id=product.id, quantity=1))
-    add_item_to_cart(db, buyer_2.id, CartItemAdd(product_id=product.id, quantity=1))
+    add_item_to_cart(
+        db, buyer_1.id, CartItemAdd(product_id=product.id, quantity=1, store_id=store.id)
+    )
+    add_item_to_cart(
+        db, buyer_2.id, CartItemAdd(product_id=product.id, quantity=1, store_id=store.id)
+    )
 
     barrier = Barrier(2)
 
@@ -131,7 +135,7 @@ def test_instant_checkout_fails_when_store_pauses_before_submit(db: Session) -> 
     merchant = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     customer = crud.create_user(
@@ -166,7 +170,9 @@ def test_instant_checkout_fails_when_store_pauses_before_submit(db: Session) -> 
     db.refresh(pizza)
 
     # Customer adds pizza while store is open
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
 
     # Merchant pauses kitchen right before checkout
     store.is_accepting_orders = False
@@ -198,13 +204,13 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
     m1 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     m2 = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     buyer = crud.create_user(
@@ -281,8 +287,21 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
     for obj in (p1, p2, v_store1, v_plat):
         db.refresh(obj)
 
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1))
+    # Chain-store model: unified menu served by 1 selected branch per cart.
+    # Adding a different branch without replace_cart raises 409 Conflict.
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=p1.id, quantity=1, store_id=store1.id)
+    )
+    with pytest.raises(HTTPException) as conflict_exc:
+        add_item_to_cart(
+            db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1, store_id=store2.id)
+        )
+    assert conflict_exc.value.status_code == 409
+
+    # Serving both unified-menu items from store1 succeeds and reconciles commission & vouchers
+    add_item_to_cart(
+        db, buyer.id, CartItemAdd(product_id=p2.id, quantity=1, store_id=store1.id)
+    )
 
     order = execute_checkout(
         db,
@@ -291,7 +310,7 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
             fulfillment_type=FulfillmentType.STANDARD,
             payment_method=PaymentMethod.COD,
             shipping_address={
-                "recipient_name": "Multi Buyer",
+                "recipient_name": "Chain Buyer",
                 "phone": "0903334444",
                 "address_line": "88 CMT8",
                 "district": "Quan 3",
@@ -307,23 +326,14 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
     from app.models.order import SubOrder
 
     sub_orders = db.exec(select(SubOrder).where(SubOrder.order_id == order.id)).all()
-    assert len(sub_orders) == 2
+    assert len(sub_orders) == 1
 
-    # Check commission calculated on net_after_store_voucher (before platform voucher)
-    by_store = {so.store_id: so for so in sub_orders}
-    so1 = by_store[store1.id]
-    so2 = by_store[store2.id]
-
-    assert so1.subtotal == 100_000
+    so1 = sub_orders[0]
+    assert so1.store_id == store1.id
+    assert so1.subtotal == 300_000
     assert so1.store_discount == 10_000
-    assert so1.platform_fee == round(90_000 * 0.10)  # 9_000
-    assert so1.merchant_payout == 90_000 - 9_000  # 81_000
-
-    assert so2.subtotal == 200_000
-    assert so2.store_discount == 0
-    assert so2.platform_fee == round(200_000 * 0.20)  # 40_000
-    assert so2.merchant_payout == 200_000 - 40_000  # 160_000
-
-    # Platform voucher sum exact = 50_000 and sum(customer_paid) == order.grand_total
-    assert so1.platform_discount_allocated + so2.platform_discount_allocated == 50_000
-    assert sum(so.customer_paid for so in sub_orders) == order.grand_total
+    # Commission calculated on net_after_store_voucher (before platform voucher)
+    assert so1.platform_fee == round(290_000 * 0.10)  # 29_000
+    assert so1.merchant_payout == 290_000 - 29_000  # 261_000
+    assert so1.platform_discount_allocated == 50_000
+    assert so1.customer_paid == order.grand_total

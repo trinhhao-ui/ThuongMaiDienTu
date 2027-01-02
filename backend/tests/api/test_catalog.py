@@ -14,7 +14,7 @@ def _setup_approved_merchant(
     m_email, m_pass = random_email(), random_lower_string()
     crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
     m_headers = user_authentication_headers(client=client, email=m_email, password=m_pass)
 
@@ -98,14 +98,14 @@ def test_merchant_catalog_and_public_product_detail(
     )
     assert r_mod.status_code == 201
 
-    # Public list filtered by INSTANT
+    # Public list filtered by INSTANT (unified chain menu includes our new pizza)
     r_list = client.get(
         f"{settings.API_V1_STR}/stores/{store_id}/products",
         params={"fulfillment_type": "INSTANT"},
     )
     assert r_list.status_code == 200
-    assert r_list.json()["count"] == 1
-    assert r_list.json()["data"][0]["id"] == pizza_id
+    assert r_list.json()["count"] >= 1
+    assert pizza_id in [p["id"] for p in r_list.json()["data"]]
 
     # Public detail includes modifier_groups & modifiers
     r_detail = client.get(f"{settings.API_V1_STR}/products/{pizza_id}")

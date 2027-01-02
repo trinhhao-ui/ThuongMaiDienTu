@@ -11,6 +11,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { StoresService } from "@/client"
+import { QueryErrorState } from "@/components/Common/QueryState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -189,6 +190,12 @@ export function AdminBranchAvailabilityTab({
         </div>
       </CardHeader>
       <CardContent>
+        {availQuery.isError ? (
+          <QueryErrorState
+            title="Không tải được trạng thái món của chi nhánh"
+            onRetry={() => availQuery.refetch()}
+          />
+        ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {rows.map((row) => {
             const draftReason =
@@ -299,6 +306,7 @@ export function AdminBranchAvailabilityTab({
             )
           })}
         </div>
+        )}
       </CardContent>
     </Card>
   )

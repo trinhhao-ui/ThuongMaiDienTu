@@ -18,6 +18,10 @@ from app.models.user import RevokedToken
 reusable_oauth2 = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_V1_STR}/login/access-token"
 )
+optional_oauth2 = OAuth2PasswordBearer(
+    tokenUrl=f"{settings.API_V1_STR}/login/access-token",
+    auto_error=False,
+)
 
 
 def get_db() -> Generator[Session]:
@@ -27,6 +31,7 @@ def get_db() -> Generator[Session]:
 
 SessionDep = Annotated[Session, Depends(get_db)]
 TokenDep = Annotated[str, Depends(reusable_oauth2)]
+OptionalTokenDep = Annotated[str | None, Depends(optional_oauth2)]
 
 
 def get_current_user(session: SessionDep, token: TokenDep) -> User:
@@ -81,7 +86,41 @@ def resolve_scoped_store_id(current_user: User) -> uuid.UUID | None:
     return None
 
 
+def get_optional_current_user(
+    session: SessionDep, token: OptionalTokenDep
+) -> User | None:
+    """Resolve authenticated User if a valid, non-revoked access token is present, else None."""
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(
+            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
+        )
+        token_data = TokenPayload(**payload)
+    except (InvalidTokenError, ValidationError):
+        return None
+    if token_data.purpose != "access" or not token_data.sub:
+        return None
+    try:
+        uid = uuid.UUID(token_data.sub)
+    except ValueError:
+        return None
+    user = session.get(User, uid)
+    if not user or not user.is_active:
+        return None
+    if token_data.tv is None or token_data.tv != user.token_version:
+        return None
+    if token_data.jti:
+        revoked = session.exec(
+            select(RevokedToken).where(RevokedToken.jti == token_data.jti)
+        ).first()
+        if revoked is not None:
+            return None
+    return user
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
+OptionalCurrentUser = Annotated[User | None, Depends(get_optional_current_user)]
 
 
 def get_current_active_superuser(current_user: CurrentUser) -> User:
@@ -120,7 +159,13 @@ def get_current_merchant_store(
     session: SessionDep,
     current_user: Annotated[User, Depends(require_roles(UserRole.STORE_MANAGER, UserRole.ADMIN))],
 ) -> Store:
-    store = session.exec(select(Store).where(Store.owner_id == current_user.id)).first()
+    store: Store | None = None
+    if current_user.managed_store_id is not None:
+        store = session.get(Store, current_user.managed_store_id)
+    if not store:
+        store = session.exec(
+            select(Store).where(Store.owner_id == current_user.id)
+        ).first()
     if not store:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

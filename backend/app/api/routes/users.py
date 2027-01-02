@@ -237,12 +237,19 @@ def register_user(session: SessionDep, user_in: UserRegister) -> Any:
             status_code=400,
             detail="The user with this email already exists in the system",
         )
-    if user_in.role.value == "ADMIN":
+    if user_in.role != UserRole.CUSTOMER:
         raise HTTPException(
             status_code=403,
-            detail="Self-registration as ADMIN is not allowed",
+            detail="Self-registration is only allowed for CUSTOMER accounts",
         )
-    user_create = UserCreate.model_validate(user_in)
+    user_create = UserCreate(
+        email=user_in.email,
+        password=user_in.password,
+        full_name=user_in.full_name,
+        phone=user_in.phone,
+        role=UserRole.CUSTOMER,
+        managed_store_id=None,
+    )
     user = crud.create_user(session=session, user_create=user_create)
     return user
 

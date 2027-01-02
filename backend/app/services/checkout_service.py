@@ -29,15 +29,15 @@ from app.models.voucher import DiscountType, Voucher, VoucherScope, VoucherUsage
 from app.services.branch_availability_service import (
     evaluate_products_availability_for_store,
 )
-from app.services.geo_service import (
-    OUT_OF_RANGE_MESSAGE,
-    evaluate_delivery_distance,
-)
 from app.services.checkout_helpers import (
     build_configured_lines_by_store,
     compute_sub_order_calculation,
     generate_txn_ref,
     resolve_shipping_snapshot,
+)
+from app.services.geo_service import (
+    OUT_OF_RANGE_MESSAGE,
+    evaluate_delivery_distance,
 )
 from app.services.store_service import is_store_open_now
 from app.services.voucher_service import (
@@ -75,6 +75,44 @@ def execute_checkout(
     )
     shipping_snapshot = resolve_shipping_snapshot(session, user, req)
     clean_idem_key = idempotency_key.strip()[:128] if idempotency_key else None
+
+    # Pre-check 10 km delivery radius BEFORE acquiring any FOR UPDATE locks so external
+    # geocoding I/O never blocks hot DB locks or commits mid-transaction.
+    # Only enforce 10 km radius for INSTANT (hot pizza) DELIVERY; STANDARD (GHN) serves inter-district/outer HCMC.
+    if (
+        req.fulfillment_type == FulfillmentType.INSTANT
+        and (req.delivery_mode or "DELIVERY").upper() == "DELIVERY"
+    ):
+        probe_store_id = req.store_id
+        if probe_store_id is None:
+            probe_cart = session.exec(
+                select(Cart).where(Cart.user_id == user.id, Cart.cart_type == cart_type)
+            ).first()
+            probe_store_id = probe_cart.store_id if probe_cart else None
+        if probe_store_id is not None:
+            probe_store = session.get(Store, probe_store_id)
+            if probe_store is not None and probe_store.status == StoreStatus.APPROVED:
+                try:
+                    dist_check = evaluate_delivery_distance(
+                        session,
+                        store=probe_store,
+                        address_line=str(shipping_snapshot.get("address_line") or ""),
+                        district=str(shipping_snapshot.get("district") or ""),
+                        city=str(shipping_snapshot.get("city") or "TP.HCM"),
+                    )
+                except ValueError as exc:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=str(exc),
+                    )
+                if not dist_check.is_deliverable:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            f"{OUT_OF_RANGE_MESSAGE} "
+                            f"(Khoảng cách thực tế: {dist_check.distance_km:.2f} km)"
+                        ),
+                    )
 
     try:
         # 0. Lock the user's Cart row first so concurrent requests from the same user
@@ -258,28 +296,6 @@ def execute_checkout(
             voucher_by_code = {v.code: v for v in locked_vouchers}
 
         # 5. Compute sub-order subtotals & store discounts
-        # Enforce 10 km delivery radius on backend for DELIVERY orders (never trust frontend distance!)
-        if (req.delivery_mode or "DELIVERY").upper() == "DELIVERY":
-            for sid in store_ids:
-                try:
-                    dist_check = evaluate_delivery_distance(
-                        session,
-                        store=store_map[sid],
-                        address_line=str(shipping_snapshot.get("address_line") or ""),
-                        district=str(shipping_snapshot.get("district") or ""),
-                        city=str(shipping_snapshot.get("city") or "TP.HCM"),
-                    )
-                except ValueError as exc:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=str(exc),
-                    )
-                if not dist_check.is_deliverable:
-                    raise HTTPException(
-                        status_code=status.HTTP_400_BAD_REQUEST,
-                        detail=f"{OUT_OF_RANGE_MESSAGE} (Khoảng cách thực tế: {dist_check.distance_km:.2f} km)",
-                    )
-
         sub_calcs: list[dict[str, Any]] = [
             compute_sub_order_calculation(
                 session,
@@ -298,13 +314,26 @@ def execute_checkout(
 
         # Build product & category context for product/category-scoped vouchers
         cart_product_ids = list(all_product_ids)
-        cart_categories = list({prod_map[pid].category for pid in all_product_ids if pid in prod_map})
+        cart_categories = list(
+            {prod_map[pid].category for pid in all_product_ids if pid in prod_map}
+        )
         product_subtotals: dict[str, int] = {}
+        category_subtotals: dict[str, int] = {}
         for calc in sub_calcs:
-            for ci, primary, _sh, _mods, unit_price in calc["lines"]:
+            for ci, primary, second_half, _mods, unit_price in calc["lines"]:
+                line_total = unit_price * ci.quantity
                 pid_str = str(primary.id)
                 product_subtotals[pid_str] = (
-                    product_subtotals.get(pid_str, 0) + unit_price * ci.quantity
+                    product_subtotals.get(pid_str, 0) + line_total
+                )
+                if second_half is not None:
+                    sh_str = str(second_half.id)
+                    product_subtotals[sh_str] = (
+                        product_subtotals.get(sh_str, 0) + line_total
+                    )
+                cat_key = str(primary.category).upper()
+                category_subtotals[cat_key] = (
+                    category_subtotals.get(cat_key, 0) + line_total
                 )
 
         # 6. Compute & allocate Order Discount Voucher + Shipping/Freeship Voucher (dual-slot stacking)
@@ -351,10 +380,17 @@ def execute_checkout(
             shipping_voucher = platform_voucher
             platform_voucher = None
 
-        # Enforce dual-slot stacking rules (1 order-discount + 1 freeship, respecting is_stackable)
-        if platform_voucher is not None or shipping_voucher is not None:
+        # Enforce dual-slot stacking rules (1 order-discount + 1 freeship, respecting is_stackable across store vouchers too)
+        active_store_vouchers = [
+            c["store_voucher"] for c in sub_calcs if c["store_voucher"] is not None
+        ]
+        if platform_voucher is not None or shipping_voucher is not None or active_store_vouchers:
             try:
-                validate_voucher_stacking(platform_voucher, shipping_voucher)
+                validate_voucher_stacking(
+                    platform_voucher,
+                    shipping_voucher,
+                    store_vouchers=active_store_vouchers,
+                )
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
 
@@ -370,6 +406,7 @@ def execute_checkout(
                 product_ids=cart_product_ids,
                 categories=cart_categories,
                 product_subtotals=product_subtotals,
+                category_subtotals=category_subtotals,
             )
             if not p_ok:
                 code_err = (
@@ -545,6 +582,9 @@ def execute_checkout(
                         user_id=user.id,
                         order_id=order.id,
                         sub_order_id=sub_order.id,
+                        discount_amount=int(
+                            calc["store_discount"] + calc["store_shipping_subsidy"]
+                        ),
                     )
                 )
 

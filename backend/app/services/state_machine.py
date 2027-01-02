@@ -118,19 +118,20 @@ def restore_cancelled_sub_order_resources(
             .with_for_update()
             .execution_options(populate_existing=True)
         ).first()
-        if sv and sv.used_count > 0:
-            sv.used_count -= 1
-            session.add(sv)
-        store_usages = session.exec(
-            select(VoucherUsage).where(
-                VoucherUsage.voucher_id == sub_order.store_voucher_id,
-                VoucherUsage.sub_order_id == sub_order.id,
-                VoucherUsage.is_restored == False,  # noqa: E712
-            )
-        ).all()
-        for usage in store_usages:
-            usage.is_restored = True
-            session.add(usage)
+        if sv and sv.restore_on_cancel:
+            if sv.used_count > 0:
+                sv.used_count -= 1
+                session.add(sv)
+            store_usages = session.exec(
+                select(VoucherUsage).where(
+                    VoucherUsage.voucher_id == sub_order.store_voucher_id,
+                    VoucherUsage.sub_order_id == sub_order.id,
+                    VoucherUsage.is_restored == False,  # noqa: E712
+                )
+            ).all()
+            for usage in store_usages:
+                usage.is_restored = True
+                session.add(usage)
 
     # Refund platform & shipping vouchers if all sub-orders in the parent order are now CANCELLED
     voucher_ids_to_restore = [
@@ -503,11 +504,14 @@ def transition_sub_order_status(
 
         store = session.get(Store, sub_order.store_id)
         is_admin = actor.is_superuser or actor.role == UserRole.ADMIN
-        is_staff = actor.role in {
-            UserRole.STAFF,
-            UserRole.STORE_MANAGER,
-        }
+        is_global_staff = actor.role == UserRole.STAFF
+        is_branch_manager = (
+            actor.role == UserRole.STORE_MANAGER
+            and actor.managed_store_id is not None
+            and actor.managed_store_id == sub_order.store_id
+        )
         is_merchant_owner = store is not None and store.owner_id == actor.id
+        is_staff = is_global_staff or is_branch_manager
         is_customer_owner = order.customer_id == actor.id
 
         if not (is_admin or is_staff or is_merchant_owner or is_customer_owner):
@@ -576,6 +580,30 @@ def transition_sub_order_status(
         # Block accepting/fulfilling unpaid online orders
         if target in {OrderStatus.PREPARING, OrderStatus.PACKING, OrderStatus.DELIVERING}:
             ensure_order_paid_for_fulfillment(order)
+
+        previous_status = OrderStatus(sub_order.status)
+
+        # Atomic transactional BOM deduction/wastage under Order & SubOrder FOR UPDATE locks
+        from app.services.bom_service import (
+            deduct_bom_for_sub_order,
+            handle_bom_on_cancel,
+        )
+
+        if target == OrderStatus.PREPARING:
+            deduct_bom_for_sub_order(session, sub_order, actor_id=actor.id)
+        elif target == OrderStatus.CANCELLED:
+            was_already_prep = previous_status in {
+                OrderStatus.PREPARING,
+                OrderStatus.PACKING,
+                OrderStatus.DISPATCHING,
+                OrderStatus.DELIVERING,
+            }
+            handle_bom_on_cancel(
+                session,
+                sub_order,
+                actor_id=actor.id,
+                was_already_preparing=was_already_prep,
+            )
 
         sub_order.status = target
         sub_order.tracker_stage = resolved_stage.value

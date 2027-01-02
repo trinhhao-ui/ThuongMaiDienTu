@@ -91,6 +91,7 @@ def evaluate_voucher_eligibility(
     product_ids: list[uuid.UUID] | None = None,
     categories: list[str] | None = None,
     product_subtotals: dict[str, int] | None = None,
+    category_subtotals: dict[str, int] | None = None,
     now: datetime | None = None,
 ) -> tuple[bool, str | None, int]:
     """Evaluate ALL business rules for a voucher and return (eligible, reason, discount_amount)."""
@@ -183,8 +184,10 @@ def evaluate_voucher_eligibility(
         allowed_stores = {str(s) for s in voucher.applicable_store_ids}
         if store_id is None or str(store_id) not in allowed_stores:
             return False, "Voucher không áp dụng tại chi nhánh bạn đang chọn", 0
-    elif voucher.store_id is not None and store_id is not None and voucher.store_id != store_id:
-        return False, "Voucher không áp dụng tại chi nhánh bạn đang chọn", 0
+    elif voucher.store_id is not None and (
+        store_id is None or voucher.store_id != store_id
+    ):
+        return False, "Voucher chỉ áp dụng tại chi nhánh phát hành", 0
 
     # 7. Product & Category scope check
     eligible_subtotal = subtotal
@@ -202,8 +205,14 @@ def evaluate_voucher_eligibility(
     if voucher.applicable_categories:
         allowed_cats = {c.upper() for c in voucher.applicable_categories}
         cart_cats = {c.upper() for c in (categories or [])}
-        if not cart_cats.intersection(allowed_cats):
+        matched_cats = cart_cats.intersection(allowed_cats)
+        if not matched_cats:
             return False, "Voucher chỉ áp dụng cho danh mục món cụ thể chưa có trong giỏ", 0
+        if category_subtotals:
+            cat_eligible = sum(
+                int(category_subtotals.get(cat, 0)) for cat in matched_cats
+            )
+            eligible_subtotal = min(eligible_subtotal, cat_eligible)
 
     # 8. Min order amount check
     if subtotal < voucher.min_order_amount:
@@ -242,6 +251,8 @@ def evaluate_voucher_eligibility(
 def validate_voucher_stacking(
     discount_voucher: Voucher | None,
     shipping_voucher: Voucher | None,
+    *,
+    store_vouchers: list[Voucher] | None = None,
 ) -> None:
     """Enforce dual-slot stacking rules: max 1 order-discount + 1 freeship, respecting is_stackable."""
     if discount_voucher is not None and discount_voucher.discount_type == DiscountType.FREESHIP:
@@ -263,6 +274,19 @@ def validate_voucher_stacking(
             raise ValueError(
                 f"Voucher vận chuyển '{shipping_voucher.code}' không được phép kết hợp với voucher khác."
             )
+    if store_vouchers:
+        other_vouchers = [v for v in (discount_voucher, shipping_voucher) if v is not None]
+        if other_vouchers:
+            for sv in store_vouchers:
+                if not sv.is_stackable:
+                    raise ValueError(
+                        f"Voucher chi nhánh '{sv.code}' không được phép kết hợp với voucher toàn sàn."
+                    )
+                for ov in other_vouchers:
+                    if not ov.is_stackable:
+                        raise ValueError(
+                            f"Voucher '{ov.code}' không được phép kết hợp với voucher chi nhánh."
+                        )
 
 
 def recommend_best_voucher_combo(

@@ -1,26 +1,21 @@
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Any
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-from jwt.exceptions import InvalidTokenError
-from pydantic import ValidationError
 from sqlmodel import col, or_, select
 
 from app.api.deps import (
     ApprovedMerchantStoreDep,
     CurrentUser,
     MerchantStoreDep,
+    OptionalCurrentUser,
     SessionDep,
     require_roles,
 )
-from app.core import security
-from app.core.config import settings
 from app.models.enterprise import Notification
 from app.models.store import Store
-from app.models.user import TokenPayload, User, UserRole, get_datetime_utc
+from app.models.user import UserRole, get_datetime_utc
 from app.models.voucher import (
     CheckoutVoucherOption,
     CheckoutVoucherOptionsRequest,
@@ -46,43 +41,12 @@ from app.services.voucher_service import (
 
 router = APIRouter(tags=["vouchers"])
 
-_optional_oauth2 = OAuth2PasswordBearer(
-    tokenUrl=f"{settings.API_V1_STR}/login/access-token",
-    auto_error=False,
-)
-
-
-def _get_optional_user(
-    session: SessionDep,
-    token: Annotated[str | None, Depends(_optional_oauth2)] = None,
-) -> User | None:
-    if not token:
-        return None
-    try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-        )
-        td = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
-        return None
-    if not td.sub:
-        return None
-    try:
-        uid = uuid.UUID(td.sub)
-    except ValueError:
-        return None
-    user = session.get(User, uid)
-    return user if (user and user.is_active) else None
-
-
-OptionalUser = Annotated[User | None, Depends(_get_optional_user)]
-
 
 @router.get("/vouchers", response_model=VouchersPublic)
 def list_active_vouchers(
     session: SessionDep,
     scope: VoucherScope | None = None,
-    current_user: OptionalUser = None,
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
     """Return currently active, non-expired, non-exhausted vouchers visible to this user."""
     now = datetime.now(UTC)
@@ -94,15 +58,18 @@ def list_active_vouchers(
     )
     if scope is not None:
         stmt = stmt.where(Voucher.scope == scope)
+    public_clause = (col(Voucher.assigned_user_id).is_(None)) & (
+        col(Voucher.voucher_source) != "APOLOGY"
+    )
     if current_user is not None:
         stmt = stmt.where(
             or_(
-                col(Voucher.assigned_user_id).is_(None),
+                public_clause,
                 Voucher.assigned_user_id == current_user.id,
             )
         )
     else:
-        stmt = stmt.where(col(Voucher.assigned_user_id).is_(None))
+        stmt = stmt.where(public_clause)
     stmt = stmt.order_by(col(Voucher.created_at).desc())
     vouchers = session.exec(stmt).all()
     data = [VoucherPublic.model_validate(v) for v in vouchers]
@@ -112,20 +79,23 @@ def list_active_vouchers(
 @router.get("/vouchers/wallet", response_model=VoucherWalletPublic)
 def get_voucher_wallet(
     session: SessionDep,
-    current_user: OptionalUser = None,
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
     """Return full customer Voucher Wallet categorized into AVAILABLE, EXPIRING_SOON, USED, EXPIRED."""
     now = datetime.now(UTC)
     stmt = select(Voucher)
+    public_clause = (col(Voucher.assigned_user_id).is_(None)) & (
+        col(Voucher.voucher_source) != "APOLOGY"
+    )
     if current_user is not None:
         stmt = stmt.where(
             or_(
-                col(Voucher.assigned_user_id).is_(None),
+                public_clause,
                 Voucher.assigned_user_id == current_user.id,
             )
         )
     else:
-        stmt = stmt.where(col(Voucher.assigned_user_id).is_(None))
+        stmt = stmt.where(public_clause)
 
     vouchers = list(session.exec(stmt.order_by(col(Voucher.created_at).desc())).all())
     stores = {str(s.id): s.name for s in session.exec(select(Store)).all()}
@@ -152,6 +122,13 @@ def get_voucher_wallet(
     }
 
     for v in vouchers:
+        valid_from_utc = (
+            v.valid_from.replace(tzinfo=UTC)
+            if v.valid_from.tzinfo is None
+            else v.valid_from.astimezone(UTC)
+        )
+        if valid_from_utc > now:
+            continue
         used_me = used_by_me_map.get(v.id, 0)
         valid_to_utc = v.valid_to.replace(tzinfo=UTC) if v.valid_to.tzinfo is None else v.valid_to.astimezone(UTC)
         is_expired = (not v.is_active) or (not v.no_expiry and valid_to_utc < now)
@@ -209,19 +186,22 @@ def get_voucher_wallet(
 def get_checkout_voucher_options(
     body: CheckoutVoucherOptionsRequest,
     session: SessionDep,
-    current_user: OptionalUser = None,
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
     """Return separate Order-Discount & Shipping voucher lists with eligibility reasons + Auto-Best combo."""
     stmt = select(Voucher).where(Voucher.is_active == True)  # noqa: E712
+    public_clause = (col(Voucher.assigned_user_id).is_(None)) & (
+        col(Voucher.voucher_source) != "APOLOGY"
+    )
     if current_user is not None:
         stmt = stmt.where(
             or_(
-                col(Voucher.assigned_user_id).is_(None),
+                public_clause,
                 Voucher.assigned_user_id == current_user.id,
             )
         )
     else:
-        stmt = stmt.where(col(Voucher.assigned_user_id).is_(None))
+        stmt = stmt.where(public_clause)
     vouchers = list(session.exec(stmt.order_by(col(Voucher.created_at).desc())).all())
 
     discount_opts: list[CheckoutVoucherOption] = []
@@ -267,7 +247,7 @@ def get_checkout_voucher_options(
 def preview_voucher(
     session: SessionDep,
     body: VoucherPreviewRequest,
-    current_user: OptionalUser = None,
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
     voucher = session.exec(
         select(Voucher).where(Voucher.code == body.code.strip().upper())
@@ -506,7 +486,12 @@ def merchant_update_store_voucher(
     ):
         raise HTTPException(status_code=404, detail="Store voucher not found")
     update_data = body.model_dump(exclude_unset=True)
-    if "usage_limit" in update_data and update_data["usage_limit"] < voucher.used_count:
+    eff_unlimited = update_data.get("unlimited_usage", voucher.unlimited_usage)
+    if (
+        not eff_unlimited
+        and update_data.get("usage_limit") is not None
+        and update_data["usage_limit"] < voucher.used_count
+    ):
         raise HTTPException(
             status_code=400, detail="usage_limit cannot be less than used_count"
         )

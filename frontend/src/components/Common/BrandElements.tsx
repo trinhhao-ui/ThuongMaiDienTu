@@ -15,7 +15,11 @@ export function FreshlyBakedSeal({
       className={`relative inline-flex items-center justify-center select-none ${className}`}
       aria-hidden="true"
     >
-      <svg viewBox="0 0 120 120" className="uno-stamp-spin h-full w-full">
+      <svg
+        viewBox="0 0 120 120"
+        className="uno-stamp-spin h-full w-full"
+        aria-hidden="true"
+      >
         <defs>
           <path
             id="uno-seal-circle"

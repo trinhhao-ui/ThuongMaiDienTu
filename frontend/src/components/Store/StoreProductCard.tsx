@@ -18,7 +18,7 @@ export function InstantProductCard({
   storeOpen,
   onConfigure,
   isInternalRole = false,
-  managePath = "/merchant",
+  managePath = "/admin",
 }: {
   product: ProductPublic
   storeOpen: boolean
@@ -91,7 +91,7 @@ export function StandardProductCard({
   isAdding,
   onAdd,
   isInternalRole = false,
-  managePath = "/merchant",
+  managePath = "/admin",
 }: {
   product: ProductPublic
   isAdding: boolean

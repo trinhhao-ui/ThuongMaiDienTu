@@ -45,7 +45,7 @@ export function PizzaVideoStrip() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {videos.map((v) => {
           const isPlaying = playingId === v.id
-          const hasRealMp4 = Boolean(v.video_url && v.video_url.endsWith(".mp4"))
+          const hasRealMp4 = Boolean(v.video_url?.endsWith(".mp4"))
           return (
             <Card
               key={v.id}

@@ -10,7 +10,6 @@ import {
   Star,
   Trash2,
   Upload,
-  X,
 } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
@@ -24,6 +23,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 
@@ -155,6 +161,7 @@ export function AdminBomTab() {
       toast.success("Đã xóa dòng công thức BOM")
       qc.invalidateQueries({ queryKey: ["admin-bom-recipes"] })
     },
+    onError: (e: Error) => toast.error(e.message || "Xóa công thức thất bại"),
   })
 
   return (
@@ -774,37 +781,32 @@ export function AdminMediaGovernanceTab() {
         )}
       </CardContent>
 
-      {previewItem && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-          onClick={() => setPreviewItem(null)}
-        >
-          <div
-            className="relative max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b px-4 py-3">
-              <div>
-                <h4 className="font-bold text-[#241B18]">{previewItem.name}</h4>
-                <p className="text-xs text-stone-500">{previewItem.meta}</p>
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="ghost"
-                onClick={() => setPreviewItem(null)}
-              >
-                <X className="size-4" />
-              </Button>
-            </div>
-            <img
-              src={previewItem.url}
-              alt={previewItem.name}
-              className="max-h-[75vh] w-full bg-stone-100 object-contain"
-            />
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={Boolean(previewItem)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewItem(null)
+        }}
+      >
+        <DialogContent className="max-w-2xl overflow-hidden p-0">
+          {previewItem && (
+            <>
+              <DialogHeader className="border-b px-4 py-3 text-left">
+                <DialogTitle className="font-bold text-[#241B18]">
+                  {previewItem.name}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-stone-500">
+                  {previewItem.meta}
+                </DialogDescription>
+              </DialogHeader>
+              <img
+                src={previewItem.url}
+                alt={previewItem.name}
+                className="max-h-[75vh] w-full bg-stone-100 object-contain"
+              />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </Card>
   )
 }

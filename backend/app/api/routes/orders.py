@@ -39,10 +39,6 @@ from app.models.review import Review
 from app.models.shipping import Shipment, ShipmentPublic
 from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
-from app.services.bom_service import (
-    deduct_bom_for_sub_order,
-    handle_bom_on_cancel,
-)
 from app.services.cart_service import (
     add_item_to_cart,
     build_cart_public,
@@ -319,11 +315,26 @@ def get_my_order(
     current_user: CurrentUser,
 ) -> Any:
     order = session.get(Order, order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found")
     is_admin_or_staff = current_user.is_superuser or current_user.role in {
         UserRole.ADMIN,
         UserRole.STAFF,
     }
-    if not order or (order.customer_id != current_user.id and not is_admin_or_staff):
+    is_branch_mgr_owner = False
+    if current_user.role == UserRole.STORE_MANAGER and not current_user.is_superuser:
+        scoped_sid = resolve_scoped_store_id(current_user)
+        if scoped_sid is not None:
+            has_branch_sub = session.exec(
+                select(SubOrder.id).where(
+                    SubOrder.order_id == order.id,
+                    SubOrder.store_id == scoped_sid,
+                )
+            ).first()
+            is_branch_mgr_owner = has_branch_sub is not None
+    if order.customer_id != current_user.id and not (
+        is_admin_or_staff or is_branch_mgr_owner
+    ):
         raise HTTPException(status_code=404, detail="Order not found")
     return _build_order_public(session, order)
 
@@ -426,10 +437,11 @@ def reorder_sub_order(
                 current_user.id,
                 CartItemAdd(
                     product_id=item.product_id,
+                    store_id=sub_order.store_id,
                     second_half_product_id=item.second_half_product_id,
                     quantity=item.quantity,
                     selected_modifier_ids=valid_mod_ids,
-                    replace_cart=(added_count == 0 and cart_type == CartType.INSTANT),
+                    replace_cart=(added_count == 0),
                 ),
             )
             added_count += 1
@@ -561,19 +573,6 @@ def staff_update_sub_order_status(
             status_code=403,
             detail="STORE_MANAGER chỉ được phép thao tác đơn hàng thuộc chi nhánh mình quản lý.",
         )
-
-    prev_status = sub_order.status
-    # BOM auto-deduction when entering PREPARING (atomic & idempotent)
-    if body.status == OrderStatus.PREPARING:
-        deduct_bom_for_sub_order(session, sub_order, current_user.id)
-    elif body.status == OrderStatus.CANCELLED:
-        was_prep = prev_status in {
-            OrderStatus.PREPARING,
-            OrderStatus.PACKING,
-            OrderStatus.DISPATCHING,
-            OrderStatus.DELIVERING,
-        }
-        handle_bom_on_cancel(session, sub_order, current_user.id, was_prep)
 
     updated = transition_sub_order_status(
         session,

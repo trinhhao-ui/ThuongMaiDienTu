@@ -382,6 +382,7 @@ class DriverCreate(SQLModel):
     full_name: str = Field(min_length=1, max_length=120)
     phone: str = Field(min_length=8, max_length=20)
     vehicle_plate: str = Field(min_length=3, max_length=30)
+    store_id: uuid.UUID | None = None
 
 
 class DriverAssignRequest(SQLModel):

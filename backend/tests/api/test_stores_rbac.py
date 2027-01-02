@@ -81,7 +81,7 @@ def test_rbac_customer_forbidden_on_merchant_and_admin_routes(
 def test_store_approval_flow_and_public_filtering(
     client: TestClient, db: Session
 ) -> None:
-    _, merchant_headers = _create_user_and_headers(client, db, UserRole.MERCHANT)
+    _, merchant_headers = _create_user_and_headers(client, db, UserRole.STORE_MANAGER)
     _, admin_headers = _create_user_and_headers(client, db, UserRole.ADMIN)
 
     # 1. Merchant registers a new store -> starts as PENDING

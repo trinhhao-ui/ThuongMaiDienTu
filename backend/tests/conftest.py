@@ -2,59 +2,29 @@ from collections.abc import Generator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import Session, delete
+from sqlalchemy import text
+from sqlmodel import Session
 
 from app.core.config import settings
 from app.core.db import engine, init_db
 from app.core.middleware import rate_limiter
 from app.main import app
-from app.models import (
-    Cart,
-    CartItem,
-    CheckoutIdempotency,
-    Modifier,
-    ModifierGroup,
-    Order,
-    OrderItem,
-    OrderItemModifier,
-    PaymentLog,
-    Product,
-    RefundRecord,
-    Review,
-    Shipment,
-    ShipmentWebhookLog,
-    Store,
-    SubOrder,
-    User,
-    UserAddress,
-    Voucher,
-    VoucherUsage,
-)
 from tests.utils.user import authentication_token_from_email
 from tests.utils.utils import get_superuser_token_headers
 
 
 def _cleanup_all_tables(session: Session) -> None:
-    session.execute(delete(RefundRecord))
-    session.execute(delete(CheckoutIdempotency))
-    session.execute(delete(VoucherUsage))
-    session.execute(delete(ShipmentWebhookLog))
-    session.execute(delete(Shipment))
-    session.execute(delete(Review))
-    session.execute(delete(PaymentLog))
-    session.execute(delete(OrderItemModifier))
-    session.execute(delete(OrderItem))
-    session.execute(delete(SubOrder))
-    session.execute(delete(Order))
-    session.execute(delete(CartItem))
-    session.execute(delete(Cart))
-    session.execute(delete(Voucher))
-    session.execute(delete(Modifier))
-    session.execute(delete(ModifierGroup))
-    session.execute(delete(Product))
-    session.execute(delete(Store))
-    session.execute(delete(UserAddress))
-    session.execute(delete(User))
+    rows = session.execute(
+        text(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename != 'alembic_version'"
+        )
+    ).all()
+    table_names = [f'"{r[0]}"' for r in rows]
+    if table_names:
+        session.execute(
+            text(f"TRUNCATE TABLE {', '.join(table_names)} RESTART IDENTITY CASCADE")
+        )
     session.commit()
 
 

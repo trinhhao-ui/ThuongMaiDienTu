@@ -12,6 +12,7 @@ from sqlmodel import Session, col, func, select
 from app.core.config import settings
 from app.models.cart import CartItem
 from app.models.catalog import FulfillmentType, Modifier, ModifierGroup, Product
+from app.models.ingredient import Ingredient as BuilderIngredient
 from app.models.order import CheckoutRequest, DeliveryMode, Order, OrderStatus, SubOrder
 from app.models.store import Store
 from app.models.user import User, UserAddress
@@ -21,7 +22,7 @@ from app.services.pricing import (
     validate_modifier_selection,
 )
 from app.services.shipping_service import quote_shipping_fee
-from app.services.voucher_service import calculate_discount
+from app.services.voucher_service import evaluate_voucher_eligibility
 
 
 def generate_txn_ref() -> str:
@@ -158,7 +159,43 @@ def build_configured_lines_by_store(
                 status_code=400, detail="Second half product is no longer available"
             )
         if ci.custom_config and ci.custom_config.get("is_custom_builder"):
-            unit_price = int(ci.custom_config.get("unit_price", primary.base_price))
+            # Recompute live custom pizza price & availability from BuilderIngredient table
+            size_code = str(ci.custom_config.get("size", "M")).upper()
+            size_prices = {"S": 0, "M": 35_000, "L": 70_000}
+            size_price = size_prices.get(size_code, 35_000)
+            raw_ings = ci.custom_config.get("ingredients") or []
+            ing_uuids: list[uuid.UUID] = []
+            for entry in raw_ings:
+                raw_id = entry.get("id") if isinstance(entry, dict) else None
+                if raw_id:
+                    try:
+                        ing_uuids.append(uuid.UUID(str(raw_id)))
+                    except ValueError:
+                        raise HTTPException(
+                            status_code=400, detail="Invalid custom pizza ingredient ID"
+                        )
+            live_ings = (
+                list(
+                    session.exec(
+                        select(BuilderIngredient).where(
+                            col(BuilderIngredient.id).in_(ing_uuids)
+                        )
+                    ).all()
+                )
+                if ing_uuids
+                else []
+            )
+            live_map = {ing.id: ing for ing in live_ings}
+            ing_total = 0
+            for iid in ing_uuids:
+                live_ing = live_map.get(iid)
+                if not live_ing or not live_ing.is_available:
+                    raise HTTPException(
+                        status_code=409,
+                        detail="Một số nguyên liệu trong pizza tự tạo hiện không còn phục vụ.",
+                    )
+                ing_total += int(live_ing.price)
+            unit_price = 89_000 + size_price + ing_total
             target_sid = forced_store_id or primary.store_id
             items_by_store[target_sid].append(
                 (ci, primary, None, [], unit_price)
@@ -236,18 +273,50 @@ def compute_sub_order_calculation(
                 status_code=400,
                 detail=f"Voucher '{store_voucher_code}' does not apply to store '{store.name}'",
             )
-        if store_voucher.used_count >= store_voucher.usage_limit:
+        store_pids: list[uuid.UUID] = []
+        store_cats: set[str] = set()
+        store_prod_subtotals: dict[str, int] = {}
+        store_cat_subtotals: dict[str, int] = {}
+        for ci, primary, second_half, _mods, unit_price in store_lines:
+            lt = unit_price * ci.quantity
+            store_pids.append(primary.id)
+            store_prod_subtotals[str(primary.id)] = (
+                store_prod_subtotals.get(str(primary.id), 0) + lt
+            )
+            if second_half is not None:
+                store_pids.append(second_half.id)
+                store_prod_subtotals[str(second_half.id)] = (
+                    store_prod_subtotals.get(str(second_half.id), 0) + lt
+                )
+            ck = str(primary.category).upper()
+            store_cats.add(ck)
+            store_cat_subtotals[ck] = store_cat_subtotals.get(ck, 0) + lt
+
+        sv_ok, sv_reason, raw_disc = evaluate_voucher_eligibility(
+            session,
+            store_voucher,
+            subtotal=subtotal,
+            shipping_fee=shipping_fee,
+            user_id=user_id,
+            store_id=store.id,
+            delivery_mode=delivery_mode.value,
+            product_ids=store_pids,
+            categories=list(store_cats),
+            product_subtotals=store_prod_subtotals,
+            category_subtotals=store_cat_subtotals,
+        )
+        if not sv_ok:
+            low_reason = (sv_reason or "").lower()
+            code_err = (
+                status.HTTP_409_CONFLICT
+                if ("hết" in low_reason and "lượt" in low_reason)
+                or "giới hạn" in low_reason
+                else status.HTTP_400_BAD_REQUEST
+            )
             raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Voucher '{store_voucher_code}' has reached its usage limit",
+                status_code=code_err,
+                detail=sv_reason or f"Voucher '{store_voucher_code}' không hợp lệ",
             )
-        check_voucher_per_user_limit(session, store_voucher, user_id)
-        try:
-            raw_disc = calculate_discount(
-                store_voucher, subtotal=subtotal, shipping_fee=shipping_fee
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
 
         if store_voucher.discount_type == DiscountType.FREESHIP:
             store_shipping_subsidy = min(raw_disc, shipping_fee)

@@ -92,7 +92,24 @@ interface VoucherFormState {
   assigned_user_id: string
   applicable_store_ids: string[]
   applicable_delivery_modes: string[]
-  voucher_source: "CAMPAIGN" | "APOLOGY" | "APPRECIATION" | "PERSONAL"
+  voucher_source: "CAMPAIGN" | "APOLOGY" | "APPRECIATION" | "LOYALTY"
+}
+
+const formatAxiosError = (err: unknown, fallback: string): string => {
+  if (!(err instanceof AxiosError)) return fallback
+  const detail = (err.response?.data as { detail?: unknown })?.detail
+  if (typeof detail === "string" && detail.trim()) return detail
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) =>
+        item && typeof item === "object" && "msg" in item
+          ? String((item as { msg?: unknown }).msg ?? "")
+          : "",
+      )
+      .filter(Boolean)
+    if (msgs.length > 0) return msgs.join("; ")
+  }
+  return fallback
 }
 
 const toLocalDatetimeInput = (d: Date) => {
@@ -140,7 +157,7 @@ const SOURCE_LABELS: Record<string, string> = {
   CAMPAIGN: "Chiến dịch khuyến mãi",
   APOLOGY: "Voucher xin lỗi (CSKH)",
   APPRECIATION: "Voucher tri ân",
-  PERSONAL: "Ưu đãi cá nhân",
+  LOYALTY: "Đổi điểm tích lũy",
 }
 
 export function AdminVouchersTab({
@@ -183,11 +200,9 @@ export function AdminVouchersTab({
       setForm(createInitialForm())
     },
     onError: (err) => {
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Không thể lưu voucher. Vui lòng kiểm tra lại.")
+      toast.error(
+        formatAxiosError(err, "Không thể lưu voucher. Vui lòng kiểm tra lại."),
+      )
     },
   })
 
@@ -201,11 +216,9 @@ export function AdminVouchersTab({
       toast.success("Đã xóa voucher!")
     },
     onError: (err) => {
-      const detail =
-        err instanceof AxiosError
-          ? (err.response?.data as { detail?: string })?.detail
-          : undefined
-      toast.error(detail || "Không thể xóa voucher đã phát sinh lượt dùng")
+      toast.error(
+        formatAxiosError(err, "Không thể xóa voucher đã phát sinh lượt dùng"),
+      )
     },
   })
 
@@ -283,7 +296,7 @@ export function AdminVouchersTab({
         ? 0
         : Math.max(0, Math.round(Number(form.min_order_amount) || 0)),
       max_discount:
-        form.discount_type === "FIXED" || form.no_max_discount
+        form.discount_type !== "PERCENT" || form.no_max_discount
           ? null
           : Math.max(1000, Math.round(Number(form.max_discount) || 0)),
       usage_limit: form.unlimited_usage
@@ -450,8 +463,9 @@ export function AdminVouchersTab({
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Loại voucher</Label>
               <select
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60"
                 value={form.discount_type}
+                disabled={isEditing}
                 onChange={(e) =>
                   setForm({
                     ...form,
@@ -638,8 +652,9 @@ export function AdminVouchersTab({
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Nguồn phát hành</Label>
               <select
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border bg-background px-3 py-2 text-sm disabled:opacity-60"
                 value={form.voucher_source}
+                disabled={isEditing}
                 onChange={(e) =>
                   setForm({
                     ...form,
@@ -651,7 +666,7 @@ export function AdminVouchersTab({
                 <option value="CAMPAIGN">Chiến dịch khuyến mãi</option>
                 <option value="APOLOGY">Voucher xin lỗi CSKH</option>
                 <option value="APPRECIATION">Voucher tri ân</option>
-                <option value="PERSONAL">Ưu đãi cá nhân</option>
+                <option value="LOYALTY">Đổi điểm tích lũy</option>
               </select>
             </div>
           </div>

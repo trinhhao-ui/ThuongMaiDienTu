@@ -23,7 +23,7 @@ from app.models.user import Message, UserRole
 
 router = APIRouter(prefix="/ingredients", tags=["ingredients"])
 
-UPLOADS_ROOT = Path(__file__).resolve().parents[2] / "uploads" / "ingredients"
+UPLOADS_ROOT = Path(__file__).resolve().parents[3] / "uploads" / "ingredients"
 THUMBS_DIR = UPLOADS_ROOT / "thumbs"
 LAYERS_DIR = UPLOADS_ROOT / "layers"
 
@@ -189,7 +189,7 @@ def list_ingredients(
 @router.post(
     "/upload-image",
     response_model=IngredientImageUploadResponse,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 async def upload_ingredient_image(
     file: UploadFile = File(...),
@@ -270,7 +270,7 @@ async def upload_ingredient_image(
 @router.post(
     "/",
     response_model=IngredientPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def create_ingredient(
     payload: IngredientCreate,
@@ -286,7 +286,7 @@ def create_ingredient(
 @router.patch(
     "/{ingredient_id}",
     response_model=IngredientPublic,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def update_ingredient(
     ingredient_id: uuid.UUID,
@@ -307,7 +307,7 @@ def update_ingredient(
 @router.delete(
     "/{ingredient_id}",
     response_model=Message,
-    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
 )
 def delete_ingredient(
     ingredient_id: uuid.UUID,

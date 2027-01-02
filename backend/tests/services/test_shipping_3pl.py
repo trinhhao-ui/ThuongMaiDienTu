@@ -43,7 +43,7 @@ def _setup_merchant_and_customer(
     m_email, m_pass = random_email(), "Password123!"
     merchant = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m_email, password=m_pass, role=UserRole.STORE_MANAGER),
     )
     m_headers = user_authentication_headers(client=client, email=m_email, password=m_pass)
 
@@ -160,7 +160,9 @@ def test_instant_dispatch_ahamove_and_idempotent_webhook_lifecycle(
     db.commit()
     db.refresh(pizza)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -286,7 +288,9 @@ def test_standard_dispatch_ghn_and_webhook_cancel_restores_stock_plus_mock_sim(
     db.commit()
     db.refresh(kit)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=kit.id, quantity=2))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=kit.id, quantity=2, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -466,7 +470,9 @@ def test_webhook_prevents_terminal_regression_and_redacts_pii_and_parses_ghn_rea
     }
 
     # 1. INSTANT AhaMove: DELIVERED must never regress to PICKED_UP or CANCELLED
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
     order1 = execute_checkout(
         db,
         customer,
@@ -535,7 +541,9 @@ def test_webhook_prevents_terminal_regression_and_redacts_pii_and_parses_ghn_rea
     assert so1_after is not None and so1_after.status == OrderStatus.COMPLETED
 
     # 2. STANDARD GHN PascalCase cancel webhook: parses Reason, redacts PII, blocks late DELIVERED
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=kit.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=kit.id, quantity=1, store_id=store.id)
+    )
     order2 = execute_checkout(
         db,
         customer,
@@ -617,7 +625,9 @@ def test_concurrent_duplicate_ghn_pascalcase_webhooks_idempotency(
     db.commit()
     db.refresh(kit)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=kit.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=kit.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -687,7 +697,7 @@ def test_multistore_cod_order_settled_when_sibling_cancelled_and_other_completed
     m2_email, m2_pass = random_email(), "Password123!"
     m2 = crud.create_user(
         session=db,
-        user_create=UserCreate(email=m2_email, password=m2_pass, role=UserRole.MERCHANT),
+        user_create=UserCreate(email=m2_email, password=m2_pass, role=UserRole.STORE_MANAGER),
     )
     m2_headers = user_authentication_headers(client=client, email=m2_email, password=m2_pass)
     store2 = Store(
@@ -731,20 +741,48 @@ def test_multistore_cod_order_settled_when_sibling_cancelled_and_other_completed
     }
 
     # Case A: Cancel SubOrder 1 first, then deliver SubOrder 2 via GHN webhook -> PAID
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p2.id, quantity=1))
-    order_a = execute_checkout(
-        db,
-        customer,
-        CheckoutRequest(
-            fulfillment_type=FulfillmentType.STANDARD,
-            payment_method=PaymentMethod.COD,
-            shipping_address=addr,
-        ),
+    order_a = Order(
+        customer_id=customer.id,
+        fulfillment_type=FulfillmentType.STANDARD,
+        payment_method=PaymentMethod.COD,
+        payment_status=PaymentStatus.UNPAID,
+        payment_txn_ref=f"CODA{random_lower_string()[:10].upper()}",
+        shipping_address_snapshot=addr,
+        subtotal=210_000,
+        shipping_fee=55_000,
+        grand_total=265_000,
     )
-    subs_a = db.exec(select(SubOrder).where(SubOrder.order_id == order_a.id)).all()
-    so_a1 = next(s for s in subs_a if s.store_id == store1.id)
-    so_a2 = next(s for s in subs_a if s.store_id == store2.id)
+    db.add(order_a)
+    db.flush()
+    so_a1 = SubOrder(
+        order_id=order_a.id,
+        store_id=store1.id,
+        status=OrderStatus.PENDING,
+        subtotal=90_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=0.15,
+        customer_paid=115_000,
+        platform_fee=13_500,
+        merchant_payout=76_500,
+    )
+    so_a2 = SubOrder(
+        order_id=order_a.id,
+        store_id=store2.id,
+        status=OrderStatus.PENDING,
+        subtotal=120_000,
+        original_shipping_fee=30_000,
+        shipping_fee=30_000,
+        commission_rate_snapshot=0.15,
+        customer_paid=150_000,
+        platform_fee=18_000,
+        merchant_payout=102_000,
+    )
+    db.add_all([so_a1, so_a2])
+    db.commit()
+    db.refresh(order_a)
+    db.refresh(so_a1)
+    db.refresh(so_a2)
 
     assert (
         client.post(
@@ -776,20 +814,48 @@ def test_multistore_cod_order_settled_when_sibling_cancelled_and_other_completed
     assert oa_refreshed is not None and oa_refreshed.payment_status == PaymentStatus.PAID
 
     # Case B: Complete SubOrder 1 manually first (still UNPAID), then cancel SubOrder 2 -> PAID
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p1.id, quantity=1))
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p2.id, quantity=1))
-    order_b = execute_checkout(
-        db,
-        customer,
-        CheckoutRequest(
-            fulfillment_type=FulfillmentType.STANDARD,
-            payment_method=PaymentMethod.COD,
-            shipping_address=addr,
-        ),
+    order_b = Order(
+        customer_id=customer.id,
+        fulfillment_type=FulfillmentType.STANDARD,
+        payment_method=PaymentMethod.COD,
+        payment_status=PaymentStatus.UNPAID,
+        payment_txn_ref=f"CODB{random_lower_string()[:10].upper()}",
+        shipping_address_snapshot=addr,
+        subtotal=210_000,
+        shipping_fee=55_000,
+        grand_total=265_000,
     )
-    subs_b = db.exec(select(SubOrder).where(SubOrder.order_id == order_b.id)).all()
-    so_b1 = next(s for s in subs_b if s.store_id == store1.id)
-    so_b2 = next(s for s in subs_b if s.store_id == store2.id)
+    db.add(order_b)
+    db.flush()
+    so_b1 = SubOrder(
+        order_id=order_b.id,
+        store_id=store1.id,
+        status=OrderStatus.PENDING,
+        subtotal=90_000,
+        original_shipping_fee=25_000,
+        shipping_fee=25_000,
+        commission_rate_snapshot=0.15,
+        customer_paid=115_000,
+        platform_fee=13_500,
+        merchant_payout=76_500,
+    )
+    so_b2 = SubOrder(
+        order_id=order_b.id,
+        store_id=store2.id,
+        status=OrderStatus.PENDING,
+        subtotal=120_000,
+        original_shipping_fee=30_000,
+        shipping_fee=30_000,
+        commission_rate_snapshot=0.15,
+        customer_paid=150_000,
+        platform_fee=18_000,
+        merchant_payout=102_000,
+    )
+    db.add_all([so_b1, so_b2])
+    db.commit()
+    db.refresh(order_b)
+    db.refresh(so_b1)
+    db.refresh(so_b2)
 
     for st in ("PACKING", "DELIVERING", "COMPLETED"):
         assert (
@@ -817,7 +883,9 @@ def test_multistore_cod_order_settled_when_sibling_cancelled_and_other_completed
     assert ob_final is not None and ob_final.payment_status == PaymentStatus.PAID
 
     # Case C: Cancel ALL sub-orders -> must stay UNPAID
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=p1.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=p1.id, quantity=1, store_id=store1.id)
+    )
     order_c = execute_checkout(
         db,
         customer,

@@ -164,7 +164,7 @@ def test_csp_header_safe_email_rendering_and_input_validators(
     assert r_bad_phone.status_code == 422
 
     # Backend rejects javascript: scheme in product image_url
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     _new_store(db, merchant)
     r_bad_img = client.post(
         f"{settings.API_V1_STR}/merchant/products",
@@ -183,7 +183,7 @@ def test_ghn_return_maps_to_delivery_failed_and_merchant_can_cancel_failed_deliv
     client: TestClient, db: Session
 ) -> None:
     """GHN 'return' (in-transit) maps to DELIVERY_FAILED without premature restock; merchant can cancel DELIVERING only after DELIVERY_FAILED."""
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     store = _new_store(db, merchant)
     prod = Product(
         store_id=store.id,
@@ -202,7 +202,7 @@ def test_ghn_return_maps_to_delivery_failed_and_merchant_can_cancel_failed_deliv
         client.post(
             f"{settings.API_V1_STR}/carts/items",
             headers=b_hdr,
-            json={"product_id": str(prod.id), "quantity": 1},
+            json={"product_id": str(prod.id), "store_id": str(store.id), "quantity": 1},
         ).status_code
         == 200
     )
@@ -273,7 +273,7 @@ def test_half_and_half_rejects_same_product_for_both_halves(
     client: TestClient, db: Session
 ) -> None:
     """Half-and-Half must require two distinct pizza flavors."""
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     store = _new_store(db, merchant)
     pizza = Product(
         store_id=store.id,
@@ -292,6 +292,7 @@ def test_half_and_half_rejects_same_product_for_both_halves(
         headers=b_hdr,
         json={
             "product_id": str(pizza.id),
+            "store_id": str(store.id),
             "second_half_product_id": str(pizza.id),
             "quantity": 1,
         },
@@ -304,7 +305,7 @@ def test_soft_delete_customer_erases_addresses_and_scrubs_order_pii(
     client: TestClient, db: Session
 ) -> None:
     """NĐ 13/2023 Điều 16: deleting a customer with order history must delete UserAddress rows and scrub PII from Order.shipping_address_snapshot."""
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     store = _new_store(db, merchant)
     prod = Product(
         store_id=store.id,
@@ -337,7 +338,7 @@ def test_soft_delete_customer_erases_addresses_and_scrubs_order_pii(
         client.post(
             f"{settings.API_V1_STR}/carts/items",
             headers=b_hdr,
-            json={"product_id": str(prod.id), "quantity": 1},
+            json={"product_id": str(prod.id), "store_id": str(store.id), "quantity": 1},
         ).status_code
         == 200
     )
@@ -393,7 +394,7 @@ def test_delete_merchant_blocks_active_store_orders_and_suspends_store_after_com
     client: TestClient, db: Session
 ) -> None:
     """Merchant with active store SubOrders cannot delete account (409); after orders end, deletion suspends their store."""
-    merchant, m_hdr = _new_user(client, db, UserRole.MERCHANT)
+    merchant, m_hdr = _new_user(client, db, UserRole.STORE_MANAGER)
     store = _new_store(db, merchant, name="Merchant Delete Test")
     prod = Product(
         store_id=store.id,
@@ -410,7 +411,7 @@ def test_delete_merchant_blocks_active_store_orders_and_suspends_store_after_com
         client.post(
             f"{settings.API_V1_STR}/carts/items",
             headers=b_hdr,
-            json={"product_id": str(prod.id), "quantity": 1},
+            json={"product_id": str(prod.id), "store_id": str(store.id), "quantity": 1},
         ).status_code
         == 200
     )
@@ -453,7 +454,7 @@ def test_semantic_search_filters_out_negated_spicy_products(
     client: TestClient, db: Session
 ) -> None:
     """Query 'pizza không cay' must exclude spicy/chili/diavola pizzas while keeping mild Margherita."""
-    merchant, _ = _new_user(client, db, UserRole.MERCHANT)
+    merchant, _ = _new_user(client, db, UserRole.STORE_MANAGER)
     store = _new_store(db, merchant, name="AI Negation Pizzeria")
 
     items = [

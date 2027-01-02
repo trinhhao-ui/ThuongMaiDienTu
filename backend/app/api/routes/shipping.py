@@ -166,12 +166,18 @@ def simulate_mock_shipping_event(
 
     store = session.get(Store, sub_order.store_id)
     is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
+    is_branch_manager = (
+        store is not None
+        and current_user.role == UserRole.STORE_MANAGER
+        and current_user.managed_store_id == store.id
+        and store.status == StoreStatus.APPROVED
+    )
     is_merchant_owner = (
         store is not None
         and store.owner_id == current_user.id
         and store.status == StoreStatus.APPROVED
     )
-    if not (is_admin or is_merchant_owner):
+    if not (is_admin or is_branch_manager or is_merchant_owner):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only an approved store merchant or an admin can simulate carrier webhooks",

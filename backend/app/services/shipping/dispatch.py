@@ -78,8 +78,13 @@ def dispatch_sub_order_to_carrier(
             raise HTTPException(status_code=404, detail="Store not found")
 
         is_admin = actor.is_superuser or actor.role == UserRole.ADMIN
+        is_branch_manager = (
+            actor.role == UserRole.STORE_MANAGER
+            and actor.managed_store_id is not None
+            and actor.managed_store_id == store.id
+        )
         is_merchant_owner = store.owner_id == actor.id
-        if not (is_admin or is_merchant_owner):
+        if not (is_admin or is_branch_manager or is_merchant_owner):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized to dispatch this sub-order",

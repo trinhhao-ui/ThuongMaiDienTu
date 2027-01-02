@@ -97,6 +97,7 @@ class CartItemPublic(SQLModel):
     store_id: uuid.UUID
     store_name: str
     product_name: str
+    product_category: str | None = None
     product_image_url: str | None = None
     second_half_product_id: uuid.UUID | None = None
     second_half_product_name: str | None = None

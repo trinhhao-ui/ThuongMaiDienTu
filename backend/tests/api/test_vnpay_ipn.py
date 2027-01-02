@@ -24,7 +24,7 @@ def _create_vnpay_order(client: TestClient, db: Session) -> tuple[Order, dict[st
     merchant = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     c_email, c_pass = random_email(), random_lower_string()
@@ -55,7 +55,9 @@ def _create_vnpay_order(client: TestClient, db: Session) -> tuple[Order, dict[st
     db.commit()
     db.refresh(pizza)
 
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
     order = execute_checkout(
         db,
         customer,
@@ -164,7 +166,7 @@ def test_mock_payment_endpoint_respects_feature_flag(
     merchant = crud.create_user(
         session=db,
         user_create=UserCreate(
-            email=random_email(), password=random_lower_string(), role=UserRole.MERCHANT
+            email=random_email(), password=random_lower_string(), role=UserRole.STORE_MANAGER
         ),
     )
     c_email, c_pass = random_email(), random_lower_string()
@@ -193,7 +195,9 @@ def test_mock_payment_endpoint_respects_feature_flag(
     db.add(pizza)
     db.commit()
     db.refresh(pizza)
-    add_item_to_cart(db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1))
+    add_item_to_cart(
+        db, customer.id, CartItemAdd(product_id=pizza.id, quantity=1, store_id=store.id)
+    )
     with patch("app.core.config.settings.ENABLE_MOCK_PAYMENT", True):
         order = execute_checkout(
             db,

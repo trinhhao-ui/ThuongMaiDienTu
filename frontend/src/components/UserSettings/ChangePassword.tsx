@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod"
-import { useMutation } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { KeyRound, ShieldCheck } from "lucide-react"
 import { useForm } from "react-hook-form"
 import { z } from "zod"
@@ -48,6 +48,7 @@ const formSchema = z
 type FormData = z.infer<typeof formSchema>
 
 const ChangePassword = () => {
+  const queryClient = useQueryClient()
   const { showSuccessToast, showErrorToast } = useCustomToast()
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
@@ -64,8 +65,13 @@ const ChangePassword = () => {
     mutationFn: (data: UpdatePassword) =>
       UsersService.updatePasswordMe({ body: data }),
     onSuccess: () => {
-      showSuccessToast("Đã đổi mật khẩu thành công!")
+      showSuccessToast(
+        "Đã đổi mật khẩu thành công! Vui lòng đăng nhập lại với mật khẩu mới.",
+      )
       form.reset()
+      localStorage.removeItem("access_token")
+      queryClient.clear()
+      window.location.href = "/login"
     },
     onError: handleError.bind(showErrorToast),
   })

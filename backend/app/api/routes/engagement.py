@@ -1,20 +1,21 @@
 """Customer Engagement APIs: Loyalty Points & Tiers, In-App Notifications, Support & Complaint Tickets."""
 
+import re
 import secrets
 import uuid
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Any
 
-import jwt
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.security import OAuth2PasswordBearer
-from jwt.exceptions import InvalidTokenError
-from pydantic import ValidationError
 from sqlmodel import col, func, select
 
-from app.api.deps import CurrentUser, SessionDep, require_roles
-from app.core import security
-from app.core.config import settings
+from app.api.deps import (
+    CurrentUser,
+    OptionalCurrentUser,
+    SessionDep,
+    require_roles,
+    resolve_scoped_store_id,
+)
 from app.models.enterprise import (
     LoyaltyRedeemRequest,
     LoyaltyRedeemResponse,
@@ -28,43 +29,11 @@ from app.models.enterprise import (
     SupportTicketsPublic,
 )
 from app.models.order import Order, OrderStatus, SubOrder
-from app.models.user import Message, TokenPayload, User, UserRole, get_datetime_utc
+from app.models.store import Store
+from app.models.user import Message, User, UserRole, get_datetime_utc
 from app.models.voucher import DiscountType, Voucher, VoucherScope
 
 router = APIRouter(tags=["engagement"])
-
-_optional_oauth2 = OAuth2PasswordBearer(
-    tokenUrl=f"{settings.API_V1_STR}/login/access-token",
-    auto_error=False,
-)
-
-
-def _get_optional_current_user(
-    session: SessionDep,
-    token: Annotated[str | None, Depends(_optional_oauth2)] = None,
-) -> User | None:
-    if not token:
-        return None
-    try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[security.ALGORITHM]
-        )
-        token_data = TokenPayload(**payload)
-    except (InvalidTokenError, ValidationError):
-        return None
-    if not token_data.sub:
-        return None
-    try:
-        user_id = uuid.UUID(token_data.sub)
-    except ValueError:
-        return None
-    user = session.get(User, user_id)
-    if not user or not user.is_active:
-        return None
-    return user
-
-
-OptionalCurrentUser = Annotated[User | None, Depends(_get_optional_current_user)]
 
 
 def _compute_tier(total_spend: int) -> tuple[str, str, int | None]:
@@ -168,6 +137,7 @@ def redeem_loyalty_points(
     session.add(
         Voucher(
             code=code,
+            name=f"Voucher đổi điểm (-{discount_vnd:,}đ)",
             scope=VoucherScope.PLATFORM,
             discount_type=DiscountType.FIXED,
             discount_value=discount_vnd,
@@ -177,6 +147,9 @@ def redeem_loyalty_points(
             valid_from=now - timedelta(minutes=1),
             valid_to=now + timedelta(days=30),
             is_active=True,
+            target_audience="SPECIFIC_USER",
+            voucher_source="LOYALTY",
+            assigned_user_id=user.id,
         )
     )
     session.add(
@@ -255,6 +228,11 @@ def list_support_tickets(session: SessionDep, current_user: CurrentUser) -> Any:
     stmt = select(SupportTicket)
     if not is_ops:
         stmt = stmt.where(SupportTicket.user_id == current_user.id)
+    elif current_user.role == UserRole.STORE_MANAGER and not current_user.is_superuser:
+        scoped_sid = resolve_scoped_store_id(current_user)
+        store = session.get(Store, scoped_sid) if scoped_sid else None
+        if store is not None:
+            stmt = stmt.where(SupportTicket.branch_name == store.name)
     items = list(session.exec(stmt.order_by(col(SupportTicket.created_at).desc())).all())
     return SupportTicketsPublic(data=items, count=len(items))
 
@@ -263,22 +241,44 @@ def list_support_tickets(session: SessionDep, current_user: CurrentUser) -> Any:
 def lookup_guest_support_tickets(
     session: SessionDep,
     phone: str = Query(..., min_length=8, max_length=32),
+    current_user: OptionalCurrentUser = None,
 ) -> Any:
-    """Allow guests / dine-in customers to check their own submitted support tickets by phone."""
+    """Allow guests / dine-in customers to check their own guest support tickets by phone (PII-masked)."""
     clean_phone = "".join(ch for ch in phone.strip() if ch.isdigit() or ch == "+")
     if len(clean_phone) < 8:
         raise HTTPException(
             status_code=422, detail="Vui lòng nhập số điện thoại hợp lệ (tối thiểu 8 chữ số)"
         )
-    items = list(
-        session.exec(
-            select(SupportTicket)
-            .where(SupportTicket.guest_phone == clean_phone)
-            .order_by(col(SupportTicket.created_at).desc())
-            .limit(20)
-        ).all()
+    stmt = select(SupportTicket).where(SupportTicket.guest_phone == clean_phone)
+    is_ops = current_user is not None and (
+        current_user.is_superuser
+        or current_user.role in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
     )
-    return SupportTicketsPublic(data=items, count=len(items))
+    if not is_ops:
+        if current_user is None:
+            stmt = stmt.where(col(SupportTicket.user_id).is_(None))
+        else:
+            stmt = stmt.where(
+                col(SupportTicket.user_id).is_(None)
+                | (SupportTicket.user_id == current_user.id)
+            )
+    raw_items = list(
+        session.exec(stmt.order_by(col(SupportTicket.created_at).desc()).limit(20)).all()
+    )
+    sanitized: list[SupportTicket] = []
+    for t in raw_items:
+        copy = SupportTicket.model_validate(t)
+        if not is_ops and (current_user is None or t.user_id != current_user.id):
+            # Mask guest email & redact plain-text SORRY voucher codes on unauthenticated phone lookup
+            copy.guest_email = None
+            if copy.resolution_note:
+                copy.resolution_note = re.sub(
+                    r"SORRY[A-Z0-9-]+",
+                    "[Mã ưu đãi đã gửi qua CSKH]",
+                    copy.resolution_note,
+                )
+        sanitized.append(copy)
+    return SupportTicketsPublic(data=sanitized, count=len(sanitized))
 
 
 @router.post(
@@ -378,6 +378,14 @@ def resolve_support_ticket(
     now = get_datetime_utc()
     granted_voucher_code: str | None = None
     if body.grant_voucher and body.voucher_discount_amount:
+        if not (
+            current_user.is_superuser
+            or current_user.role in {UserRole.ADMIN, UserRole.STAFF}
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Chỉ Admin hoặc nhân viên CSKH toàn hệ thống mới có quyền phát hành voucher xin lỗi toàn sàn.",
+            )
         k_val = max(1, body.voucher_discount_amount // 1000)
         granted_voucher_code = f"SORRY{k_val}K-{secrets.token_hex(2).upper()}"
         while session.exec(
@@ -388,6 +396,7 @@ def resolve_support_ticket(
         session.add(
             Voucher(
                 code=granted_voucher_code,
+                name=f"Voucher xin lỗi CSKH (-{body.voucher_discount_amount:,}đ)",
                 scope=VoucherScope.PLATFORM,
                 store_id=None,
                 discount_type=DiscountType.FIXED,
@@ -401,6 +410,10 @@ def resolve_support_ticket(
                 valid_to=now + timedelta(days=body.voucher_valid_days),
                 is_active=True,
                 first_order_only=False,
+                target_audience="SPECIFIC_USER" if ticket.user_id is not None else "ALL",
+                voucher_source="APOLOGY",
+                assigned_user_id=ticket.user_id,
+                created_by_id=current_user.id,
             )
         )
 

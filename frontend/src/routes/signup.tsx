@@ -24,7 +24,7 @@ const formSchema = z
   .object({
     email: z.email({ message: "Email không hợp lệ" }),
     full_name: z.string().min(1, { message: "Vui lòng nhập họ tên" }),
-    role: z.enum(["CUSTOMER", "MERCHANT"]),
+    role: z.literal("CUSTOMER"),
     password: z.string().min(8, { message: "Mật khẩu tối thiểu 8 ký tự" }),
     confirm_password: z
       .string()
