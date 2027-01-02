@@ -48,8 +48,8 @@ const useAuth = (redirectTo?: string) => {
   })
 
   const signUpMutation = useMutation({
-    mutationFn: (data: UserRegister) =>
-      UsersService.registerUser({ body: data }),
+    mutationFn: (data: UserRegister & { referral_code?: string | null }) =>
+      UsersService.registerUser({ body: data as UserRegister }),
     onSuccess: () => {
       navigate({ to: "/login" })
     },

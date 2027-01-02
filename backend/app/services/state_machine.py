@@ -327,6 +327,41 @@ def apply_sub_order_completed_effects(
             )
         )
 
+        # Referral reward: grant +100 pts once to referrer when referred user completes their FIRST order
+        if cust.referred_by_id is not None and cust.referred_by_id != cust.id:
+            referral_reason_tag = f"REFERRAL_FIRST_ORDER:{cust.id}"
+            already_rewarded = session.exec(
+                select(LoyaltyTransaction.id).where(
+                    LoyaltyTransaction.user_id == cust.referred_by_id,
+                    col(LoyaltyTransaction.reason).contains(referral_reason_tag),
+                )
+            ).first()
+            if already_rewarded is None:
+                referrer = session.get(User, cust.referred_by_id)
+                if referrer is not None and referrer.is_active:
+                    referrer.loyalty_points = (referrer.loyalty_points or 0) + 100
+                    session.add(referrer)
+                    session.add(
+                        LoyaltyTransaction(
+                            user_id=referrer.id,
+                            order_id=order.id,
+                            points_delta=100,
+                            reason=f"Thưởng giới thiệu bạn mới hoàn thành đơn đầu ({referral_reason_tag})",
+                        )
+                    )
+                    session.add(
+                        Notification(
+                            user_id=referrer.id,
+                            title="Bạn nhận được +100 điểm giới thiệu!",
+                            message=(
+                                f"Người bạn {cust.full_name or cust.email} vừa hoàn thành đơn hàng đầu tiên. "
+                                "UnoPizza đã cộng +100 điểm vào ví Loyalty của bạn!"
+                            ),
+                            notif_type="LOYALTY",
+                            link_url="/loyalty",
+                        )
+                    )
+
 
 def apply_sub_order_cancelled_effects(
     session: Session,

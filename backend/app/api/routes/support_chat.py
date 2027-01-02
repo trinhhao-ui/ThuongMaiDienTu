@@ -82,8 +82,8 @@ _STAFF_TTL_SECONDS = 90.0
 
 # Real-time WebSocket connection registry: conversation_id -> set[WebSocket]
 _CONV_SOCKETS: dict[uuid.UUID, set[WebSocket]] = defaultdict(set)
-# Admin/Staff inbox listeners notified whenever any customer message arrives
-_ADMIN_SOCKETS: set[WebSocket] = set()
+# Admin/Staff inbox listeners: websocket -> scoped_store_id (None for ADMIN)
+_ADMIN_SOCKETS: dict[WebSocket, uuid.UUID | None] = {}
 
 
 def _utcnow() -> datetime:
@@ -110,6 +110,8 @@ def _is_staff(user: User | None) -> bool:
 async def _broadcast_conversation_event(
     conversation_id: uuid.UUID,
     event: dict[str, Any],
+    *,
+    order_store_id: uuid.UUID | None = None,
 ) -> None:
     dead: list[WebSocket] = []
     for ws in list(_CONV_SOCKETS.get(conversation_id, set())):
@@ -120,14 +122,28 @@ async def _broadcast_conversation_event(
     for ws in dead:
         _CONV_SOCKETS[conversation_id].discard(ws)
 
+    if order_store_id is None and _ADMIN_SOCKETS:
+        with Session(engine) as s:
+            conv_row = s.get(SupportConversation, conversation_id)
+            if conv_row and conv_row.order_id is not None:
+                ord_row = s.get(Order, conv_row.order_id)
+                if ord_row is not None:
+                    order_store_id = ord_row.store_id
+
     dead_admin: list[WebSocket] = []
-    for ws in list(_ADMIN_SOCKETS):
+    for ws, scoped_sid in list(_ADMIN_SOCKETS.items()):
+        if (
+            scoped_sid is not None
+            and order_store_id is not None
+            and scoped_sid != order_store_id
+        ):
+            continue
         try:
             await ws.send_json(event)
         except Exception:
             dead_admin.append(ws)
     for ws in dead_admin:
-        _ADMIN_SOCKETS.discard(ws)
+        _ADMIN_SOCKETS.pop(ws, None)
 
 
 def _build_order_summary(session: Session, order_id: uuid.UUID | None) -> LinkedOrderSummary | None:
@@ -933,6 +949,45 @@ def _resolve_ws_user(session: Session, token: str | None) -> User | None:
     return user
 
 
+@router.websocket("/support-chat/ws/admin")
+async def support_chat_admin_websocket(
+    websocket: WebSocket,
+    token: str | None = Query(default=None),
+) -> None:
+    authorized = False
+    scoped_store_id: uuid.UUID | None = None
+    staff_user_id: uuid.UUID | None = None
+    with Session(engine) as session:
+        user = _resolve_ws_user(session, token)
+        if _is_staff(user) and user is not None:
+            if user.is_superuser or user.role == UserRole.ADMIN:
+                authorized = True
+                scoped_store_id = None
+                staff_user_id = user.id
+            elif user.managed_store_id is not None:
+                authorized = True
+                scoped_store_id = user.managed_store_id
+                staff_user_id = user.id
+
+    if not authorized or staff_user_id is None:
+        await websocket.close(code=4403)
+        return
+
+    await websocket.accept()
+    _ADMIN_SOCKETS[websocket] = scoped_store_id
+    _STAFF_HEARTBEATS[staff_user_id] = time.time()
+    try:
+        while True:
+            data = await websocket.receive_text()
+            _STAFF_HEARTBEATS[staff_user_id] = time.time()
+            if data == "ping":
+                await websocket.send_text("pong")
+    except WebSocketDisconnect:
+        pass
+    finally:
+        _ADMIN_SOCKETS.pop(websocket, None)
+
+
 @router.websocket("/support-chat/ws/{conversation_id}")
 async def support_chat_websocket(
     websocket: WebSocket,
@@ -945,8 +1000,18 @@ async def support_chat_websocket(
         conv = session.get(SupportConversation, conversation_id)
         if conv is not None:
             user = _resolve_ws_user(session, token)
-            if _is_staff(user):
-                authorized = True
+            if _is_staff(user) and user is not None:
+                if user.is_superuser or user.role == UserRole.ADMIN:
+                    authorized = True
+                elif user.managed_store_id is not None:
+                    if conv.order_id is None:
+                        authorized = True
+                    else:
+                        linked = session.get(Order, conv.order_id)
+                        authorized = (
+                            linked is None
+                            or linked.store_id == user.managed_store_id
+                        )
             elif user is not None and conv.user_id == user.id:
                 authorized = True
             elif (

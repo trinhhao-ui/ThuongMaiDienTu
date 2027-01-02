@@ -257,6 +257,8 @@ def register_user(session: SessionDep, user_in: UserRegister) -> Any:
     """
     Create new user without the need to be logged in.
     """
+    from app.models.enterprise import LoyaltyTransaction, Notification
+
     user = crud.get_user_by_email(session=session, email=user_in.email)
     if user:
         raise HTTPException(
@@ -268,6 +270,24 @@ def register_user(session: SessionDep, user_in: UserRegister) -> Any:
             status_code=403,
             detail="Self-registration is only allowed for CUSTOMER accounts",
         )
+
+    referrer: User | None = None
+    clean_ref = (user_in.referral_code or "").strip().upper()
+    if clean_ref:
+        referrer = session.exec(
+            select(User).where(
+                User.referral_code == clean_ref,
+                User.role == UserRole.CUSTOMER,
+                User.is_active == True,  # noqa: E712
+                col(User.deleted_at).is_(None),
+            )
+        ).first()
+        if not referrer:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Mã giới thiệu '{clean_ref}' không tồn tại hoặc không hợp lệ.",
+            )
+
     user_create = UserCreate(
         email=user_in.email,
         password=user_in.password,
@@ -277,6 +297,32 @@ def register_user(session: SessionDep, user_in: UserRegister) -> Any:
         managed_store_id=None,
     )
     user = crud.create_user(session=session, user_create=user_create)
+    if referrer is not None and referrer.id != user.id:
+        user.referred_by_id = referrer.id
+        user.loyalty_points = (user.loyalty_points or 0) + 50
+        session.add(user)
+        session.add(
+            LoyaltyTransaction(
+                user_id=user.id,
+                order_id=None,
+                points_delta=50,
+                reason=f"Thưởng chào mừng nhập mã giới thiệu {clean_ref}",
+            )
+        )
+        session.add(
+            Notification(
+                user_id=user.id,
+                title="Chào mừng bạn mới! (+50 điểm thưởng)",
+                message=(
+                    f"Bạn đã nhận +50 điểm thưởng khi đăng ký bằng mã giới thiệu {clean_ref}. "
+                    "Hoàn thành đơn đầu tiên để bạn bè của bạn cũng nhận +100 điểm!"
+                ),
+                notif_type="LOYALTY",
+                link_url="/loyalty",
+            )
+        )
+        session.commit()
+        session.refresh(user)
     return user
 
 

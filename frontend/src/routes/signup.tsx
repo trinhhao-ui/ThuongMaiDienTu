@@ -25,6 +25,7 @@ const formSchema = z
     email: z.email({ message: "Email không hợp lệ" }),
     full_name: z.string().min(1, { message: "Vui lòng nhập họ tên" }),
     role: z.literal("CUSTOMER"),
+    referral_code: z.string().max(32).optional(),
     password: z.string().min(8, { message: "Mật khẩu tối thiểu 8 ký tự" }),
     confirm_password: z
       .string()
@@ -38,6 +39,9 @@ const formSchema = z
 type FormData = z.infer<typeof formSchema>
 
 export const Route = createFileRoute("/signup")({
+  validateSearch: (search: Record<string, unknown>): { ref?: string } => ({
+    ref: typeof search.ref === "string" ? search.ref : undefined,
+  }),
   component: SignUp,
   beforeLoad: async () => {
     if (isLoggedIn()) {
@@ -52,6 +56,7 @@ export const Route = createFileRoute("/signup")({
 })
 
 function SignUp() {
+  const { ref } = Route.useSearch()
   const { signUpMutation } = useAuth()
   const form = useForm<FormData>({
     resolver: zodResolver(formSchema),
@@ -61,6 +66,7 @@ function SignUp() {
       email: "",
       full_name: "",
       role: "CUSTOMER",
+      referral_code: ref ?? "",
       password: "",
       confirm_password: "",
     },
@@ -68,8 +74,12 @@ function SignUp() {
 
   const onSubmit = (data: FormData) => {
     if (signUpMutation.isPending) return
-    const { confirm_password: _confirm, ...submitData } = data
-    signUpMutation.mutate(submitData)
+    const { confirm_password: _confirm, referral_code, ...rest } = data
+    const cleanRef = referral_code?.trim().toUpperCase()
+    signUpMutation.mutate({
+      ...rest,
+      ...(cleanRef ? { referral_code: cleanRef } : {}),
+    })
   }
 
   return (
@@ -132,6 +142,24 @@ function SignUp() {
                         Khách hàng (Đặt Pizza &amp; Tiệc UnoPizza)
                       </option>
                     </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            <FormField
+              control={form.control}
+              name="referral_code"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Mã giới thiệu bạn bè (tùy chọn · +50 điểm)</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Vd: UNO-A1B2C3"
+                      className="font-mono uppercase"
+                      {...field}
+                    />
                   </FormControl>
                   <FormMessage />
                 </FormItem>

@@ -110,12 +110,12 @@ function LoyaltyPage() {
           </div>
 
           {data?.referral_code && (
-            <div className="rounded-2xl border border-white/20 bg-black/30 p-4 backdrop-blur">
+            <div className="max-w-sm rounded-2xl border border-white/20 bg-black/30 p-4 backdrop-blur">
               <p className="flex items-center gap-1.5 text-xs text-amber-200">
                 <Share2 className="size-3.5" />
                 Mã giới thiệu bạn bè của bạn
               </p>
-              <div className="mt-1.5 flex items-center gap-2">
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
                 <span className="font-mono text-xl font-black tracking-wider">
                   {data.referral_code}
                 </span>
@@ -129,9 +129,26 @@ function LoyaltyPage() {
                   }}
                 >
                   <Copy className="size-3" />
-                  Sao chép
+                  Chép mã
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 border-amber-300/60 bg-transparent text-xs text-amber-100 hover:bg-white/10"
+                  onClick={() => {
+                    const inviteUrl = `${window.location.origin}/signup?ref=${encodeURIComponent(data.referral_code)}`
+                    navigator.clipboard?.writeText(inviteUrl)
+                    toast.success("Đã sao chép link mời đăng ký!")
+                  }}
+                >
+                  <Share2 className="size-3" />
+                  Chép link mời
                 </Button>
               </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-amber-100/90">
+                Bạn mới nhận ngay <strong>+50 điểm</strong> khi đăng ký; bạn nhận{" "}
+                <strong>+100 điểm</strong> khi bạn mới hoàn thành đơn hàng đầu tiên.
+              </p>
             </div>
           )}
         </div>

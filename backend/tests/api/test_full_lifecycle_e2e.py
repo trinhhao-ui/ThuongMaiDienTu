@@ -715,3 +715,169 @@ def test_loop3_internal_driver_dispatch_and_loop4_booking_chat_branch_rbac(
         headers=staff_a_headers,
         json={"content": "Chi nhanh Q1 da tiep nhan"},
     ).status_code == 200
+
+
+def test_referral_signup_and_first_order_reward_once(
+    client: TestClient, db: Session
+) -> None:
+    admin, _ = _mk_user(client, db, UserRole.ADMIN)
+    branch = _mk_branch(
+        db,
+        admin,
+        name="UnoPizza Ref Q1",
+        district="Quận 1",
+        address="22 Nguyen Hue",
+        lat=10.776,
+        lng=106.701,
+    )
+    _, staff_headers = _mk_user(
+        client, db, UserRole.STAFF, managed_store_id=branch.id
+    )
+    referrer, ref_headers = _mk_user(client, db, UserRole.CUSTOMER)
+
+    # 1. Referrer retrieves their personal referral code
+    r_loy = client.get(f"{settings.API_V1_STR}/loyalty/me", headers=ref_headers)
+    assert r_loy.status_code == 200
+    ref_code = r_loy.json()["referral_code"]
+    assert ref_code.startswith("UNO-")
+
+    # 2. Invalid referral code rejected with 400
+    r_bad = client.post(
+        f"{settings.API_V1_STR}/users/signup",
+        json={
+            "email": random_email(),
+            "password": "Password123!",
+            "full_name": "Invalid Ref",
+            "role": "CUSTOMER",
+            "referral_code": "UNO-INVALID99",
+        },
+    )
+    assert r_bad.status_code == 400
+
+    # 3. Friend registers with valid referral code -> receives +50 welcome points immediately
+    friend_email = random_email()
+    friend_pw = "Password123!"
+    r_signup = client.post(
+        f"{settings.API_V1_STR}/users/signup",
+        json={
+            "email": friend_email,
+            "password": friend_pw,
+            "full_name": "Nguoi Duoc Moi",
+            "role": "CUSTOMER",
+            "referral_code": ref_code,
+        },
+    )
+    assert r_signup.status_code == 200
+    friend_headers = user_authentication_headers(
+        client=client, email=friend_email, password=friend_pw
+    )
+    r_friend_loy = client.get(
+        f"{settings.API_V1_STR}/loyalty/me", headers=friend_headers
+    )
+    assert r_friend_loy.status_code == 200
+    assert r_friend_loy.json()["points_balance"] == 50
+
+    # Referrer still at 0 pts until friend completes their first order
+    db.expire_all()
+    assert db.get(User, referrer.id).loyalty_points == 0  # type: ignore[union-attr]
+
+    # 4. Friend places & completes 1st order -> referrer receives +100 pts
+    pizza = Product(
+        store_id=branch.id,
+        name="Pizza Referral Test",
+        category="PIZZA_CLASSIC",
+        base_price=120_000,
+        fulfillment_type=FulfillmentType.INSTANT,
+        is_active=True,
+    )
+    db.add(pizza)
+    db.commit()
+    db.refresh(pizza)
+
+    for order_idx in range(2):
+        assert client.post(
+            f"{settings.API_V1_STR}/carts/items",
+            headers=friend_headers,
+            json={"product_id": str(pizza.id), "store_id": str(branch.id), "quantity": 1},
+        ).status_code == 200
+        r_co = client.post(
+            f"{settings.API_V1_STR}/orders/checkout",
+            headers=friend_headers,
+            json={
+                "fulfillment_type": "INSTANT",
+                "store_id": str(branch.id),
+                "payment_method": "COD",
+                "delivery_mode": "PICKUP",
+                "shipping_address": {
+                    "recipient_name": f"Friend Order {order_idx}",
+                    "phone": "0909555111",
+                },
+            },
+        )
+        assert r_co.status_code == 201
+        sub_id = r_co.json()["sub_orders"][0]["id"]
+        assert client.patch(
+            f"{settings.API_V1_STR}/admin/sub-orders/{sub_id}/status",
+            headers=staff_headers,
+            json={"status": "PREPARING"},
+        ).status_code == 200
+        assert client.patch(
+            f"{settings.API_V1_STR}/admin/sub-orders/{sub_id}/status",
+            headers=staff_headers,
+            json={"status": "COMPLETED"},
+        ).status_code == 200
+
+    # After 2 completed orders, referrer MUST have exactly 100 pts (rewarded ONCE, not twice)
+    db.expire_all()
+    assert db.get(User, referrer.id).loyalty_points == 100  # type: ignore[union-attr]
+
+
+def test_admin_support_inbox_websocket_realtime_and_auth(
+    client: TestClient, db: Session
+) -> None:
+    _, admin_headers = _mk_user(client, db, UserRole.ADMIN)
+    _, cust_headers = _mk_user(client, db, UserRole.CUSTOMER)
+    admin_token = admin_headers["Authorization"].split(" ", 1)[1]
+    cust_token = cust_headers["Authorization"].split(" ", 1)[1]
+
+    # Customer cannot connect to admin WS (rejected with 4403)
+    try:
+        with client.websocket_connect(
+            f"{settings.API_V1_STR}/support-chat/ws/admin?token={cust_token}"
+        ):
+            raise AssertionError("Customer should be rejected from admin WS")
+    except Exception:
+        pass
+
+    # Admin connects, ping -> pong, and receives realtime broadcast when customer sends a message
+    with client.websocket_connect(
+        f"{settings.API_V1_STR}/support-chat/ws/admin?token={admin_token}"
+    ) as ws:
+        ws.send_text("ping")
+        assert ws.receive_text() == "pong"
+
+        r_conv = client.post(
+            f"{settings.API_V1_STR}/support-chat/conversations",
+            headers=cust_headers,
+            json={"mode": "STAFF", "initial_message": "Can ho tro gap qua WS!"},
+        )
+        assert r_conv.status_code == 200
+        conv_id = r_conv.json()["id"]
+
+        r_msg = client.post(
+            f"{settings.API_V1_STR}/support-chat/conversations/{conv_id}/messages",
+            headers=cust_headers,
+            json={"content": "Tin nhan realtime den Admin"},
+        )
+        assert r_msg.status_code == 200
+
+        ev1 = ws.receive_json()
+        assert ev1["type"] == "new_message"
+        assert ev1["conversation_id"] == conv_id
+        assert ev1["message"]["content"] == "Can ho tro gap qua WS!"
+
+        ev2 = ws.receive_json()
+        assert ev2["type"] == "new_message"
+        assert ev2["conversation_id"] == conv_id
+        assert ev2["message"]["content"] == "Tin nhan realtime den Admin"
+

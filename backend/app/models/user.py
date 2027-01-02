@@ -80,6 +80,7 @@ class UserRegister(SQLModel):
     full_name: str | None = Field(default=None, max_length=255)
     phone: str | None = Field(default=None, max_length=20)
     role: UserRole = UserRole.CUSTOMER
+    referral_code: str | None = Field(default=None, max_length=32)
 
 
 class UserUpdate(SQLModel):

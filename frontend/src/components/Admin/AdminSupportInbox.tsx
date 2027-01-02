@@ -56,7 +56,86 @@ export function AdminSupportInbox() {
   const [replyText, setReplyText] = useState("")
   const [pendingImg, setPendingImg] = useState<string | null>(null)
   const [uploading, setUploading] = useState(false)
+  const [wsConnected, setWsConnected] = useState(false)
   const fileRef = useRef<HTMLInputElement | null>(null)
+  const selectedIdRef = useRef<string | null>(null)
+  selectedIdRef.current = selectedId
+
+  // Real-time WebSocket connection to Admin Support Inbox (+ heartbeat & auto-reconnect)
+  useEffect(() => {
+    const token = localStorage.getItem("access_token")
+    if (!token) return
+    let ws: WebSocket | null = null
+    let pingTimer: number | null = null
+    let reconnectTimer: number | null = null
+    let closed = false
+
+    const connect = () => {
+      if (closed) return
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:"
+      const url = `${proto}//${window.location.host}/api/v1/support-chat/ws/admin?token=${encodeURIComponent(token)}`
+      try {
+        ws = new WebSocket(url)
+      } catch {
+        setWsConnected(false)
+        return
+      }
+      ws.onopen = () => {
+        setWsConnected(true)
+        pingTimer = window.setInterval(() => {
+          if (ws?.readyState === WebSocket.OPEN) {
+            ws.send("ping")
+          }
+        }, 25_000)
+      }
+      ws.onmessage = (evt) => {
+        if (evt.data === "pong") return
+        queryClient.invalidateQueries({
+          queryKey: ["admin-support-conversations"],
+        })
+        try {
+          const parsed = JSON.parse(evt.data as string) as {
+            conversation_id?: string
+          }
+          if (
+            parsed.conversation_id &&
+            parsed.conversation_id === selectedIdRef.current
+          ) {
+            queryClient.invalidateQueries({
+              queryKey: ["admin-support-detail", parsed.conversation_id],
+            })
+          }
+        } catch {
+          if (selectedIdRef.current) {
+            queryClient.invalidateQueries({
+              queryKey: ["admin-support-detail", selectedIdRef.current],
+            })
+          }
+        }
+      }
+      ws.onclose = () => {
+        setWsConnected(false)
+        if (pingTimer !== null) {
+          window.clearInterval(pingTimer)
+          pingTimer = null
+        }
+        if (!closed) {
+          reconnectTimer = window.setTimeout(connect, 4000)
+        }
+      }
+      ws.onerror = () => {
+        ws?.close()
+      }
+    }
+
+    connect()
+    return () => {
+      closed = true
+      if (pingTimer !== null) window.clearInterval(pingTimer)
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer)
+      ws?.close()
+    }
+  }, [queryClient])
 
   // Real live staff presence heartbeat while Admin/Staff is viewing the Support Center
   useEffect(() => {
@@ -85,7 +164,7 @@ export function AdminSupportInbox() {
       if (!res.ok) throw new Error("Không tải được hộp thư hỗ trợ")
       return await res.json()
     },
-    refetchInterval: 5000,
+    refetchInterval: wsConnected ? 30_000 : 5000,
   })
 
   const detailQuery = useQuery<AdminConvItem | null>({
@@ -100,7 +179,7 @@ export function AdminSupportInbox() {
       if (!res.ok) return null
       return (await res.json()) as AdminConvItem
     },
-    refetchInterval: 3500,
+    refetchInterval: wsConnected ? 20_000 : 3500,
   })
 
   // Mark read when staff opens a conversation with unread customer messages
@@ -198,9 +277,17 @@ export function AdminSupportInbox() {
             <MessageSquare className="size-5 text-red-600" />
             Trung tâm Hỗ trợ Trực tuyến (Live Chat &amp; AI Handoff)
           </h2>
-          <Badge className="gap-1 bg-emerald-600 text-white">
+          <Badge
+            className={
+              wsConnected
+                ? "gap-1 bg-emerald-600 text-white"
+                : "gap-1 bg-amber-500 text-stone-950"
+            }
+          >
             <Wifi className="size-3" />
-            Bạn đang trực tuyến CSKH
+            {wsConnected
+              ? "Trực tuyến Realtime (WebSocket)"
+              : "Đang đồng bộ CSKH (Polling)"}
           </Badge>
           {(listQuery.data?.total_unread_staff ?? 0) > 0 && (
             <Badge className="bg-red-600 text-white">
