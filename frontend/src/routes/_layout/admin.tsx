@@ -295,14 +295,20 @@ function AdminDashboardPage() {
       refundId,
       status,
       resolutionNote,
+      gatewayRefundId,
     }: {
       refundId: string
       status: RefundStatus
       resolutionNote: string
+      gatewayRefundId?: string
     }) =>
       RefundsService.adminResolveRefund({
         path: { refund_id: refundId },
-        body: { status, resolution_note: resolutionNote || null },
+        body: {
+          status,
+          resolution_note: resolutionNote || null,
+          ...(gatewayRefundId ? { gateway_refund_id: gatewayRefundId } : {}),
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-refunds"] })

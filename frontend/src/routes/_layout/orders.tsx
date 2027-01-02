@@ -11,6 +11,7 @@ import { useState } from "react"
 import { toast } from "sonner"
 
 import { OrdersService, PaymentsService, ReviewsService } from "@/client"
+import { client as apiClient } from "@/client/client.gen"
 import {
   CardGridSkeleton,
   QueryEmptyState,
@@ -21,8 +22,19 @@ import { OrderCard } from "@/components/Orders/OrderCard"
 import { ReviewOrderDialog } from "@/components/Orders/ReviewOrderDialog"
 import { openSupportChat } from "@/components/Support/SupportChatWidget"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
+import { formatVnd } from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/orders")({
   beforeLoad: async () => {
@@ -50,6 +62,15 @@ function OrdersPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL")
   const [reviewSubOrderId, setReviewSubOrderId] = useState<string | null>(null)
   const [cancelSubOrderId, setCancelSubOrderId] = useState<string | null>(null)
+  const [refundTarget, setRefundTarget] = useState<{
+    orderId: string
+    subOrderId: string
+    maxAmount: number
+    txnRef: string
+  } | null>(null)
+  const [refundAmount, setRefundAmount] = useState("")
+  const [refundReason, setRefundReason] = useState("")
+  const [refundEvidenceUrl, setRefundEvidenceUrl] = useState("")
 
   const ordersQuery = useQuery({
     queryKey: ["my-orders"],
@@ -166,6 +187,49 @@ function OrdersPage() {
     },
   })
 
+  const refundRequestMutation = useMutation({
+    mutationFn: async (payload: {
+      orderId: string
+      subOrderId: string
+      amount: number
+      reason: string
+      evidenceUrl: string
+    }) => {
+      const res = await apiClient.post({
+        url: `/api/v1/orders/${payload.orderId}/refund-request`,
+        body: {
+          sub_order_id: payload.subOrderId,
+          amount: payload.amount,
+          reason: payload.reason,
+          evidence_url: payload.evidenceUrl || null,
+        },
+        headers: { "Content-Type": "application/json" },
+      })
+      if (res.error) {
+        const errObj = res.error as { detail?: string }
+        throw new Error(errObj?.detail || "Không thể gửi yêu cầu hoàn tiền")
+      }
+      return res.data
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["my-orders"] })
+      toast.success("Đã gửi yêu cầu hoàn tiền! Admin sẽ đối soát và phản hồi sớm.")
+      setRefundTarget(null)
+      setRefundAmount("")
+      setRefundReason("")
+      setRefundEvidenceUrl("")
+    },
+    onError: (err) => {
+      const msg =
+        err instanceof AxiosError
+          ? (err.response?.data as { detail?: string })?.detail
+          : err instanceof Error
+            ? err.message
+            : undefined
+      toast.error(msg || "Không thể gửi yêu cầu hoàn tiền")
+    },
+  })
+
   const allOrders = ordersQuery.data?.data ?? []
   const orders = allOrders.filter((order) => {
     const subs = order.sub_orders ?? []
@@ -249,6 +313,12 @@ function OrdersPage() {
                 onRequestCancel={(id) => setCancelSubOrderId(id)}
                 onReorder={(id) => reorderMutation.mutate(id)}
                 onRequestReview={(id) => setReviewSubOrderId(id)}
+                onRequestRefund={(target) => {
+                  setRefundTarget(target)
+                  setRefundAmount(String(target.maxAmount))
+                  setRefundReason("")
+                  setRefundEvidenceUrl("")
+                }}
               />
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-stone-200 bg-muted/30 px-3.5 py-2 dark:border-stone-800">
                 <span className="flex items-center gap-1.5 text-[13px] font-semibold text-muted-foreground">
@@ -308,6 +378,81 @@ function OrdersPage() {
           cancelMutation.mutate({ subOrderId: cancelSubOrderId!, reason })
         }
       />
+
+      <Dialog
+        open={Boolean(refundTarget)}
+        onOpenChange={(open) => !open && setRefundTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Yêu cầu hoàn tiền đơn hàng</DialogTitle>
+            <DialogDescription>
+              Mã giao dịch: <strong>{refundTarget?.txnRef}</strong> · Hạn mức
+              tối đa:{" "}
+              <strong>{formatVnd(refundTarget?.maxAmount ?? 0)}</strong>
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-amount">Số tiền yêu cầu hoàn (VND)</Label>
+              <Input
+                id="refund-amount"
+                type="number"
+                min={1000}
+                max={refundTarget?.maxAmount ?? 0}
+                value={refundAmount}
+                onChange={(e) => setRefundAmount(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-reason">Lý do yêu cầu hoàn tiền</Label>
+              <textarea
+                id="refund-reason"
+                rows={3}
+                className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                placeholder="Mô tả chi tiết tình trạng đơn hàng (thiếu món, bánh hỏng, sai topping...)"
+                value={refundReason}
+                onChange={(e) => setRefundReason(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-evidence">
+                Link ảnh bằng chứng (tùy chọn)
+              </Label>
+              <Input
+                id="refund-evidence"
+                placeholder="https://..."
+                value={refundEvidenceUrl}
+                onChange={(e) => setRefundEvidenceUrl(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setRefundTarget(null)}>
+              Hủy
+            </Button>
+            <Button
+              disabled={
+                refundRequestMutation.isPending ||
+                refundReason.trim().length < 5 ||
+                Number(refundAmount) <= 0
+              }
+              onClick={() => {
+                if (!refundTarget) return
+                refundRequestMutation.mutate({
+                  orderId: refundTarget.orderId,
+                  subOrderId: refundTarget.subOrderId,
+                  amount: Number(refundAmount),
+                  reason: refundReason.trim(),
+                  evidenceUrl: refundEvidenceUrl.trim(),
+                })
+              }}
+            >
+              Gửi yêu cầu hoàn tiền
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ReviewOrderDialog
         open={Boolean(reviewSubOrderId)}

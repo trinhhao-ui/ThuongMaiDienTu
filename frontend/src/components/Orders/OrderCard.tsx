@@ -42,6 +42,12 @@ interface OrderCardProps {
   onRequestCancel: (subOrderId: string) => void
   onReorder: (subOrderId: string) => void
   onRequestReview: (subOrderId: string) => void
+  onRequestRefund?: (payload: {
+    orderId: string
+    subOrderId: string
+    maxAmount: number
+    txnRef: string
+  }) => void
 }
 
 export function OrderCard({
@@ -53,6 +59,7 @@ export function OrderCard({
   onRequestCancel,
   onReorder,
   onRequestReview,
+  onRequestRefund,
 }: OrderCardProps) {
   const addr = order.shipping_address_snapshot as
     | Record<string, string>
@@ -149,7 +156,7 @@ export function OrderCard({
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm font-semibold">
-                Gian hàng: {so.store_name}
+                Chi nhánh: {so.store_name}
               </span>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge
@@ -185,6 +192,27 @@ export function OrderCard({
                   <RotateCcw className="size-3.5" />
                   Đặt lại đơn
                 </Button>
+                {so.status === "COMPLETED" &&
+                  (order.payment_status === "PAID" ||
+                    order.payment_status === "PARTIALLY_REFUNDED") &&
+                  onRequestRefund && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 border-amber-300 text-xs text-amber-800 hover:bg-amber-50 dark:text-amber-300"
+                      onClick={() =>
+                        onRequestRefund({
+                          orderId: order.id,
+                          subOrderId: so.id,
+                          maxAmount: so.customer_paid,
+                          txnRef: order.payment_txn_ref,
+                        })
+                      }
+                    >
+                      <CreditCard className="size-3.5" />
+                      Yêu cầu hoàn tiền
+                    </Button>
+                  )}
                 {so.status === "COMPLETED" &&
                   (so.has_reviewed ? (
                     <Badge
@@ -301,9 +329,9 @@ export function OrderCard({
 
             <div className="flex flex-wrap justify-between border-t pt-2 text-xs text-muted-foreground">
               <span>
-                Giảm quán: -{formatVnd(so.store_discount)} · Giảm sàn: -
-                {formatVnd(so.platform_discount_allocated)} · Ship 3PL:{" "}
-                {formatVnd(so.shipping_fee)}
+                Ưu đãi chi nhánh: -{formatVnd(so.store_discount)} · Ưu đãi hệ
+                thống: -{formatVnd(so.platform_discount_allocated)} · Phí giao
+                hàng: {formatVnd(so.shipping_fee)}
               </span>
               <span className="whitespace-nowrap font-semibold text-foreground">
                 Khách trả: {formatVnd(so.customer_paid)}

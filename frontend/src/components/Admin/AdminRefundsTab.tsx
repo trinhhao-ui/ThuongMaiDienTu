@@ -39,6 +39,7 @@ interface AdminRefundsTabProps {
     refundId: string
     status: RefundStatus
     resolutionNote: string
+    gatewayRefundId?: string
   }) => void
 }
 
@@ -52,6 +53,7 @@ export function AdminRefundsTab({
     nextStatus: RefundStatus
   } | null>(null)
   const [note, setNote] = useState("")
+  const [gatewayRefundId, setGatewayRefundId] = useState("")
 
   if (refunds.length === 0) {
     return (
@@ -126,6 +128,19 @@ export function AdminRefundsTab({
                       </Badge>
                     </TableCell>
                     <TableCell className="max-w-[200px] align-top whitespace-normal text-xs text-muted-foreground">
+                      {(rec as RefundRecordPublic & { gateway_refund_id?: string | null })
+                        .gateway_refund_id && (
+                        <div className="mb-0.5 font-mono text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                          Ref:{" "}
+                          {
+                            (
+                              rec as RefundRecordPublic & {
+                                gateway_refund_id?: string | null
+                              }
+                            ).gateway_refund_id
+                          }
+                        </div>
+                      )}
                       {rec.resolution_note || "—"}
                       {rec.resolved_at && (
                         <div className="mt-0.5 text-[11px]">
@@ -142,6 +157,7 @@ export function AdminRefundsTab({
                             disabled={isResolving}
                             onClick={() => {
                               setNote("")
+                              setGatewayRefundId("")
                               setTarget({
                                 record: rec,
                                 nextStatus: "COMPLETED",
@@ -158,6 +174,7 @@ export function AdminRefundsTab({
                             disabled={isResolving}
                             onClick={() => {
                               setNote("")
+                              setGatewayRefundId("")
                               setTarget({
                                 record: rec,
                                 nextStatus: "REJECTED",
@@ -198,16 +215,29 @@ export function AdminRefundsTab({
               <strong>{formatVnd(target?.record.amount ?? 0)}</strong>
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 py-2">
-            <Label htmlFor="refund-resolution-note">
-              Mã tham chiếu hoàn tiền / Ghi chú đối soát
-            </Label>
-            <Input
-              id="refund-resolution-note"
-              placeholder="vd: VNPAY-REF-20261226-001"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
+          <div className="space-y-3 py-2">
+            {target?.nextStatus === "COMPLETED" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="refund-gateway-id">
+                  Mã giao dịch hoàn tiền VNPay / Ngân hàng (Đối soát)
+                </Label>
+                <Input
+                  id="refund-gateway-id"
+                  placeholder="vd: VNPAY-REF-20270102-001"
+                  value={gatewayRefundId}
+                  onChange={(e) => setGatewayRefundId(e.target.value)}
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label htmlFor="refund-resolution-note">Ghi chú đối soát</Label>
+              <Input
+                id="refund-resolution-note"
+                placeholder="Đã xác nhận hoàn trả về tài khoản khách hàng"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+            </div>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setTarget(null)}>
@@ -224,6 +254,7 @@ export function AdminRefundsTab({
                   refundId: target.record.id,
                   status: target.nextStatus,
                   resolutionNote: note.trim(),
+                  gatewayRefundId: gatewayRefundId.trim() || undefined,
                 })
                 setTarget(null)
               }}

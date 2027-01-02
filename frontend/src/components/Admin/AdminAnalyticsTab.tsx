@@ -54,9 +54,9 @@ export function AdminAnalyticsTab({
 
   return (
     <div className="space-y-6">
-      {/* Operational KPI Strip from real DB */}
+      {/* Operational & Unit Economics KPI Strip from real DB */}
       {dash && (
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <Card>
             <CardHeader className="pb-2">
               <CardDescription className="flex items-center gap-1 text-xs">
@@ -95,6 +95,35 @@ export function AdminAnalyticsTab({
               </CardDescription>
               <CardTitle className="text-2xl font-extrabold text-emerald-600">
                 {dash.completed_sub_orders ?? 0}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs">
+                Giá vốn BOM (COGS)
+              </CardDescription>
+              <CardTitle className="text-xl font-extrabold text-orange-600">
+                {formatVnd(
+                  (dash as AdminDashboardPublic & { total_cogs?: number })
+                    .total_cogs ?? 0,
+                )}
+              </CardTitle>
+            </CardHeader>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="text-xs">
+                Lợi nhuận gộp (Gross Margin)
+              </CardDescription>
+              <CardTitle className="text-xl font-extrabold text-emerald-700">
+                {formatVnd(
+                  (
+                    dash as AdminDashboardPublic & {
+                      gross_margin_vnd?: number
+                    }
+                  ).gross_margin_vnd ?? dash.gmv,
+                )}
               </CardTitle>
             </CardHeader>
           </Card>
@@ -159,7 +188,8 @@ export function AdminAnalyticsTab({
               Sản phẩm bán chạy nhất
             </CardTitle>
             <CardDescription>
-              Thống kê số lượng bán thực tế từ đơn hàng không bị hủy
+              Thống kê số lượng bán thực tế từ đơn hàng đã hoàn tất (đối soát
+              khớp GMV)
             </CardDescription>
           </CardHeader>
           <CardContent>
