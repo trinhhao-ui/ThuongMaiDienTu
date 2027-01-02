@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router"
+import {
+  createFileRoute,
+  Link,
+  redirect,
+  useNavigate,
+} from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import { Headphones, ReceiptText } from "lucide-react"
 import { useState } from "react"
@@ -17,7 +22,7 @@ import { ReviewOrderDialog } from "@/components/Orders/ReviewOrderDialog"
 import { openSupportChat } from "@/components/Support/SupportChatWidget"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 
 export const Route = createFileRoute("/_layout/orders")({
   beforeLoad: async () => {
@@ -36,6 +41,11 @@ type StatusFilter = "ALL" | "ACTIVE" | "COMPLETED" | "CANCELLED"
 function OrdersPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const { user: currentUser } = useAuth()
+  const isOpsUser = Boolean(
+    currentUser?.is_superuser ||
+      ["ADMIN", "STAFF", "STORE_MANAGER"].includes(currentUser?.role ?? ""),
+  )
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL")
   const [reviewSubOrderId, setReviewSubOrderId] = useState<string | null>(null)
@@ -44,6 +54,7 @@ function OrdersPage() {
   const ordersQuery = useQuery({
     queryKey: ["my-orders"],
     queryFn: async () => (await OrdersService.listMyOrders()).data,
+    enabled: !isOpsUser,
     refetchInterval: (query) => {
       const list = query.state.data?.data ?? []
       const hasActive = list.some((o) =>
@@ -169,6 +180,23 @@ function OrdersPage() {
     }
     return subs.some((so) => so.status === "CANCELLED")
   })
+
+  if (isOpsUser) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border border-amber-300 bg-amber-50/70 p-6 space-y-4">
+        <h1 className="text-lg font-extrabold text-amber-950">
+          Trang Đơn hàng của tôi chỉ dành cho Khách hàng
+        </h1>
+        <p className="text-sm text-amber-900">
+          Tài khoản nội bộ (<strong>{currentUser?.role}</strong>) quản lý toàn
+          bộ đơn hàng tại khu vực Quản trị.
+        </p>
+        <Button asChild className="bg-[#D9362B] text-white hover:bg-[#B4271D]">
+          <Link to="/admin">Mở Quản lý đơn hàng (/admin)</Link>
+        </Button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">

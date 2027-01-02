@@ -140,6 +140,7 @@ class RequestIdAndSecurityHeadersMiddleware(BaseHTTPMiddleware):
             "font-src 'self' https://fonts.gstatic.com data:; "
             "img-src 'self' data: https: blob:; "
             "media-src 'self' https: blob:; "
+            "frame-src 'self' https://maps.google.com https://www.google.com; "
             "connect-src 'self' ws: wss:; frame-ancestors 'none'"
         )
         if settings.FASTAPI_ENV != "development":

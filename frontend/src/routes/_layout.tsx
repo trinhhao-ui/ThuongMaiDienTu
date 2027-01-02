@@ -308,8 +308,8 @@ function Layout() {
                 </Button>
               )}
               {loggedIn ? (
-                <>
-                  {isOpsUser && (
+                isOpsUser ? (
+                  <>
                     <Button
                       size="sm"
                       asChild
@@ -324,42 +324,62 @@ function Layout() {
                         <span className="hidden md:inline">Quản trị</span>
                       </Link>
                     </Button>
-                  )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    asChild
-                    title="Tài khoản & Cài đặt"
-                    className={`rounded-full text-[#FFF4E5] hover:bg-white/10 hover:text-[#F4B860] ${
-                      pathname.startsWith("/settings") || pathname.startsWith("/orders")
-                        ? "bg-[#D9362B] text-white"
-                        : ""
-                    }`}
-                  >
-                    <Link to="/orders">
-                      <User className="size-4.5" />
-                    </Link>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    asChild
-                    title="Món yêu thích"
-                    className={`rounded-full text-[#FFF4E5] hover:bg-white/10 hover:text-[#F4B860] ${
-                      pathname.startsWith("/favorites")
-                        ? "bg-[#D9362B] text-white"
-                        : ""
-                    }`}
-                  >
-                    <Link to="/favorites">
-                      <Heart
-                        className={`size-4.5 ${pathname.startsWith("/favorites") ? "fill-white text-white" : ""}`}
-                      />
-                    </Link>
-                  </Button>
-                  <NotificationBell />
-                  <DualCartDrawer />
-                </>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      asChild
+                      title="Cài đặt tài khoản"
+                      className={`rounded-full text-[#FFF4E5] hover:bg-white/10 hover:text-[#F4B860] ${
+                        pathname.startsWith("/settings")
+                          ? "bg-[#D9362B] text-white"
+                          : ""
+                      }`}
+                    >
+                      <Link to="/settings">
+                        <User className="size-4.5" />
+                      </Link>
+                    </Button>
+                    <NotificationBell />
+                  </>
+                ) : (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      asChild
+                      title="Đơn hàng của tôi"
+                      className={`rounded-full text-[#FFF4E5] hover:bg-white/10 hover:text-[#F4B860] ${
+                        pathname.startsWith("/settings") ||
+                        pathname.startsWith("/orders")
+                          ? "bg-[#D9362B] text-white"
+                          : ""
+                      }`}
+                    >
+                      <Link to="/orders">
+                        <User className="size-4.5" />
+                      </Link>
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      asChild
+                      title="Món yêu thích"
+                      className={`rounded-full text-[#FFF4E5] hover:bg-white/10 hover:text-[#F4B860] ${
+                        pathname.startsWith("/favorites")
+                          ? "bg-[#D9362B] text-white"
+                          : ""
+                      }`}
+                    >
+                      <Link to="/favorites">
+                        <Heart
+                          className={`size-4.5 ${pathname.startsWith("/favorites") ? "fill-white text-white" : ""}`}
+                        />
+                      </Link>
+                    </Button>
+                    <NotificationBell />
+                    <DualCartDrawer />
+                  </>
+                )
               ) : (
                 <div className="flex items-center gap-2">
                   <Button
@@ -395,8 +415,8 @@ function Layout() {
           </div>
         </main>
         <Footer />
-        <PromoWelcomeModal />
-        <SupportChatWidget />
+        {!isOpsUser && <PromoWelcomeModal />}
+        {!isOpsUser && <SupportChatWidget />}
         <BranchSelectorModal />
       </SidebarInset>
     </SidebarProvider>

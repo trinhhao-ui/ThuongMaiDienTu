@@ -508,18 +508,12 @@ function PizzaBuilderPage() {
           quantity,
         })
       }
-      if (!selectedBranch) {
-        openPicker(
-          "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi thêm bánh tự tạo vào giỏ hàng.",
-        )
-        throw new Error("Vui lòng chọn chi nhánh UnoPizza trước.")
-      }
       return addCustomPizzaToCart({
         pizza_name: pizzaName.trim() || "UnoPizza Tự Tạo",
         size,
         ingredient_ids: allIds,
         quantity,
-        store_id: selectedBranch.id,
+        ...(selectedBranch?.id ? { store_id: selectedBranch.id } : {}),
         replace_cart: false,
       })
     },

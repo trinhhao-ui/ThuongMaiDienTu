@@ -8,7 +8,15 @@ from sqlmodel import Session, col, select
 
 from app.core.logging_utils import redact_pii_payload, redact_shipping_snapshot
 from app.models.catalog import FulfillmentType, Product
-from app.models.order import Order, OrderItem, OrderStatus, SubOrder
+from app.models.order import (
+    DeliveryMode,
+    Order,
+    OrderItem,
+    OrderStatus,
+    OrderStatusHistory,
+    SubOrder,
+    TrackerStage,
+)
 from app.models.shipping import Shipment
 from app.models.store import Store, StoreStatus
 from app.models.user import User, UserRole, get_datetime_utc
@@ -96,6 +104,11 @@ def dispatch_sub_order_to_carrier(
             )
 
         ensure_order_paid_for_fulfillment(order)
+        if str(order.delivery_mode).upper() == DeliveryMode.PICKUP.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể gọi đối tác 3PL cho đơn khách đến quán lấy (PICKUP).",
+            )
 
         required_status = (
             OrderStatus.PREPARING
@@ -140,6 +153,7 @@ def dispatch_sub_order_to_carrier(
 
         # Snapshot detached copies BEFORE commit so Phase 2 performs zero lazy SQL queries
         order_id = order.id
+        actor_id = actor.id
         fulfillment = FulfillmentType(order.fulfillment_type)
         store_copy = Store.model_construct(
             **{k: getattr(store, k) for k in Store.model_fields}
@@ -223,9 +237,23 @@ def dispatch_sub_order_to_carrier(
             updated_at=now,
         )
         sub_final.status = OrderStatus.DELIVERING
+        sub_final.tracker_stage = TrackerStage.DELIVERING.value
         sub_final.updated_at = now
         session.add(shipment)
         session.add(sub_final)
+        session.add(
+            OrderStatusHistory(
+                sub_order_id=sub_final.id,
+                status=OrderStatus.DELIVERING.value,
+                tracker_stage=TrackerStage.DELIVERING.value,
+                note=(
+                    f"Đã bàn giao vận chuyển {shipment.carrier} "
+                    f"(Mã vận đơn: {shipment.tracking_code})"
+                ),
+                changed_by_id=actor_id,
+                created_at=now,
+            )
+        )
         session.commit()
         session.refresh(sub_final)
         session.refresh(shipment)

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlmodel import Session, col, func, select
 
 from app.api.deps import CurrentUser, SessionDep, require_roles
+from app.models.enterprise import Notification
 from app.models.order import (
     Order,
     PaymentStatus,
@@ -172,6 +173,25 @@ def admin_resolve_refund(
     session.flush()
 
     _sync_order_refund_state(session, order)
+    is_approved = body.status == RefundStatus.COMPLETED
+    session.add(
+        Notification(
+            user_id=order.customer_id,
+            title=(
+                f"Hoàn tiền thành công · {order.payment_txn_ref}"
+                if is_approved
+                else f"Yêu cầu hoàn tiền bị từ chối · {order.payment_txn_ref}"
+            ),
+            message=(
+                f"Yêu cầu hoàn {record.amount:,}đ cho đơn {order.payment_txn_ref} đã được Admin xác nhận hoàn tất."
+                if is_approved
+                else f"Yêu cầu hoàn {record.amount:,}đ cho đơn {order.payment_txn_ref} đã bị từ chối. "
+                f"Lý do: {record.resolution_note or 'Không đủ điều kiện hoàn tiền'}."
+            ),
+            notif_type="REFUND",
+            link_url="/orders",
+        )
+    )
     session.commit()
     session.refresh(record)
     session.refresh(order)

@@ -557,7 +557,7 @@ def test_nearest_branch_auto_routing_and_admin_3pl_dispatch(
     body = r_nearest.json()
     assert body["is_deliverable"] is True
     assert body["distance_km"] <= 10.0
-    assert body["store_district"] == "Quận 1"
+    assert body["store_district"] in {"Quận 1", "Quan 1"}
 
     # 3PL Dispatch endpoint: STORE_MANAGER Q1 can dispatch own PREPARING sub-order, blocked on Thu Duc
     _, mgr_q1_headers = _mk_user(

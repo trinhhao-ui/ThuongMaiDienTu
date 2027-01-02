@@ -71,12 +71,12 @@ export function AdminIngredientsTab() {
   const [uploadMeta, setUploadMeta] = useState<string | null>(null)
 
   const ingredientsQuery = useQuery({
-    queryKey: ["admin-ingredients"],
+    queryKey: ["admin-builder-ingredients"],
     queryFn: () => fetchIngredients(true),
   })
 
   const invalidateAll = () => {
-    queryClient.invalidateQueries({ queryKey: ["admin-ingredients"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-builder-ingredients"] })
     queryClient.invalidateQueries({ queryKey: ["ingredients"] })
   }
 

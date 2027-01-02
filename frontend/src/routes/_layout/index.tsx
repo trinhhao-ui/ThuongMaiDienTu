@@ -125,11 +125,16 @@ function HomeMarketplace() {
   const [searchType, setSearchType] = useState<"" | FulfillmentType>("")
 
   const bestsellersQuery = useQuery({
-    queryKey: ["home-bestsellers"],
+    queryKey: ["home-bestsellers", selectedStoreId || "all"],
     queryFn: async () =>
       (
         await CatalogService.listPublicProducts({
-          query: { sort: "bestseller", fulfillment_type: "INSTANT", limit: 9 },
+          query: {
+            sort: "bestseller",
+            fulfillment_type: "INSTANT",
+            limit: 9,
+            ...(selectedStoreId ? { store_id: selectedStoreId } : {}),
+          },
         })
       ).data,
   })
@@ -140,11 +145,15 @@ function HomeMarketplace() {
   })
 
   const combosQuery = useQuery({
-    queryKey: ["home-combos"],
+    queryKey: ["home-combos", selectedStoreId || "all"],
     queryFn: async () =>
       (
         await CatalogService.listPublicProducts({
-          query: { is_combo: true, limit: 6 },
+          query: {
+            is_combo: true,
+            limit: 6,
+            ...(selectedStoreId ? { store_id: selectedStoreId } : {}),
+          },
         })
       ).data,
   })

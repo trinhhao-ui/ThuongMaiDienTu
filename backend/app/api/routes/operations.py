@@ -376,7 +376,16 @@ def assign_driver_order(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Any:
-    from app.models.order import SubOrder
+    from app.models.order import (
+        DeliveryMode,
+        Order,
+        OrderStatus,
+        OrderStatusHistory,
+        SubOrder,
+        TrackerStage,
+    )
+    from app.models.shipping import Shipment
+    from app.services.state_machine import ensure_order_paid_for_fulfillment
 
     scoped_store_id = resolve_scoped_store_id(current_user)
     drv = session.get(Driver, driver_id)
@@ -385,8 +394,10 @@ def assign_driver_order(
     if scoped_store_id is not None and drv.store_id != scoped_store_id:
         raise HTTPException(
             status_code=403,
-            detail="STORE_MANAGER chỉ được điều phối tài xế thuộc chi nhánh mình quản lý.",
+            detail="Bạn chỉ được điều phối tài xế thuộc chi nhánh mình phụ trách.",
         )
+
+    now = get_datetime_utc()
     if body.sub_order_id is not None:
         so = session.get(SubOrder, body.sub_order_id)
         if not so:
@@ -396,10 +407,57 @@ def assign_driver_order(
                 status_code=403,
                 detail="Không thể gán đơn hàng của chi nhánh khác cho tài xế này.",
             )
-    if body.status == "AVAILABLE" and drv.active_sub_order_id is not None:
-        drv.completed_deliveries += 1
-    drv.active_sub_order_id = body.sub_order_id
-    drv.status = body.status
+        if drv.store_id is not None and so.store_id != drv.store_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Tài xế không thuộc cùng chi nhánh với đơn hàng này.",
+            )
+        order = session.get(Order, so.order_id)
+        if not order:
+            raise HTTPException(status_code=404, detail="Parent order not found")
+        if str(order.delivery_mode).upper() == DeliveryMode.PICKUP.value:
+            raise HTTPException(
+                status_code=400,
+                detail="Không thể gán tài xế cho đơn khách đến quán lấy (PICKUP).",
+            )
+        ensure_order_paid_for_fulfillment(order)
+        existing_shipment = session.exec(
+            select(Shipment).where(Shipment.sub_order_id == so.id)
+        ).first()
+        if existing_shipment is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Đơn hàng đã được điều phối qua đối tác 3PL, không thể gán thêm tài xế nội bộ.",
+            )
+        if OrderStatus(so.status) not in {OrderStatus.PREPARING, OrderStatus.PACKING}:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Chỉ có thể gán tài xế khi đơn đang PREPARING hoặc PACKING (hiện tại: {so.status}).",
+            )
+        so.status = OrderStatus.DELIVERING
+        so.tracker_stage = TrackerStage.DELIVERING.value
+        so.updated_at = now
+        session.add(so)
+        session.add(
+            OrderStatusHistory(
+                sub_order_id=so.id,
+                status=OrderStatus.DELIVERING.value,
+                tracker_stage=TrackerStage.DELIVERING.value,
+                note=f"Tài xế nội bộ {drv.full_name} ({drv.phone}) đã nhận đơn và đang giao hàng",
+                changed_by_id=current_user.id,
+                created_at=now,
+            )
+        )
+        drv.active_sub_order_id = so.id
+        drv.status = "BUSY"
+    else:
+        if body.status == "AVAILABLE" and drv.active_sub_order_id is not None:
+            prev_so = session.get(SubOrder, drv.active_sub_order_id)
+            if prev_so is not None and OrderStatus(prev_so.status) == OrderStatus.COMPLETED:
+                drv.completed_deliveries = (drv.completed_deliveries or 0) + 1
+        drv.active_sub_order_id = None
+        drv.status = body.status
+
     session.add(drv)
     session.commit()
     session.refresh(drv)

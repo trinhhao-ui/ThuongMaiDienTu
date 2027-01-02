@@ -397,11 +397,12 @@ export function AdminMediaGovernanceTab() {
   const invalidateAllProductCaches = () => {
     qc.invalidateQueries({ queryKey: ["admin-product-media"] })
     qc.invalidateQueries({ queryKey: ["media-products-list"] })
-    qc.invalidateQueries({ queryKey: ["products"] })
-    qc.invalidateQueries({ queryKey: ["menu-products"] })
+    qc.invalidateQueries({ queryKey: ["public-products"] })
     qc.invalidateQueries({ queryKey: ["product-detail"] })
     qc.invalidateQueries({ queryKey: ["related-products"] })
-    qc.invalidateQueries({ queryKey: ["home-products"] })
+    qc.invalidateQueries({ queryKey: ["home-bestsellers"] })
+    qc.invalidateQueries({ queryKey: ["home-combos"] })
+    qc.invalidateQueries({ queryKey: ["promo-combos"] })
   }
 
   const productsQuery = useQuery({

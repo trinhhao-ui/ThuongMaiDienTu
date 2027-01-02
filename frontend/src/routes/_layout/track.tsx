@@ -1,6 +1,14 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { Clock, Flame, Package, RefreshCw, Search, Store } from "lucide-react"
+import {
+  Clock,
+  Flame,
+  Package,
+  RefreshCw,
+  Search,
+  Store,
+  Truck,
+} from "lucide-react"
 import { useState } from "react"
 
 import { OrdersService } from "@/client"
@@ -141,6 +149,27 @@ function TrackOrderPage() {
                     {so.tracker_stage || so.status}
                   </Badge>
                 </div>
+
+                {so.shipment && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-950">
+                    <span className="inline-flex items-center gap-1 font-bold">
+                      <Truck className="size-3.5 text-blue-600" />
+                      Vận chuyển {so.shipment.carrier}
+                    </span>
+                    <span className="font-mono">
+                      Mã vận đơn: {so.shipment.tracking_code}
+                    </span>
+                    <span>Trạng thái 3PL: {so.shipment.carrier_status}</span>
+                    {so.shipment.driver_name && (
+                      <span>
+                        Tài xế: {so.shipment.driver_name}
+                        {so.shipment.driver_phone
+                          ? ` (${so.shipment.driver_phone})`
+                          : ""}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 <OrderStepper
                   status={so.status}

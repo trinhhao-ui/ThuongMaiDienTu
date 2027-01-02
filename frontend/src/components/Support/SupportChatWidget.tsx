@@ -337,6 +337,12 @@ export function SupportChatWidget() {
 
   const createConvMutateRef = useRef(createConvMutation.mutate)
   createConvMutateRef.current = createConvMutation.mutate
+  const handoffMutateRef = useRef(handoffMutation.mutate)
+  handoffMutateRef.current = handoffMutation.mutate
+  const convIdRef = useRef(convId)
+  convIdRef.current = convId
+  const convModeRef = useRef(convQuery.data?.mode)
+  convModeRef.current = convQuery.data?.mode
   const hasAutoInitRef = useRef(false)
 
   // Listen to global open-support-chat events (from Order Detail / Tracker buttons)
@@ -358,8 +364,18 @@ export function SupportChatWidget() {
         } else if (detail.initialMessage) {
           setInputText(detail.initialMessage)
         }
-      } else if (detail.initialMessage) {
-        setInputText(detail.initialMessage)
+      } else {
+        if (
+          targetMode === "STAFF" &&
+          loggedIn &&
+          convIdRef.current &&
+          convModeRef.current === "AI"
+        ) {
+          handoffMutateRef.current()
+        }
+        if (detail.initialMessage) {
+          setInputText(detail.initialMessage)
+        }
       }
     }
     window.addEventListener("unopizza:open-support-chat", handler)
@@ -525,7 +541,13 @@ export function SupportChatWidget() {
                 onClick={() => {
                   setActiveTab("STAFF")
                   if (convId && convQuery.data?.mode === "AI") {
-                    handoffMutation.mutate()
+                    if (
+                      loggedIn ||
+                      (guestName.trim().length >= 2 &&
+                        guestPhone.replace(/\D/g, "").length >= 8)
+                    ) {
+                      handoffMutation.mutate()
+                    }
                   }
                 }}
                 className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[13.5px] font-bold transition ${
@@ -563,28 +585,45 @@ export function SupportChatWidget() {
             )}
           </div>
 
-          {/* Guest info form if unauthenticated & choosing Staff directly */}
-          {!loggedIn && activeTab === "STAFF" && !convId && (
-            <div className="space-y-2 border-b bg-amber-50/70 p-3 dark:bg-stone-900">
-              <p className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
-                Vui lòng để lại thông tin để nhân viên UnoPizza phản hồi bạn:
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <Input
-                  placeholder="Họ và tên *"
-                  value={guestName}
-                  onChange={(e) => setGuestName(e.target.value)}
-                  className="h-9 text-[13.5px]"
-                />
-                <Input
-                  placeholder="Số điện thoại *"
-                  value={guestPhone}
-                  onChange={(e) => setGuestPhone(e.target.value)}
-                  className="h-9 text-[13.5px]"
-                />
+          {/* Guest info form if unauthenticated & choosing Staff directly or before handoff */}
+          {!loggedIn &&
+            activeTab === "STAFF" &&
+            (!convId || convQuery.data?.mode !== "STAFF") && (
+              <div className="space-y-2 border-b bg-amber-50/70 p-3 dark:bg-stone-900">
+                <p className="text-[13px] font-semibold text-amber-900 dark:text-amber-200">
+                  Vui lòng để lại thông tin để nhân viên UnoPizza phản hồi bạn:
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input
+                    placeholder="Họ và tên *"
+                    value={guestName}
+                    onChange={(e) => setGuestName(e.target.value)}
+                    className="h-9 text-[13.5px]"
+                  />
+                  <Input
+                    placeholder="Số điện thoại *"
+                    value={guestPhone}
+                    onChange={(e) => setGuestPhone(e.target.value)}
+                    className="h-9 text-[13.5px]"
+                  />
+                </div>
+                {convId && convQuery.data?.mode === "AI" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 w-full bg-red-600 text-xs font-bold text-white hover:bg-red-700"
+                    disabled={
+                      handoffMutation.isPending ||
+                      guestName.trim().length < 2 ||
+                      guestPhone.replace(/\D/g, "").length < 8
+                    }
+                    onClick={() => handoffMutation.mutate()}
+                  >
+                    Kết nối Nhân viên hỗ trợ
+                  </Button>
+                )}
               </div>
-            </div>
-          )}
+            )}
 
           {/* Message Feed */}
           <div className="flex-1 space-y-3 overflow-y-auto p-3.5">

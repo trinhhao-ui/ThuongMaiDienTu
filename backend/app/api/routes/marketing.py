@@ -176,6 +176,21 @@ def list_active_flash_sales(session: SessionDep) -> Any:
     return FlashSalesPublic(data=data, count=len(data))
 
 
+@router.get(
+    "/admin/flash-sales",
+    response_model=FlashSalesPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_list_flash_sales(session: SessionDep) -> Any:
+    rows = session.exec(
+        select(FlashSale, Product)
+        .join(Product, col(FlashSale.product_id) == col(Product.id))
+        .order_by(col(FlashSale.created_at).desc())
+    ).all()
+    data = [_to_flash_public(fs, p) for fs, p in rows]
+    return FlashSalesPublic(data=data, count=len(data))
+
+
 @router.post(
     "/admin/flash-sales",
     response_model=FlashSalePublic,
@@ -226,6 +241,36 @@ def list_product_videos(session: SessionDep) -> Any:
             ProductVideo.is_active == True,  # noqa: E712
             Product.is_active == True,  # noqa: E712
         )
+        .order_by(col(ProductVideo.created_at).desc())
+    ).all()
+    data = [
+        ProductVideoPublic(
+            id=v.id,
+            title=v.title,
+            caption=v.caption,
+            video_url=v.video_url,
+            thumbnail_url=v.thumbnail_url,
+            product_id=v.product_id,
+            product_name=p.name,
+            product_price=int(p.base_price),
+            category=v.category,
+            view_count=v.view_count,
+            is_active=v.is_active,
+        )
+        for v, p in rows
+    ]
+    return ProductVideosPublic(data=data, count=len(data))
+
+
+@router.get(
+    "/admin/videos",
+    response_model=ProductVideosPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN))],
+)
+def admin_list_product_videos(session: SessionDep) -> Any:
+    rows = session.exec(
+        select(ProductVideo, Product)
+        .join(Product, col(ProductVideo.product_id) == col(Product.id))
         .order_by(col(ProductVideo.created_at).desc())
     ).all()
     data = [

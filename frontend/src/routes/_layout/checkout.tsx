@@ -1,4 +1,4 @@
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import {
   AlertTriangle,
   Clock,
@@ -29,7 +29,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useBranch } from "@/contexts/BranchContext"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { useCheckoutFlow } from "@/hooks/useCheckoutFlow"
 
 export const Route = createFileRoute("/_layout/checkout")({
@@ -52,6 +52,11 @@ export const Route = createFileRoute("/_layout/checkout")({
 
 function CheckoutPage() {
   const { type } = Route.useSearch()
+  const { user: currentUser } = useAuth()
+  const isOpsUser = Boolean(
+    currentUser?.is_superuser ||
+      ["ADMIN", "STAFF", "STORE_MANAGER"].includes(currentUser?.role ?? ""),
+  )
   const flow = useCheckoutFlow(type)
   const { selectedBranch, openPicker, branches, requestSelectBranch } =
     useBranch()
@@ -71,6 +76,30 @@ function CheckoutPage() {
     }
   }
   const [piiConsent, setPiiConsent] = useState(false)
+
+  if (isOpsUser) {
+    return (
+      <Card className="mx-auto max-w-xl border-amber-300 bg-amber-50/60">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-lg text-amber-950">
+            <ShieldCheck className="size-5 text-amber-700" />
+            Trang Thanh toán chỉ dành cho Khách hàng
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm text-amber-900">
+          <p>
+            Bạn đang đăng nhập bằng tài khoản nội bộ (
+            <strong>{currentUser?.role}</strong>). Để đảm bảo tính minh bạch tài
+            chính, tài khoản nội bộ không thể tự đặt hàng. Vui lòng chuyển sang
+            khu vực Quản trị để vận hành đơn hàng.
+          </p>
+          <Button asChild className="bg-[#D9362B] text-white hover:bg-[#B4271D]">
+            <Link to="/admin">Đi tới Bảng điều khiển Quản trị</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-6">

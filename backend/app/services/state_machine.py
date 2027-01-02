@@ -1,11 +1,11 @@
 import uuid
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlmodel import Session, col, select
 
 from app.models.catalog import FulfillmentType, Product
-from app.models.enterprise import LoyaltyTransaction, Notification
+from app.models.enterprise import Driver, FlashSale, LoyaltyTransaction, Notification
 from app.models.order import (
     Order,
     OrderItem,
@@ -91,15 +91,16 @@ def restore_cancelled_sub_order_resources(
 
     Caller must hold FOR UPDATE locks on parent Order and SubOrder.
     """
+    items = session.exec(
+        select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
+    ).all()
+    qty_by_product: dict[uuid.UUID, int] = {}
+    for item in items:
+        qty_by_product[item.product_id] = (
+            qty_by_product.get(item.product_id, 0) + item.quantity
+        )
+
     if order.fulfillment_type == FulfillmentType.STANDARD:
-        items = session.exec(
-            select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
-        ).all()
-        qty_by_product: dict[uuid.UUID, int] = {}
-        for item in items:
-            qty_by_product[item.product_id] = (
-                qty_by_product.get(item.product_id, 0) + item.quantity
-            )
         for pid in sorted(qty_by_product.keys()):
             prod = session.exec(
                 select(Product)
@@ -110,6 +111,30 @@ def restore_cancelled_sub_order_resources(
             if prod and prod.stock_quantity is not None:
                 prod.stock_quantity += qty_by_product[pid]
                 session.add(prod)
+
+    # Restore Flash Sale sold_count quota for items purchased at a discounted flash price
+    now = get_datetime_utc()
+    for item in items:
+        if item.second_half_product_id is not None or item.custom_config:
+            continue
+        prod_ref = session.get(Product, item.product_id)
+        if prod_ref is None or item.unit_price_snapshot >= prod_ref.base_price:
+            continue
+        active_fs = session.exec(
+            select(FlashSale)
+            .where(
+                FlashSale.product_id == item.product_id,
+                col(FlashSale.starts_at) <= order.created_at,
+                col(FlashSale.ends_at) >= now - timedelta(days=7),
+                col(FlashSale.sold_count) > 0,
+            )
+            .order_by(col(FlashSale.id).asc())
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+        if active_fs is not None:
+            active_fs.sold_count = max(0, active_fs.sold_count - item.quantity)
+            session.add(active_fs)
 
     if sub_order.store_voucher_id is not None:
         sv = session.exec(
@@ -214,6 +239,144 @@ def record_refund_for_cancelled_sub_order(
         else PaymentStatus.PARTIALLY_REFUNDED
     )
     session.add(order)
+    session.add(
+        Notification(
+            user_id=order.customer_id,
+            title=f"Đã tạo yêu cầu hoàn tiền · {order.payment_txn_ref}",
+            message=(
+                f"Đơn hàng {order.payment_txn_ref} đã hủy sau khi thanh toán. "
+                f"Hệ thống đã ghi nhận yêu cầu hoàn {refund_amt:,}đ để Admin xử lý."
+            ),
+            notif_type="REFUND",
+            link_url="/orders",
+        )
+    )
+
+
+def release_driver_for_sub_order(
+    session: Session,
+    sub_order_id: uuid.UUID,
+    *,
+    increment_completed: bool = False,
+) -> None:
+    """Release any internal branch driver currently assigned to this sub-order."""
+    assigned_drivers = list(
+        session.exec(
+            select(Driver).where(Driver.active_sub_order_id == sub_order_id)
+        ).all()
+    )
+    for drv in assigned_drivers:
+        drv.active_sub_order_id = None
+        if drv.status == "BUSY":
+            drv.status = "AVAILABLE"
+        if increment_completed:
+            drv.completed_deliveries = (drv.completed_deliveries or 0) + 1
+        session.add(drv)
+
+
+def apply_sub_order_completed_effects(
+    session: Session,
+    order: Order,
+    sub_order: SubOrder,
+    *,
+    actor_id: uuid.UUID | None,
+    note: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Shared completion side-effects for both manual transitions and 3PL DELIVERED webhooks."""
+    ts = now or get_datetime_utc()
+    sub_order.status = OrderStatus.COMPLETED
+    sub_order.tracker_stage = TrackerStage.COMPLETED.value
+    sub_order.updated_at = ts
+    session.add(sub_order)
+
+    session.add(
+        OrderStatusHistory(
+            sub_order_id=sub_order.id,
+            status=OrderStatus.COMPLETED.value,
+            tracker_stage=TrackerStage.COMPLETED.value,
+            note=(note or TRACKER_STAGE_LABELS[TrackerStage.COMPLETED])[:500],
+            changed_by_id=actor_id,
+            created_at=ts,
+        )
+    )
+    maybe_settle_cod_order(session, order, sub_order)
+    release_driver_for_sub_order(session, sub_order.id, increment_completed=True)
+
+    # Auto-award Loyalty Points (1 pt / 10,000 VND, min 5 pts) & notify customer
+    earned_pts = max(5, int(sub_order.customer_paid) // 10_000)
+    cust = session.get(User, order.customer_id)
+    if cust is not None:
+        cust.loyalty_points = (cust.loyalty_points or 0) + earned_pts
+        session.add(cust)
+        session.add(
+            LoyaltyTransaction(
+                user_id=cust.id,
+                order_id=order.id,
+                points_delta=earned_pts,
+                reason=f"Tích điểm hoàn thành đơn {order.payment_txn_ref}",
+            )
+        )
+        session.add(
+            Notification(
+                user_id=cust.id,
+                title=f"Đơn {order.payment_txn_ref} giao thành công! (+{earned_pts} điểm)",
+                message=f"Cảm ơn bạn đã đặt hàng tại UnoPizza. Bạn vừa nhận được +{earned_pts} điểm thành viên!",
+                notif_type="LOYALTY",
+                link_url="/loyalty",
+            )
+        )
+
+
+def apply_sub_order_cancelled_effects(
+    session: Session,
+    order: Order,
+    sub_order: SubOrder,
+    *,
+    actor_id: uuid.UUID | None,
+    was_already_preparing: bool,
+    cancel_reason: str | None = None,
+    note: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Shared cancellation side-effects for both manual transitions and 3PL CANCELLED webhooks."""
+    from app.services.bom_service import handle_bom_on_cancel
+
+    ts = now or get_datetime_utc()
+    handle_bom_on_cancel(
+        session,
+        sub_order,
+        actor_id=actor_id,
+        was_already_preparing=was_already_preparing,
+    )
+    sub_order.status = OrderStatus.CANCELLED
+    sub_order.tracker_stage = TrackerStage.CANCELLED.value
+    if cancel_reason and cancel_reason.strip():
+        sub_order.cancel_reason = cancel_reason.strip()[:500]
+    sub_order.updated_at = ts
+    session.add(sub_order)
+
+    history_note = (
+        note.strip()[:500]
+        if note and note.strip()
+        else (sub_order.cancel_reason or TRACKER_STAGE_LABELS[TrackerStage.CANCELLED])
+    )
+    session.add(
+        OrderStatusHistory(
+            sub_order_id=sub_order.id,
+            status=OrderStatus.CANCELLED.value,
+            tracker_stage=TrackerStage.CANCELLED.value,
+            note=history_note,
+            changed_by_id=actor_id,
+            created_at=ts,
+        )
+    )
+    restore_cancelled_sub_order_resources(session, order, sub_order)
+    record_refund_for_cancelled_sub_order(
+        session, order, sub_order, reason=sub_order.cancel_reason
+    )
+    maybe_settle_cod_order(session, order, sub_order)
+    release_driver_for_sub_order(session, sub_order.id, increment_completed=False)
 
 
 def reconcile_cancelled_sub_orders_on_payment(
@@ -602,13 +765,21 @@ def transition_sub_order_status(
         previous_status = OrderStatus(sub_order.status)
 
         # Atomic transactional BOM deduction/wastage under Order & SubOrder FOR UPDATE locks
-        from app.services.bom_service import (
-            deduct_bom_for_sub_order,
-            handle_bom_on_cancel,
-        )
+        from app.services.bom_service import deduct_bom_for_sub_order
 
+        now = get_datetime_utc()
         if target == OrderStatus.PREPARING:
             deduct_bom_for_sub_order(session, sub_order, actor_id=actor.id)
+
+        if target == OrderStatus.COMPLETED:
+            apply_sub_order_completed_effects(
+                session,
+                order,
+                sub_order,
+                actor_id=actor.id,
+                note=note,
+                now=now,
+            )
         elif target == OrderStatus.CANCELLED:
             was_already_prep = previous_status in {
                 OrderStatus.PREPARING,
@@ -616,74 +787,37 @@ def transition_sub_order_status(
                 OrderStatus.DISPATCHING,
                 OrderStatus.DELIVERING,
             }
-            handle_bom_on_cancel(
+            apply_sub_order_cancelled_effects(
                 session,
+                order,
                 sub_order,
                 actor_id=actor.id,
                 was_already_preparing=was_already_prep,
+                cancel_reason=cancel_reason,
+                note=note,
+                now=now,
             )
+        else:
+            sub_order.status = target
+            sub_order.tracker_stage = resolved_stage.value
+            sub_order.updated_at = now
+            session.add(sub_order)
 
-        sub_order.status = target
-        sub_order.tracker_stage = resolved_stage.value
-        if target == OrderStatus.CANCELLED and cancel_reason and cancel_reason.strip():
-            sub_order.cancel_reason = cancel_reason.strip()[:500]
-        now = get_datetime_utc()
-        sub_order.updated_at = now
-        session.add(sub_order)
-
-        history_note = (
-            note.strip()[:500]
-            if note and note.strip()
-            else (
-                sub_order.cancel_reason
-                if target == OrderStatus.CANCELLED and sub_order.cancel_reason
+            history_note = (
+                note.strip()[:500]
+                if note and note.strip()
                 else TRACKER_STAGE_LABELS.get(resolved_stage, resolved_stage.value)
             )
-        )
-        session.add(
-            OrderStatusHistory(
-                sub_order_id=sub_order.id,
-                status=target.value,
-                tracker_stage=resolved_stage.value,
-                note=history_note,
-                changed_by_id=actor.id,
-                created_at=now,
-            )
-        )
-
-        if target == OrderStatus.CANCELLED:
-            restore_cancelled_sub_order_resources(session, order, sub_order)
-            record_refund_for_cancelled_sub_order(
-                session, order, sub_order, reason=sub_order.cancel_reason
-            )
-
-        if target in {OrderStatus.COMPLETED, OrderStatus.CANCELLED}:
-            maybe_settle_cod_order(session, order, sub_order)
-
-        # Auto-award Loyalty Points (1 pt / 10,000 VND) & notify customer on COMPLETED
-        if target == OrderStatus.COMPLETED:
-            earned_pts = max(5, int(sub_order.customer_paid) // 10_000)
-            cust = session.get(User, order.customer_id)
-            if cust is not None:
-                cust.loyalty_points = (cust.loyalty_points or 0) + earned_pts
-                session.add(cust)
-                session.add(
-                    LoyaltyTransaction(
-                        user_id=cust.id,
-                        order_id=order.id,
-                        points_delta=earned_pts,
-                        reason=f"Tích điểm hoàn thành đơn {order.payment_txn_ref}",
-                    )
+            session.add(
+                OrderStatusHistory(
+                    sub_order_id=sub_order.id,
+                    status=target.value,
+                    tracker_stage=resolved_stage.value,
+                    note=history_note,
+                    changed_by_id=actor.id,
+                    created_at=now,
                 )
-                session.add(
-                    Notification(
-                        user_id=cust.id,
-                        title=f"Đơn {order.payment_txn_ref} giao thành công! (+{earned_pts} điểm)",
-                        message=f"Cảm ơn bạn đã đặt hàng tại UnoPizza. Bạn vừa nhận được +{earned_pts} điểm thành viên!",
-                        notif_type="LOYALTY",
-                        link_url="/loyalty",
-                    )
-                )
+            )
 
         session.commit()
         session.refresh(sub_order)

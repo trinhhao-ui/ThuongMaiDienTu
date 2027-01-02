@@ -41,7 +41,7 @@ import { Label } from "@/components/ui/label"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useBranch } from "@/contexts/BranchContext"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { api } from "@/lib/api"
 import { getCategoryLabel, isPizzaCategory } from "@/lib/categories"
 import { formatVnd } from "@/lib/format"
@@ -70,6 +70,11 @@ function ProductDetailPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { selectedBranch, openPicker } = useBranch()
+  const { user: currentUser } = useAuth()
+  const isOpsUser = Boolean(
+    currentUser?.is_superuser ||
+      ["ADMIN", "STAFF", "STORE_MANAGER"].includes(currentUser?.role ?? ""),
+  )
 
   const [selectedModifiers, setSelectedModifiers] = useState<
     Record<string, string[]>
@@ -101,28 +106,34 @@ function ProductDetailPage() {
   const isPizza = isPizzaCategory(product?.category)
 
   const relatedQuery = useQuery({
-    queryKey: ["related-products", product?.category],
+    queryKey: [
+      "related-products",
+      product?.category,
+      selectedBranch?.id ?? "all",
+    ],
     queryFn: async () =>
       (
         await CatalogService.listPublicProducts({
           query: {
             category: product?.category,
             limit: 5,
+            ...(selectedBranch?.id ? { store_id: selectedBranch.id } : {}),
           },
         })
       ).data,
     enabled: Boolean(product?.category),
   })
 
+  const reviewStoreId = selectedBranch?.id ?? product?.store_id
   const reviewsQuery = useQuery({
-    queryKey: ["store-reviews", product?.store_id],
+    queryKey: ["store-reviews", reviewStoreId],
     queryFn: async () =>
       (
         await ReviewsService.listStoreReviews({
-          path: { store_id: product!.store_id },
+          path: { store_id: reviewStoreId! },
         })
       ).data,
-    enabled: Boolean(product?.store_id),
+    enabled: Boolean(reviewStoreId),
   })
 
   const favoritesQuery = useQuery({
@@ -405,13 +416,8 @@ function ProductDetailPage() {
   })
 
   const handleAddToCart = (replaceCart = false) => {
-    if (!selectedBranch) {
-      openPicker(
-        "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi thêm món vào giỏ hàng.",
-      )
-      return
-    }
     if (
+      selectedBranch &&
       (product as { branch_available?: boolean } | undefined)
         ?.branch_available === false
     ) {
@@ -1244,17 +1250,33 @@ function ProductDetailPage() {
                     ? `Vui lòng chọn ${missingRequiredGroup}`
                     : `Cập nhật giỏ hàng · ${formatVnd(liveUnitPrice * quantity)}`}
               </Button>
+            ) : isOpsUser ? (
+              <Button
+                size="lg"
+                asChild
+                className="flex-1 gap-2 bg-emerald-700 text-base font-bold text-white hover:bg-emerald-800"
+              >
+                <Link to="/admin">Chế độ xem trước · Mở trang Quản trị</Link>
+              </Button>
             ) : (
               <Button
                 size="lg"
                 className="flex-1 gap-2 bg-red-600 text-base font-bold text-white shadow-md hover:bg-red-700"
-                disabled={addMutation.isPending || Boolean(missingRequiredGroup)}
+                disabled={
+                  addMutation.isPending ||
+                  Boolean(missingRequiredGroup) ||
+                  (product as ProductDetailPublic & { branch_available?: boolean })
+                    .branch_available === false
+                }
                 onClick={() => handleAddToCart(false)}
               >
                 <ShoppingBag className="size-5" />
-                {missingRequiredGroup
-                  ? `Vui lòng chọn ${missingRequiredGroup}`
-                  : `Thêm vào giỏ · ${formatVnd(liveUnitPrice * quantity)}`}
+                {(product as ProductDetailPublic & { branch_available?: boolean })
+                  .branch_available === false
+                  ? "Tạm hết hàng tại chi nhánh đã chọn"
+                  : missingRequiredGroup
+                    ? `Vui lòng chọn ${missingRequiredGroup}`
+                    : `Thêm vào giỏ · ${formatVnd(liveUnitPrice * quantity)}`}
               </Button>
             )}
           </div>

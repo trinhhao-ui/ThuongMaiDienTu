@@ -23,6 +23,7 @@ from app.services.branch_availability_service import (
 )
 from app.services.pricing import (
     calculate_configured_item_price,
+    get_active_flash_sales_map,
     validate_modifier_selection,
 )
 
@@ -122,6 +123,7 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
         branch_avail_map = evaluate_products_availability_for_store(
             session, serving_store.id, list(product_ids)
         )
+    active_flash_map = get_active_flash_sales_map(session, list(product_ids))
 
     modifiers = (
         session.exec(
@@ -228,6 +230,8 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
         base_price = int(primary.base_price)
         if second is not None:
             base_price = max(base_price, int(second.base_price))
+        elif primary.id in active_flash_map:
+            base_price = min(base_price, int(active_flash_map[primary.id].flash_price))
         unit_price = base_price + sum(int(m.price_delta) for m in selected_mods)
         line_total = unit_price * item.quantity
         subtotal += line_total
@@ -362,18 +366,6 @@ def add_item_to_cart(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Chi nhánh đã chọn hiện không khả dụng.",
         )
-    custom_avail = evaluate_products_availability_for_store(
-        session, target_store.id, [product.id]
-    )
-    ok_custom, manual_r, bom_r = custom_avail.get(product.id, (True, None, None))
-    if not ok_custom:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=manual_r
-            or bom_r
-            or f"Pizza tự tạo hiện tạm ngừng phục vụ tại chi nhánh {target_store.name}.",
-        )
-
     # Check per-branch product availability & branch BOM ingredients
     check_pids = [product.id]
     if second_half is not None:
@@ -631,6 +623,19 @@ def update_custom_pizza_in_cart(
         raise HTTPException(
             status_code=400, detail="Chỉ có thể chỉnh sửa pizza tự tạo trong giỏ giao ngay"
         )
+
+    if cart.store_id is not None:
+        avail_map = evaluate_products_availability_for_store(
+            session, cart.store_id, [item.product_id]
+        )
+        ok_branch, manual_r, bom_r = avail_map.get(item.product_id, (True, None, None))
+        if not ok_branch:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=manual_r
+                or bom_r
+                or "Pizza tự tạo hiện tạm ngừng phục vụ tại chi nhánh đã chọn.",
+            )
 
     item.custom_config = _build_custom_config(session, payload)
     item.quantity = payload.quantity

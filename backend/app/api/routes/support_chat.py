@@ -28,7 +28,13 @@ from PIL import Image, UnidentifiedImageError
 from pydantic import ValidationError
 from sqlmodel import Session, select
 
-from app.api.deps import CurrentUser, OptionalCurrentUser, SessionDep, require_roles
+from app.api.deps import (
+    CurrentUser,
+    OptionalCurrentUser,
+    SessionDep,
+    require_roles,
+    resolve_scoped_store_id,
+)
 from app.core import security
 from app.core.config import settings
 from app.core.db import engine
@@ -651,6 +657,13 @@ async def handoff_to_staff(
             conv.guest_name = guest_name.strip()
         if guest_phone and guest_phone.strip():
             conv.guest_phone = guest_phone.strip()
+        if not (conv.guest_name and conv.guest_name.strip()) or not (
+            conv.guest_phone and len(conv.guest_phone.strip()) >= 8
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Vui lòng nhập Họ tên và Số điện thoại (tối thiểu 8 số) trước khi kết nối nhân viên hỗ trợ.",
+            )
 
     conv.mode = ConversationMode.STAFF
     if conv.status == ConversationStatus.CLOSED:
@@ -745,6 +758,7 @@ def admin_list_conversations(
     status_filter: ConversationStatus | None = Query(default=None, alias="status"),
     mode_filter: ConversationMode | None = Query(default=None, alias="mode"),
 ) -> SupportConversationsPublic:
+    scoped_store_id = resolve_scoped_store_id(current_user)
     _STAFF_HEARTBEATS[current_user.id] = time.time()
     stmt = select(SupportConversation).order_by(
         SupportConversation.last_message_at.desc()  # type: ignore[attr-defined]
@@ -755,6 +769,23 @@ def admin_list_conversations(
         stmt = stmt.where(SupportConversation.mode == mode_filter)
 
     rows = list(session.exec(stmt.limit(100)).all())
+    if scoped_store_id is not None:
+        order_ids = [c.order_id for c in rows if c.order_id is not None]
+        order_store_map = (
+            {
+                o.id: o.store_id
+                for o in session.exec(
+                    select(Order).where(Order.id.in_(order_ids))  # type: ignore[attr-defined]
+                ).all()
+            }
+            if order_ids
+            else {}
+        )
+        rows = [
+            c
+            for c in rows
+            if c.order_id is None or order_store_map.get(c.order_id) == scoped_store_id
+        ]
     items = [_serialize_conversation(session, c, include_messages=False) for c in rows]
     total_unread = sum(c.unread_by_staff for c in rows)
     return SupportConversationsPublic(
@@ -774,10 +805,18 @@ async def admin_reply_conversation(
     body: SupportMessageCreate,
     current_user: Annotated[User, Depends(require_roles(*STAFF_ROLES))],
 ) -> SupportMessagePublic:
+    scoped_store_id = resolve_scoped_store_id(current_user)
     _STAFF_HEARTBEATS[current_user.id] = time.time()
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
+    if scoped_store_id is not None and conv.order_id is not None:
+        linked_order = session.get(Order, conv.order_id)
+        if linked_order is not None and linked_order.store_id != scoped_store_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn chỉ được phản hồi hội thoại gắn với đơn hàng thuộc chi nhánh mình phụ trách.",
+            )
 
     conv.mode = ConversationMode.STAFF
     if conv.assigned_staff_id is None:
@@ -825,10 +864,18 @@ def admin_update_conversation(
     body: SupportConversationUpdate,
     current_user: Annotated[User, Depends(require_roles(*STAFF_ROLES))],
 ) -> SupportConversationPublic:
+    scoped_store_id = resolve_scoped_store_id(current_user)
     _STAFF_HEARTBEATS[current_user.id] = time.time()
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
+    if scoped_store_id is not None and conv.order_id is not None:
+        linked_order = session.get(Order, conv.order_id)
+        if linked_order is not None and linked_order.store_id != scoped_store_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn chỉ được cập nhật hội thoại thuộc chi nhánh mình phụ trách.",
+            )
 
     if body.status is not None:
         conv.status = body.status
@@ -838,6 +885,11 @@ def admin_update_conversation(
         order = session.get(Order, body.order_id)
         if not order:
             raise HTTPException(status_code=404, detail="Không tìm thấy đơn hàng để gắn.")
+        if scoped_store_id is not None and order.store_id != scoped_store_id:
+            raise HTTPException(
+                status_code=403,
+                detail="Không thể gắn đơn hàng của chi nhánh khác vào hội thoại này.",
+            )
         conv.order_id = order.id
 
     session.add(conv)

@@ -546,6 +546,7 @@ def create_table_booking(
                 select(TableBooking).where(TableBooking.idempotency_key == clean_idem_key)
             ).first()
             if existing_idem is not None:
+                _check_idem_owner(existing_idem)
                 return existing_idem
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -626,7 +627,11 @@ def lookup_bookings_by_guest(
         current_user.is_superuser
         or current_user.role in {UserRole.ADMIN, UserRole.STAFF, UserRole.STORE_MANAGER}
     )
-    if not is_ops_viewer:
+    if is_ops_viewer and current_user is not None:
+        scoped_sid = resolve_scoped_store_id(current_user)
+        if scoped_sid is not None:
+            items = [b for b in items if b.store_id == scoped_sid]
+    else:
         if current_user is None:
             items = [b for b in items if b.user_id is None]
         else:
@@ -662,12 +667,9 @@ def cancel_booking(
     is_owner = current_user is not None and booking.user_id == current_user.id
     is_ops = False
     if current_user is not None:
-        if current_user.is_superuser or current_user.role in {
-            UserRole.ADMIN,
-            UserRole.STAFF,
-        }:
+        if current_user.is_superuser or current_user.role == UserRole.ADMIN:
             is_ops = True
-        elif current_user.role == UserRole.STORE_MANAGER:
+        elif current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}:
             scoped_sid = resolve_scoped_store_id(current_user)
             is_ops = scoped_sid is not None and booking.store_id == scoped_sid
     provided_phone = (
@@ -746,7 +748,14 @@ def admin_update_booking(
     if scoped_store_id is not None and booking.store_id != scoped_store_id:
         raise HTTPException(
             status_code=403,
-            detail="STORE_MANAGER chỉ được xử lý lịch đặt bàn thuộc chi nhánh mình quản lý.",
+            detail="Bạn chỉ được xử lý lịch đặt bàn thuộc chi nhánh mình phụ trách.",
+        )
+
+    terminal_statuses = {"COMPLETED", "CANCELLED", "REJECTED"}
+    if booking.status in terminal_statuses and body.status != booking.status:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Lịch đặt bàn đã ở trạng thái kết thúc ({booking.status}), không thể chuyển sang {body.status}.",
         )
 
     booking.status = body.status
@@ -766,7 +775,7 @@ def admin_update_booking(
                     or f"Trạng thái đặt bàn tại {booking.branch_name} đã chuyển sang {booking.status}."
                 ),
                 notif_type="BOOKING",
-                link_url="/booking",
+                link_url="/my-bookings",
             )
         )
 

@@ -157,7 +157,7 @@ export function AdminVouchersTab({
   const [typeFilter, setTypeFilter] = useState<string>("ALL")
 
   const customerUsers = useMemo(
-    () => users.filter((u) => u.role === "CUSTOMER" || !u.is_superuser),
+    () => users.filter((u) => !u.is_superuser && u.role === "CUSTOMER"),
     [users],
   )
 

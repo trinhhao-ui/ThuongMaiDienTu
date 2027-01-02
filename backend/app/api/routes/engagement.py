@@ -230,15 +230,34 @@ def list_support_tickets(session: SessionDep, current_user: CurrentUser) -> Any:
     stmt = select(SupportTicket)
     if not is_ops:
         stmt = stmt.where(SupportTicket.user_id == current_user.id)
-    elif (
-        current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}
+    items = list(session.exec(stmt.order_by(col(SupportTicket.created_at).desc())).all())
+    if (
+        is_ops
+        and current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}
         and not current_user.is_superuser
     ):
         scoped_sid = resolve_scoped_store_id(current_user)
         store = session.get(Store, scoped_sid) if scoped_sid else None
-        if store is not None:
-            stmt = stmt.where(SupportTicket.branch_name == store.name)
-    items = list(session.exec(stmt.order_by(col(SupportTicket.created_at).desc())).all())
+        if store is None:
+            return SupportTicketsPublic(data=[], count=0)
+        order_ids = [t.order_id for t in items if t.order_id is not None]
+        order_store_map = (
+            {
+                o.id: o.store_id
+                for o in session.exec(
+                    select(Order).where(col(Order.id).in_(order_ids))
+                ).all()
+            }
+            if order_ids
+            else {}
+        )
+        store_name_lower = store.name.strip().lower()
+        items = [
+            t
+            for t in items
+            if (t.branch_name and t.branch_name.strip().lower() == store_name_lower)
+            or (t.order_id is not None and order_store_map.get(t.order_id) == scoped_sid)
+        ]
     return SupportTicketsPublic(data=items, count=len(items))
 
 
@@ -274,9 +293,9 @@ def lookup_guest_support_tickets(
     for t in raw_items:
         copy = SupportTicket.model_validate(t)
         if not is_ops and (current_user is None or t.user_id != current_user.id):
-            # Mask guest email & redact plain-text SORRY voucher codes on unauthenticated phone lookup
+            # Mask guest email on unauthenticated lookup while preserving SORRY code for guest's own ticket
             copy.guest_email = None
-            if copy.resolution_note:
+            if t.user_id is not None and copy.resolution_note:
                 copy.resolution_note = re.sub(
                     r"SORRY[A-Z0-9-]+",
                     "[Mã ưu đãi đã gửi qua CSKH]",

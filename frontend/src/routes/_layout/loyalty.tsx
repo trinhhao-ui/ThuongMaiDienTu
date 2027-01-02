@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { createFileRoute, redirect } from "@tanstack/react-router"
+import { createFileRoute, Link, redirect } from "@tanstack/react-router"
 import { AxiosError } from "axios"
 import { Award, Copy, Gift, History, Share2, Sparkles } from "lucide-react"
 import { toast } from "sonner"
@@ -14,7 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { isLoggedIn } from "@/hooks/useAuth"
+import useAuth, { isLoggedIn } from "@/hooks/useAuth"
 import { formatDateTime, formatVnd } from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/loyalty")({
@@ -29,9 +29,15 @@ export const Route = createFileRoute("/_layout/loyalty")({
 
 function LoyaltyPage() {
   const queryClient = useQueryClient()
+  const { user: currentUser } = useAuth()
+  const isOpsUser = Boolean(
+    currentUser?.is_superuser ||
+      ["ADMIN", "STAFF", "STORE_MANAGER"].includes(currentUser?.role ?? ""),
+  )
   const loyaltyQuery = useQuery({
     queryKey: ["loyalty-me"],
     queryFn: async () => (await EngagementService.getMyLoyalty()).data,
+    enabled: !isOpsUser,
   })
 
   const redeemMutation = useMutation({
@@ -46,6 +52,8 @@ function LoyaltyPage() {
       navigator.clipboard?.writeText(res.data.voucher_code)
       queryClient.invalidateQueries({ queryKey: ["loyalty-me"] })
       queryClient.invalidateQueries({ queryKey: ["notifications"] })
+      queryClient.invalidateQueries({ queryKey: ["voucher-wallet"] })
+      queryClient.invalidateQueries({ queryKey: ["active-vouchers"] })
     },
     onError: (err) => {
       const detail =
@@ -61,6 +69,27 @@ function LoyaltyPage() {
     data?.next_tier_spend && data.next_tier_spend > 0
       ? Math.min(100, Math.round((data.total_completed_spend / data.next_tier_spend) * 100))
       : 100
+
+  if (isOpsUser) {
+    return (
+      <Card className="mx-auto max-w-xl border-amber-300 bg-amber-50/60">
+        <CardHeader>
+          <CardTitle className="text-lg text-amber-950">
+            Chương trình Điểm thưởng chỉ dành cho Khách hàng
+          </CardTitle>
+          <CardDescription className="text-amber-900">
+            Tài khoản nội bộ ({currentUser?.role}) không tích hoặc đổi điểm
+            thành viên. Vui lòng quản lý khách hàng tại trang Quản trị.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button asChild className="bg-[#D9362B] text-white hover:bg-[#B4271D]">
+            <Link to="/admin">Mở trang Quản trị</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
 
   return (
     <div className="flex flex-col gap-6">

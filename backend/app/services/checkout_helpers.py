@@ -39,8 +39,13 @@ def calculate_platform_fee_vnd(net_after_store: int, commission_rate: float) -> 
 
 
 def resolve_shipping_snapshot(
-    session: Session, user: User, req: CheckoutRequest
+    session: Session,
+    user: User,
+    req: CheckoutRequest,
+    *,
+    serving_store: Store | None = None,
 ) -> dict[str, str]:
+    is_pickup = (req.delivery_mode or DeliveryMode.DELIVERY) == DeliveryMode.PICKUP
     if req.address_id is not None:
         addr = session.get(UserAddress, req.address_id)
         if not addr or addr.user_id != user.id:
@@ -56,23 +61,47 @@ def resolve_shipping_snapshot(
             snap["ward_code"] = addr.ward_code
         return snap
     if req.shipping_address:
-        required = ("recipient_name", "phone", "address_line", "district")
+        required = (
+            ("recipient_name", "phone")
+            if is_pickup
+            else ("recipient_name", "phone", "address_line", "district")
+        )
         missing = [k for k in required if not str(req.shipping_address.get(k, "")).strip()]
         if missing:
             raise HTTPException(
                 status_code=400,
                 detail=f"Missing shipping address fields: {', '.join(missing)}",
             )
+        fallback_addr = (
+            f"Nhận tại quầy - {serving_store.address}"
+            if serving_store
+            else "Nhận tại quầy UnoPizza"
+        )
+        fallback_district = serving_store.district if serving_store else "Quận 1"
         snap = {
             "recipient_name": str(req.shipping_address["recipient_name"]).strip(),
             "phone": str(req.shipping_address["phone"]).strip(),
-            "address_line": str(req.shipping_address["address_line"]).strip(),
-            "district": str(req.shipping_address["district"]).strip(),
+            "address_line": str(req.shipping_address.get("address_line", "")).strip()
+            or fallback_addr,
+            "district": str(req.shipping_address.get("district", "")).strip()
+            or fallback_district,
             "city": str(req.shipping_address.get("city", "TP.HCM")).strip() or "TP.HCM",
         }
         if req.shipping_address.get("ward_code"):
             snap["ward_code"] = str(req.shipping_address["ward_code"]).strip()
         return snap
+    if is_pickup:
+        return {
+            "recipient_name": (user.full_name or user.email).strip(),
+            "phone": (user.phone or "0900000000").strip(),
+            "address_line": (
+                f"Nhận tại quầy - {serving_store.address}"
+                if serving_store
+                else "Nhận tại quầy UnoPizza"
+            ),
+            "district": serving_store.district if serving_store else "Quận 1",
+            "city": "TP.HCM",
+        }
     raise HTTPException(
         status_code=400,
         detail="Either address_id or shipping_address must be provided",
@@ -123,6 +152,7 @@ def build_configured_lines_by_store(
     store_ids: list[uuid.UUID],
     prod_map: dict[uuid.UUID, Product],
     forced_store_id: uuid.UUID | None = None,
+    flash_price_by_product: dict[uuid.UUID, int] | None = None,
 ) -> dict[uuid.UUID, list[tuple[CartItem, Product, Product | None, list[Modifier], int]]]:
     items_by_store: dict[
         uuid.UUID, list[tuple[CartItem, Product, Product | None, list[Modifier], int]]
@@ -209,7 +239,14 @@ def build_configured_lines_by_store(
                 groups, selected_uuids, mods_by_group
             )
             unit_price = calculate_configured_item_price(
-                primary, second_half, selected_mods
+                primary,
+                second_half,
+                selected_mods,
+                flash_price_override=(
+                    flash_price_by_product.get(primary.id)
+                    if flash_price_by_product and second_half is None
+                    else None
+                ),
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))

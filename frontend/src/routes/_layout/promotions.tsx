@@ -9,6 +9,7 @@ import { FlashSaleStrip } from "@/components/Marketing/FlashSaleStrip"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useBranch } from "@/contexts/BranchContext"
 import { formatVnd } from "@/lib/format"
 
 export const Route = createFileRoute("/_layout/promotions")({
@@ -19,6 +20,7 @@ export const Route = createFileRoute("/_layout/promotions")({
 })
 
 function PromotionsPage() {
+  const { selectedBranch } = useBranch()
   const campaignsQuery = useQuery({
     queryKey: ["campaigns"],
     queryFn: async () => (await MarketingService.listActiveCampaigns()).data,
@@ -28,10 +30,17 @@ function PromotionsPage() {
     queryFn: async () => (await VouchersService.listActiveVouchers()).data,
   })
   const combosQuery = useQuery({
-    queryKey: ["promo-combos"],
+    queryKey: ["promo-combos", selectedBranch?.id ?? "all"],
     queryFn: async () =>
-      (await CatalogService.listPublicProducts({ query: { is_combo: true, limit: 8 } }))
-        .data,
+      (
+        await CatalogService.listPublicProducts({
+          query: {
+            is_combo: true,
+            limit: 8,
+            ...(selectedBranch?.id ? { store_id: selectedBranch.id } : {}),
+          },
+        })
+      ).data,
   })
 
   return (

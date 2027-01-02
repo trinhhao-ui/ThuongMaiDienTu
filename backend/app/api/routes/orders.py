@@ -1,5 +1,5 @@
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlmodel import Session, col, func, select
@@ -13,7 +13,7 @@ from app.api.deps import (
     require_roles,
     resolve_scoped_store_id,
 )
-from app.models.cart import CartItemAdd, CartType
+from app.models.cart import CartItemAdd, CartType, CustomPizzaCartRequest
 from app.models.catalog import FulfillmentType, Modifier, Product
 from app.models.order import (
     CheckoutRequest,
@@ -41,6 +41,7 @@ from app.models.shipping import Shipment, ShipmentPublic
 from app.models.store import Store, StoreStatus
 from app.models.user import UserRole
 from app.services.cart_service import (
+    add_custom_pizza_to_cart,
     add_item_to_cart,
     build_cart_public,
     get_or_create_cart,
@@ -319,12 +320,12 @@ def get_my_order(
     order = session.get(Order, order_id)
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
-    is_admin_or_staff = current_user.is_superuser or current_user.role in {
-        UserRole.ADMIN,
-        UserRole.STAFF,
-    }
-    is_branch_mgr_owner = False
-    if current_user.role == UserRole.STORE_MANAGER and not current_user.is_superuser:
+    is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
+    is_branch_ops_owner = False
+    if (
+        not is_admin
+        and current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}
+    ):
         scoped_sid = resolve_scoped_store_id(current_user)
         if scoped_sid is not None:
             has_branch_sub = session.exec(
@@ -333,9 +334,9 @@ def get_my_order(
                     SubOrder.store_id == scoped_sid,
                 )
             ).first()
-            is_branch_mgr_owner = has_branch_sub is not None
+            is_branch_ops_owner = has_branch_sub is not None
     if order.customer_id != current_user.id and not (
-        is_admin_or_staff or is_branch_mgr_owner
+        is_admin or is_branch_ops_owner
     ):
         raise HTTPException(status_code=404, detail="Order not found")
     return _build_order_public(session, order)
@@ -367,6 +368,7 @@ def reorder_sub_order(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Any:
+    require_customer_role(current_user)
     sub_order = session.get(SubOrder, sub_order_id)
     if not sub_order:
         raise HTTPException(status_code=404, detail="Sub-order not found")
@@ -414,6 +416,43 @@ def reorder_sub_order(
                 )
                 continue
 
+        # Handle custom Builder Pizza items cleanly via custom_config
+        if item.custom_config and item.custom_config.get("is_custom_builder"):
+            raw_ings = item.custom_config.get("ingredients") or []
+            ing_ids: list[uuid.UUID] = []
+            for entry in raw_ings:
+                raw_id = entry.get("id") if isinstance(entry, dict) else None
+                if raw_id:
+                    try:
+                        ing_ids.append(uuid.UUID(str(raw_id)))
+                    except ValueError:
+                        pass
+            if not ing_ids:
+                skipped_items.append(f"{item.product_name_snapshot} (tùy chọn không hợp lệ)")
+                continue
+            raw_size = str(item.custom_config.get("size", "M")).upper()
+            size_val: Literal["S", "M", "L"] = (
+                "S" if raw_size == "S" else "L" if raw_size == "L" else "M"
+            )
+            try:
+                add_custom_pizza_to_cart(
+                    session,
+                    current_user.id,
+                    CustomPizzaCartRequest(
+                        store_id=sub_order.store_id,
+                        size=size_val,
+                        ingredient_ids=ing_ids,
+                        pizza_name=str(item.custom_config.get("pizza_name") or "Pizza Tự Tạo"),
+                        quantity=item.quantity,
+                        note=item.note,
+                        replace_cart=(added_count == 0),
+                    ),
+                )
+                added_count += 1
+            except HTTPException:
+                skipped_items.append(f"{item.product_name_snapshot} (không khả dụng)")
+            continue
+
         saved_mods = session.exec(
             select(OrderItemModifier).where(OrderItemModifier.order_item_id == item.id)
         ).all()
@@ -443,6 +482,7 @@ def reorder_sub_order(
                     second_half_product_id=item.second_half_product_id,
                     quantity=item.quantity,
                     selected_modifier_ids=valid_mod_ids,
+                    note=item.note,
                     replace_cart=(added_count == 0),
                 ),
             )

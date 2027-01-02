@@ -9,7 +9,7 @@ from app.core.config import settings
 from app.core.logging_utils import redact_shipping_snapshot
 from app.models.cart import Cart, CartItem, CartType
 from app.models.catalog import FulfillmentType, Product
-from app.models.enterprise import Notification
+from app.models.enterprise import FlashSale, Notification
 from app.models.order import (
     CheckoutIdempotency,
     CheckoutRequest,
@@ -39,6 +39,7 @@ from app.services.geo_service import (
     OUT_OF_RANGE_MESSAGE,
     evaluate_delivery_distance,
 )
+from app.services.pricing import get_active_flash_sales_map
 from app.services.store_service import is_store_open_now
 from app.services.voucher_service import (
     allocate_platform_discount,
@@ -73,7 +74,12 @@ def execute_checkout(
         if req.fulfillment_type == FulfillmentType.INSTANT
         else CartType.STANDARD
     )
-    shipping_snapshot = resolve_shipping_snapshot(session, user, req)
+    probe_store_for_snap: Store | None = (
+        session.get(Store, req.store_id) if req.store_id is not None else None
+    )
+    shipping_snapshot = resolve_shipping_snapshot(
+        session, user, req, serving_store=probe_store_for_snap
+    )
     clean_idem_key = idempotency_key.strip()[:128] if idempotency_key else None
 
     # Pre-check 10 km delivery radius BEFORE acquiring any FOR UPDATE locks so external
@@ -243,13 +249,36 @@ def execute_checkout(
                     detail=f"'{pname}' hiện không thể phục vụ tại chi nhánh đã chọn: {manual_r or bom_r}",
                 )
 
-        # 3. Validate modifiers & compute item snapshots routed to selected serving branch
+        # 3. Lock active FlashSales for non-custom single items & compute item snapshots
+        flash_qty_by_product: dict[uuid.UUID, int] = {}
+        for ci in cart_items:
+            if ci.second_half_product_id is None and not (
+                ci.custom_config and ci.custom_config.get("is_custom_builder")
+            ):
+                flash_qty_by_product[ci.product_id] = (
+                    flash_qty_by_product.get(ci.product_id, 0) + ci.quantity
+                )
+        active_flash_map = get_active_flash_sales_map(
+            session, list(flash_qty_by_product.keys()), for_update=True
+        )
+        applied_flash_sales: list[tuple[FlashSale, int]] = []
+        flash_price_by_product: dict[uuid.UUID, int] = {}
+        has_non_stackable_flash = False
+        for pid, qty in flash_qty_by_product.items():
+            fs = active_flash_map.get(pid)
+            if fs is not None and fs.sold_count + qty <= fs.stock_limit:
+                flash_price_by_product[pid] = int(fs.flash_price)
+                applied_flash_sales.append((fs, qty))
+                if not fs.allow_voucher_stack:
+                    has_non_stackable_flash = True
+
         items_by_store = build_configured_lines_by_store(
             session,
             cart_items,
             store_ids,
             prod_map,
             forced_store_id=serving_store_id,
+            flash_price_by_product=flash_price_by_product,
         )
 
         # 4. Lock all requested vouchers deterministically
@@ -394,6 +423,17 @@ def execute_checkout(
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc))
 
+        # Enforce Flash Sale allow_voucher_stack policy
+        if has_non_stackable_flash and (
+            platform_voucher is not None
+            or shipping_voucher is not None
+            or len(active_store_vouchers) > 0
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Đơn hàng có sản phẩm Flash Sale không hỗ trợ áp dụng kèm voucher giảm giá.",
+            )
+
         if platform_voucher is not None:
             p_ok, p_reason, total_plat_discount = evaluate_voucher_eligibility(
                 session,
@@ -471,7 +511,11 @@ def execute_checkout(
                 detail="VNPay cannot process 0 VND orders. Please choose COD or adjust vouchers.",
             )
 
-        # 8. Mutate inventory & voucher usage atomically
+        # 8. Mutate inventory, Flash Sale quota & voucher usage atomically
+        for fs, fs_qty in applied_flash_sales:
+            fs.sold_count += fs_qty
+            session.add(fs)
+
         if req.fulfillment_type == FulfillmentType.STANDARD:
             for pid, needed in required_qty_by_product.items():
                 prod = prod_map[pid]
@@ -484,6 +528,17 @@ def execute_checkout(
             if sv is not None:
                 sv.used_count += 1
                 session.add(sv)
+
+        # Enforce Flash Sale allow_voucher_stack policy
+        if has_non_stackable_flash and (
+            platform_voucher is not None
+            or shipping_voucher is not None
+            or len(active_store_vouchers) > 0
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Đơn hàng có sản phẩm Flash Sale không hỗ trợ áp dụng kèm voucher giảm giá.",
+            )
 
         if platform_voucher is not None:
             platform_voucher.used_count += 1
@@ -519,6 +574,17 @@ def execute_checkout(
                     idempotency_key=clean_idem_key,
                     order_id=order.id,
                 )
+            )
+
+        # Enforce Flash Sale allow_voucher_stack policy
+        if has_non_stackable_flash and (
+            platform_voucher is not None
+            or shipping_voucher is not None
+            or len(active_store_vouchers) > 0
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Đơn hàng có sản phẩm Flash Sale không hỗ trợ áp dụng kèm voucher giảm giá.",
             )
 
         if platform_voucher is not None:

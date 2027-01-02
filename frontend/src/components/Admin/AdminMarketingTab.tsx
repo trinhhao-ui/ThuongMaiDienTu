@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Megaphone, Video, Zap } from "lucide-react"
 import { toast } from "sonner"
 
-import { MarketingService } from "@/client"
+import {
+  type FlashSalesPublic,
+  MarketingService,
+  type ProductVideosPublic,
+} from "@/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -12,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { api } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
 
 export function AdminMarketingTab() {
@@ -23,11 +28,13 @@ export function AdminMarketingTab() {
   })
   const flashQuery = useQuery({
     queryKey: ["admin-flash-sales"],
-    queryFn: async () => (await MarketingService.listActiveFlashSales()).data,
+    queryFn: async () =>
+      (await api.get<FlashSalesPublic>("/admin/flash-sales")).data,
   })
   const videosQuery = useQuery({
     queryKey: ["admin-videos"],
-    queryFn: async () => (await MarketingService.listProductVideos()).data,
+    queryFn: async () =>
+      (await api.get<ProductVideosPublic>("/admin/videos")).data,
   })
 
   const toggleCampaignMutation = useMutation({
@@ -40,6 +47,9 @@ export function AdminMarketingTab() {
       toast.success("Đã cập nhật trạng thái chiến dịch!")
       queryClient.invalidateQueries({ queryKey: ["admin-campaigns"] })
       queryClient.invalidateQueries({ queryKey: ["campaigns"] })
+      queryClient.invalidateQueries({ queryKey: ["hero-campaigns"] })
+      queryClient.invalidateQueries({ queryKey: ["home-campaigns-bento"] })
+      queryClient.invalidateQueries({ queryKey: ["welcome-popup-campaign"] })
     },
   })
 

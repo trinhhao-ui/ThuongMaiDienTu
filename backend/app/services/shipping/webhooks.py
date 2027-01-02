@@ -25,9 +25,8 @@ from app.services.shipping.constants import (
     TERMINAL_CARRIER_STATUSES,
 )
 from app.services.state_machine import (
-    maybe_settle_cod_order,
-    record_refund_for_cancelled_sub_order,
-    restore_cancelled_sub_order_resources,
+    apply_sub_order_cancelled_effects,
+    apply_sub_order_completed_effects,
 )
 
 
@@ -207,10 +206,14 @@ def process_carrier_webhook(
                 mapped_status == CarrierStatus.DELIVERED
                 and sub_order.status == OrderStatus.DELIVERING
             ):
-                sub_order.status = OrderStatus.COMPLETED
-                sub_order.updated_at = now
-                session.add(sub_order)
-                maybe_settle_cod_order(session, order, sub_order)
+                apply_sub_order_completed_effects(
+                    session,
+                    order,
+                    sub_order,
+                    actor_id=None,
+                    note=f"Đối tác {carrier.value} xác nhận giao hàng thành công ({tracking_code})",
+                    now=now,
+                )
 
             elif mapped_status == CarrierStatus.CANCELLED and sub_order.status in {
                 OrderStatus.PENDING,
@@ -218,21 +221,27 @@ def process_carrier_webhook(
                 OrderStatus.PACKING,
                 OrderStatus.DELIVERING,
             }:
-                sub_order.status = OrderStatus.CANCELLED
+                was_already_prep = sub_order.status in {
+                    OrderStatus.PREPARING,
+                    OrderStatus.PACKING,
+                    OrderStatus.DELIVERING,
+                }
                 reason = str(
                     payload.get("cancel_reason")
                     or payload.get("Reason")
                     or payload.get("reason")
                     or f"Đối tác vận chuyển {carrier.value} hủy đơn"
                 ).strip()
-                sub_order.cancel_reason = reason[:500]
-                sub_order.updated_at = now
-                session.add(sub_order)
-                restore_cancelled_sub_order_resources(session, order, sub_order)
-                record_refund_for_cancelled_sub_order(
-                    session, order, sub_order, reason=sub_order.cancel_reason
+                apply_sub_order_cancelled_effects(
+                    session,
+                    order,
+                    sub_order,
+                    actor_id=None,
+                    was_already_preparing=was_already_prep,
+                    cancel_reason=reason,
+                    note=reason,
+                    now=now,
                 )
-                maybe_settle_cod_order(session, order, sub_order)
             # Note: DELIVERY_FAILED updates carrier_status only without premature restocking
 
         log_entry = ShipmentWebhookLog(

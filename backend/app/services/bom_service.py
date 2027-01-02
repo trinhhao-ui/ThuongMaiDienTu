@@ -185,7 +185,7 @@ def deduct_bom_for_sub_order(
 def handle_bom_on_cancel(
     session: Session,
     sub_order: SubOrder,
-    actor_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
     was_already_preparing: bool,
 ) -> None:
     """When a SubOrder is cancelled:

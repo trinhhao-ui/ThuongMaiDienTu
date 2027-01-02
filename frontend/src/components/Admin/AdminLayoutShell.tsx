@@ -122,7 +122,18 @@ function AdminNotificationBell() {
             {items.slice(0, 8).map((n) => (
               <DropdownMenuItem
                 key={n.id}
-                className={`flex flex-col items-start gap-0.5 py-2 ${!n.is_read ? "bg-[#F6EBDD]/70" : ""}`}
+                onClick={() => {
+                  if (!n.is_read && n.id) {
+                    EngagementService.markNotificationRead({
+                      path: { notif_id: n.id },
+                    }).then(() =>
+                      queryClient.invalidateQueries({
+                        queryKey: ["notifications"],
+                      }),
+                    )
+                  }
+                }}
+                className={`flex cursor-pointer flex-col items-start gap-0.5 py-2 ${!n.is_read ? "bg-[#F6EBDD]/70" : ""}`}
               >
                 <span className="text-xs font-bold text-[#241B18]">
                   {n.title}

@@ -1,11 +1,19 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, Search, Store, Truck, XCircle } from "lucide-react"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import {
+  ArrowRight,
+  CheckCircle2,
+  Search,
+  Store,
+  Truck,
+  XCircle,
+} from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
 import {
   type OrderPublic,
   OrdersService,
+  ShippingService,
   type TrackerStage,
 } from "@/client"
 import { OrderStepper } from "@/components/Orders/OrderStepper"
@@ -50,6 +58,24 @@ export function AdminOrdersTab({
   const [searchCode, setSearchCode] = useState("")
   const [statusFilter, setStatusFilter] = useState("ALL")
 
+  const shippingConfigQuery = useQuery({
+    queryKey: ["shipping-config"],
+    queryFn: async () => (await ShippingService.getShippingConfig()).data,
+    staleTime: 60_000,
+  })
+  const enableMockShipping =
+    shippingConfigQuery.data?.enable_mock_shipping ?? false
+
+  const invalidateOrderCascade = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] })
+    queryClient.invalidateQueries({ queryKey: ["branch-dashboard"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-kitchen-ingredients"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-bom-consumption"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-refunds"] })
+    queryClient.invalidateQueries({ queryKey: ["admin-drivers"] })
+  }
+
   const updateStageMutation = useMutation({
     mutationFn: ({
       subOrderId,
@@ -69,9 +95,7 @@ export function AdminOrdersTab({
       }),
     onSuccess: () => {
       toast.success("Đã cập nhật trạng thái đơn hàng!")
-      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
-      queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] })
-      queryClient.invalidateQueries({ queryKey: ["branch-dashboard"] })
+      invalidateOrderCascade()
     },
     onError: (err) => {
       toast.error(
@@ -86,12 +110,40 @@ export function AdminOrdersTab({
       api.post(`/admin/sub-orders/${subOrderId}/dispatch`),
     onSuccess: () => {
       toast.success("Đã điều phối đơn sang đối tác 3PL (AhaMove/GHN)!")
-      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
+      invalidateOrderCascade()
     },
     onError: (err) => {
       toast.error(
         getApiErrorDetail(err, "Không thể điều phối tài xế 3PL") ??
           "Không thể điều phối tài xế 3PL",
+      )
+    },
+  })
+
+  const simulateWebhookMutation = useMutation({
+    mutationFn: ({
+      subOrderId,
+      eventStatus,
+    }: {
+      subOrderId: string
+      eventStatus: "DELIVERED" | "DELIVERY_FAILED" | "CANCELLED"
+    }) =>
+      api.post("/shipping/mock/simulate-event", {
+        sub_order_id: subOrderId,
+        event_status: eventStatus,
+      }),
+    onSuccess: (_, vars) => {
+      toast.success(
+        vars.eventStatus === "DELIVERED"
+          ? "Webhook 3PL Sandbox: Đã giao thành công & cộng điểm Loyalty!"
+          : "Webhook 3PL Sandbox: Đã ghi nhận sự cố giao hàng!",
+      )
+      invalidateOrderCascade()
+    },
+    onError: (err) => {
+      toast.error(
+        getApiErrorDetail(err, "Không thể mô phỏng webhook 3PL") ??
+          "Không thể mô phỏng webhook 3PL",
       )
     },
   })
@@ -171,11 +223,22 @@ export function AdminOrdersTab({
               </CardHeader>
               <CardContent className="space-y-4">
                 {(order.sub_orders ?? []).map((so) => {
-                  const stage = so.tracker_stage || "PENDING"
-                  const nextAction =
+                  const stage =
+                    so.status === "DELIVERING"
+                      ? "DELIVERING"
+                      : so.status === "COMPLETED"
+                        ? "COMPLETED"
+                        : so.status === "CANCELLED"
+                          ? "CANCELLED"
+                          : so.tracker_stage || "PENDING"
+                  const isPickup = order.delivery_mode === "PICKUP"
+                  let nextAction =
                     so.status !== "CANCELLED" && so.status !== "COMPLETED"
                       ? NEXT_STAGE[stage]
                       : undefined
+                  if (isPickup && nextAction?.stage === "DELIVERING") {
+                    nextAction = undefined
+                  }
                   const stageMeta = PIZZA_TRACKER_STAGES.find(
                     (s) => s.key === stage,
                   )
@@ -224,7 +287,7 @@ export function AdminOrdersTab({
                             )
                           })()}
                           {canDispatch3PL &&
-                            order.delivery_mode !== "PICKUP" &&
+                            !isPickup &&
                             (so.status === "PREPARING" ||
                               so.status === "PACKING") &&
                             !so.shipment && (
@@ -239,11 +302,32 @@ export function AdminOrdersTab({
                                 Gọi 3PL (AhaMove/GHN)
                               </Button>
                             )}
-                          {order.delivery_mode === "PICKUP" &&
-                            so.status === "PREPARING" && (
+                          {enableMockShipping &&
+                            so.status === "DELIVERING" &&
+                            so.shipment?.tracking_code && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1 border-emerald-600 text-emerald-700 hover:bg-emerald-50"
+                                disabled={simulateWebhookMutation.isPending}
+                                onClick={() =>
+                                  simulateWebhookMutation.mutate({
+                                    subOrderId: so.id,
+                                    eventStatus: "DELIVERED",
+                                  })
+                                }
+                              >
+                                <CheckCircle2 className="size-3.5" />
+                                Mô phỏng 3PL Đã giao
+                              </Button>
+                            )}
+                          {isPickup &&
+                            (so.status === "PREPARING" ||
+                              so.status === "PACKING") && (
                               <Button
                                 size="sm"
                                 variant="secondary"
+                                className="bg-emerald-600 text-white hover:bg-emerald-700"
                                 disabled={updateStageMutation.isPending}
                                 onClick={() =>
                                   updateStageMutation.mutate({
@@ -282,6 +366,27 @@ export function AdminOrdersTab({
                           )}
                         </div>
                       </div>
+
+                      {so.shipment && (
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-blue-200 bg-blue-50/70 px-3 py-2 text-xs text-blue-950">
+                          <span className="inline-flex items-center gap-1 font-bold">
+                            <Truck className="size-3.5 text-blue-600" />
+                            3PL {so.shipment.carrier}
+                          </span>
+                          <span className="font-mono">
+                            Mã vận đơn: {so.shipment.tracking_code}
+                          </span>
+                          <span>Trạng thái: {so.shipment.carrier_status}</span>
+                          {so.shipment.driver_name && (
+                            <span>
+                              Tài xế: {so.shipment.driver_name}
+                              {so.shipment.driver_phone
+                                ? ` (${so.shipment.driver_phone})`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
+                      )}
 
                       <OrderStepper
                         status={so.status}

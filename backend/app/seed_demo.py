@@ -15,6 +15,7 @@ from sqlmodel import Session, col, select
 from app import crud
 from app.core.config import settings
 from app.core.db import engine, init_db
+from app.models.bom import ProductRecipe
 from app.models.cart import CartItemAdd
 from app.models.catalog import (
     FulfillmentType,
@@ -514,25 +515,25 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             session.commit()
 
         store_napoli = _get_or_create_store(
-            session, owner=m1, name="Napoli Woodfire Pizzeria",
-            description="Pizza nướng củi chuẩn Ý Napoli & nguyên liệu nhập khẩu trực tiếp",
+            session, owner=m1, name="UnoPizza Pasteur (Quận 1)",
+            description="Chi nhánh Flagship nướng củi chuẩn Ý Napoli & nguyên liệu nhập khẩu trực tiếp",
             address="88 Pasteur, Bến Nghé", district="Quận 1", district_code="Q1",
             phone="0901110001", cover_image_url="/images/store-napoli.svg",
-            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.15,
+            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.0,
         )
         store_craft = _get_or_create_store(
-            session, owner=m2, name="Saigon Craft Pizza & DIY",
-            description="Pizza thủ công sáng tạo vị Việt - Ý & Bộ DIY tự nướng tại nhà",
+            session, owner=m2, name="UnoPizza Võ Văn Tần (Quận 3)",
+            description="Chi nhánh trung tâm Quận 3 — Pizza thủ công vị Việt - Ý & Bộ DIY tự nướng tại nhà",
             address="45 Võ Văn Tần", district="Quận 3", district_code="Q3",
             phone="0901110002", cover_image_url="/images/store-saigon.svg",
-            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.12,
+            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.0,
         )
         store_rome = _get_or_create_store(
-            session, owner=m3, name="Rome Artisan Kitchen",
-            description="Pizza phô mai béo ngậy thân thiện trẻ nhỏ & xốt tươi thủ công",
+            session, owner=m3, name="UnoPizza Thảo Điền (Thủ Đức)",
+            description="Chi nhánh TP. Thủ Đức — không gian tiệc gia đình & giao nóng siêu tốc",
             address="12 Thảo Điền", district="TP. Thủ Đức", district_code="TD",
             phone="0901110003", cover_image_url="/images/store-rome.svg",
-            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.14,
+            open_time=time(0, 0), close_time=time(23, 59, 59), commission_rate=0.0,
         )
 
         # Ensure real HCMC branch coordinates and STORE_MANAGER managed_store_id bindings
@@ -758,7 +759,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                     ProductVideo(
                         title="Kéo phô mai Mozzarella nóng hổi từ lò củi 400°C",
                         caption="Bột ủ lạnh 48 giờ, viền bánh giòn rụm bên ngoài, phô mai kéo sợi béo thơm.",
-                        video_url=f"/products/{p_mar.id}",
+                        video_url="/uploads/hero/unopizza-hero.mp4",
                         thumbnail_url="https://images.unsplash.com/photo-1574071318508-1cdbab80d002?auto=format&fit=crop&w=600&q=80",
                         product_id=p_mar.id,
                         category="CHEESE_PULL",
@@ -767,7 +768,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                     ProductVideo(
                         title="Cận cảnh nướng Pizza Pepperoni viền cháy cạnh",
                         caption="Từng lát Pepperoni Ý uốn mép giòn rụm cùng xốt cà chua San Marzano.",
-                        video_url=f"/products/{p_pep.id}",
+                        video_url="/uploads/hero/unopizza-trio.mp4",
                         thumbnail_url="https://images.unsplash.com/photo-1628840042765-356cda07504e?auto=format&fit=crop&w=600&q=80",
                         product_id=p_pep.id,
                         category="BAKING",
@@ -776,7 +777,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                     ProductVideo(
                         title="Xốt Pesto húng quế tươi & Tôm sú tuyển chọn",
                         caption="Hải sản tươi mỗi sáng kết hợp xốt Pesto xay thủ công thơm lừng.",
-                        video_url=f"/products/{p_sea.id}",
+                        video_url="/uploads/hero/unopizza-hero.mp4",
                         thumbnail_url="https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80",
                         product_id=p_sea.id,
                         category="INGREDIENTS",
@@ -785,7 +786,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
                     ProductVideo(
                         title="Đập hộp Combo Gia Đình 4 Người Siêu No",
                         caption="Tiết kiệm ngay 111.000đ cho bữa tiệc cuối tuần trọn vẹn.",
-                        video_url=f"/products/{p_com.id}",
+                        video_url="/uploads/hero/unopizza-trio.mp4",
                         thumbnail_url="https://images.unsplash.com/photo-1604382354936-07c5d9983bd3?auto=format&fit=crop&w=600&q=80",
                         product_id=p_com.id,
                         category="COMBO",
@@ -795,22 +796,75 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             )
             session.commit()
 
-        if not session.exec(select(Ingredient)).first():
-            session.add_all(
-                [
-                    Ingredient(store_id=store_napoli.id, name="Bột mì Ý Caputo Tipo 00", category="DOUGH", unit="kg", stock_qty=42.0, min_threshold=15.0, cost_per_unit=65_000),
-                    Ingredient(store_id=store_napoli.id, name="Phô mai Mozzarella tươi", category="CHEESE", unit="kg", stock_qty=18.5, min_threshold=10.0, cost_per_unit=210_000),
-                    Ingredient(store_id=store_napoli.id, name="Xốt cà chua San Marzano", category="SAUCE", unit="lít", stock_qty=24.0, min_threshold=8.0, cost_per_unit=95_000),
-                    Ingredient(store_id=store_napoli.id, name="Xúc xích Pepperoni Ý", category="MEAT", unit="kg", stock_qty=9.5, min_threshold=5.0, cost_per_unit=340_000),
-                    Ingredient(store_id=store_napoli.id, name="Thịt nguội hun khói", category="MEAT", unit="kg", stock_qty=7.0, min_threshold=4.0, cost_per_unit=260_000),
-                    Ingredient(store_id=store_napoli.id, name="Tôm sú & Mực tươi", category="SEAFOOD", unit="kg", stock_qty=2.5, min_threshold=4.0, cost_per_unit=390_000),
-                    Ingredient(store_id=store_napoli.id, name="Nấm mỡ & Nấm đông cô tươi", category="VEGGIE", unit="kg", stock_qty=1.8, min_threshold=3.5, cost_per_unit=120_000),
-                    Ingredient(store_id=store_napoli.id, name="Ớt chuông & Hành tây tím", category="VEGGIE", unit="kg", stock_qty=11.0, min_threshold=4.0, cost_per_unit=55_000),
-                    Ingredient(store_id=store_napoli.id, name="Coca-Cola lon 320ml", category="DRINK", unit="lon", stock_qty=120.0, min_threshold=30.0, cost_per_unit=8_500),
-                    Ingredient(store_id=store_napoli.id, name="Hộp giấy Pizza giữ nhiệt (26/32cm)", category="PACKAGING", unit="hộp", stock_qty=280.0, min_threshold=80.0, cost_per_unit=4_500),
-                ]
-            )
-            session.commit()
+        # Seed kitchen ingredients for ALL 3 branches so BOM deduction is branch-accurate
+        base_ingredients_specs = [
+            ("Bột mì Ý Caputo Tipo 00", "DOUGH", "kg", 42.0, 15.0, 65_000),
+            ("Phô mai Mozzarella tươi", "CHEESE", "kg", 18.5, 10.0, 210_000),
+            ("Xốt cà chua San Marzano", "SAUCE", "lít", 24.0, 8.0, 95_000),
+            ("Xúc xích Pepperoni Ý", "MEAT", "kg", 9.5, 5.0, 340_000),
+            ("Thịt nguội hun khói", "MEAT", "kg", 7.0, 4.0, 260_000),
+            ("Tôm sú & Mực tươi", "SEAFOOD", "kg", 6.5, 3.0, 390_000),
+            ("Nấm mỡ & Nấm đông cô tươi", "VEGGIE", "kg", 5.8, 3.0, 120_000),
+            ("Ớt chuông & Hành tây tím", "VEGGIE", "kg", 11.0, 4.0, 55_000),
+            ("Coca-Cola lon 320ml", "DRINK", "lon", 120.0, 30.0, 8_500),
+            ("Hộp giấy Pizza giữ nhiệt (26/32cm)", "PACKAGING", "hộp", 280.0, 80.0, 4_500),
+        ]
+        for branch_store in (store_napoli, store_craft, store_rome):
+            existing_names = {
+                ing.name
+                for ing in session.exec(
+                    select(Ingredient).where(Ingredient.store_id == branch_store.id)
+                ).all()
+            }
+            for ing_name, cat, unit, qty, min_th, cost in base_ingredients_specs:
+                if ing_name not in existing_names:
+                    session.add(
+                        Ingredient(
+                            store_id=branch_store.id,
+                            name=ing_name,
+                            category=cat,
+                            unit=unit,
+                            stock_qty=qty,
+                            min_threshold=min_th,
+                            cost_per_unit=cost,
+                        )
+                    )
+        session.commit()
+
+        # Seed standard BOM ProductRecipes so PREPARING automatically deducts branch stock
+        if not session.exec(select(ProductRecipe)).first():
+            q1_ings = {
+                ing.name: ing
+                for ing in session.exec(
+                    select(Ingredient).where(Ingredient.store_id == store_napoli.id)
+                ).all()
+            }
+            dough = q1_ings.get("Bột mì Ý Caputo Tipo 00")
+            cheese = q1_ings.get("Phô mai Mozzarella tươi")
+            sauce = q1_ings.get("Xốt cà chua San Marzano")
+            pepperoni = q1_ings.get("Xúc xích Pepperoni Ý")
+            seafood = q1_ings.get("Tôm sú & Mực tươi")
+            box = q1_ings.get("Hộp giấy Pizza giữ nhiệt (26/32cm)")
+            bom_rows: list[ProductRecipe] = []
+            for p_item in products_by_name.values():
+                if p_item.fulfillment_type != FulfillmentType.INSTANT:
+                    continue
+                if str(p_item.category).startswith("PIZZA"):
+                    if dough:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=dough.id, qty_per_unit=0.25))
+                    if cheese:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=cheese.id, qty_per_unit=0.15))
+                    if sauce:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=sauce.id, qty_per_unit=0.10))
+                    if box:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=box.id, qty_per_unit=1.0))
+                    if "pepperoni" in p_item.name.lower() and pepperoni:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=pepperoni.id, qty_per_unit=0.08))
+                    if ("hải sản" in p_item.name.lower() or "tôm" in p_item.name.lower()) and seafood:
+                        bom_rows.append(ProductRecipe(product_id=p_item.id, ingredient_id=seafood.id, qty_per_unit=0.12))
+            if bom_rows:
+                session.add_all(bom_rows)
+                session.commit()
 
         if not session.exec(select(Driver)).first():
             session.add_all(

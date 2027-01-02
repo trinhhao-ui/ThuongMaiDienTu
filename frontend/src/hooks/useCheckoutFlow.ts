@@ -311,6 +311,8 @@ export function useCheckoutFlow(initialType?: CartType) {
     if (lastAutoRoutedKeyRef.current === addrKey) return
     lastAutoRoutedKeyRef.current = addrKey
     if (nearestBranchInfo.store_id !== selectedBranch?.id) {
+      setStoreVouchers({})
+      setStoreDiscountPreviews({})
       void autoSelectBranchById(nearestBranchInfo.store_id)
     }
   }, [
@@ -351,16 +353,21 @@ export function useCheckoutFlow(initialType?: CartType) {
       return res.data
     },
     enabled: Boolean(
-      deliveryMode === "DELIVERY" && activeStoreId && hasGeocodableAddress,
+      cartType === "INSTANT" &&
+        deliveryMode === "DELIVERY" &&
+        activeStoreId &&
+        hasGeocodableAddress,
     ),
     retry: false,
   })
-  const distanceInfo = distanceQuery.data
-  const distanceErrorMessage = distanceQuery.isError
-    ? getApiErrorDetail(distanceQuery.error) ||
-      "Không thể kiểm tra khoảng cách cho địa chỉ này"
-    : null
+  const distanceInfo = cartType === "INSTANT" ? distanceQuery.data : undefined
+  const distanceErrorMessage =
+    cartType === "INSTANT" && distanceQuery.isError
+      ? getApiErrorDetail(distanceQuery.error) ||
+        "Không thể kiểm tra khoảng cách cho địa chỉ này"
+      : null
   const isOutOfDeliveryRange =
+    cartType === "INSTANT" &&
     deliveryMode === "DELIVERY" &&
     (distanceInfo?.is_deliverable === false || distanceQuery.isError)
 
@@ -627,14 +634,26 @@ export function useCheckoutFlow(initialType?: CartType) {
       return
     }
     if (best.discount_voucher_code) {
-      setPlatformVoucher(best.discount_voucher_code)
       const opt = checkoutVoucherOptions.discount_vouchers.find(
         (d) => d.voucher.code === best.discount_voucher_code,
       )
-      setPlatformPreview({
-        discountAmount: best.discount_amount,
-        discountType: opt?.voucher.discount_type ?? "FIXED",
-      })
+      if (opt?.voucher.scope === "STORE" && activeStoreId) {
+        setStoreVouchers({ [activeStoreId]: best.discount_voucher_code })
+        setStoreDiscountPreviews({
+          [activeStoreId]: {
+            discountAmount: best.discount_amount,
+            discountType: opt.voucher.discount_type ?? "FIXED",
+          },
+        })
+        setPlatformVoucher("")
+        setPlatformPreview(null)
+      } else {
+        setPlatformVoucher(best.discount_voucher_code)
+        setPlatformPreview({
+          discountAmount: best.discount_amount,
+          discountType: opt?.voucher.discount_type ?? "FIXED",
+        })
+      }
     } else {
       setPlatformVoucher("")
       setPlatformPreview(null)
@@ -653,7 +672,7 @@ export function useCheckoutFlow(initialType?: CartType) {
     toast.success(
       `Đã áp dụng tổ hợp tiết kiệm nhất: giảm ${formatVnd(best.total_savings)}!`,
     )
-  }, [checkoutVoucherOptions])
+  }, [checkoutVoucherOptions, activeStoreId])
 
   const addressValidationError = useMemo(() => {
     if (!draft.recipientName.trim()) return "Vui lòng nhập tên người nhận"
@@ -680,7 +699,26 @@ export function useCheckoutFlow(initialType?: CartType) {
       }
       const cleanedStoreVouchers: Record<string, string> = {}
       for (const [sid, code] of Object.entries(storeVouchers)) {
-        if (code.trim()) cleanedStoreVouchers[sid] = code.trim().toUpperCase()
+        if (code.trim() && sid === targetStoreId) {
+          cleanedStoreVouchers[sid] = code.trim().toUpperCase()
+        }
+      }
+      // If a STORE-scoped voucher ended up in platformVoucher (e.g. from /vouchers handoff or picker), route it to store_voucher_codes
+      let finalPlatformVoucherCode: string | null = platformVoucher.trim()
+        ? platformVoucher.trim().toUpperCase()
+        : null
+      if (finalPlatformVoucherCode) {
+        const matchedOpt =
+          checkoutVoucherOptions?.discount_vouchers.find(
+            (d) => d.voucher.code.toUpperCase() === finalPlatformVoucherCode,
+          )?.voucher ??
+          allActiveVouchers.find(
+            (v) => v.code.toUpperCase() === finalPlatformVoucherCode,
+          )
+        if (matchedOpt?.scope === "STORE") {
+          cleanedStoreVouchers[targetStoreId] = finalPlatformVoucherCode
+          finalPlatformVoucherCode = null
+        }
       }
 
       const { data: order } = await OrdersService.checkoutCart({
@@ -709,9 +747,7 @@ export function useCheckoutFlow(initialType?: CartType) {
                   : {}),
               },
           store_voucher_codes: cleanedStoreVouchers,
-          platform_voucher_code: platformVoucher.trim()
-            ? platformVoucher.trim().toUpperCase()
-            : null,
+          platform_voucher_code: finalPlatformVoucherCode,
           shipping_voucher_code: shippingVoucher.trim()
             ? shippingVoucher.trim().toUpperCase()
             : null,
@@ -721,13 +757,21 @@ export function useCheckoutFlow(initialType?: CartType) {
       idempotencyKeyRef.current = makeIdempotencyKey()
 
       if (paymentMethod === "MOCK") {
-        await PaymentsService.mockCompletePayment({
-          body: { order_id: order.id, success: true },
-        })
-        return {
-          order,
-          redirectUrl: null as string | null,
-          paymentStepFailed: false,
+        try {
+          await PaymentsService.mockCompletePayment({
+            body: { order_id: order.id, success: true },
+          })
+          return {
+            order,
+            redirectUrl: null as string | null,
+            paymentStepFailed: false,
+          }
+        } catch {
+          return {
+            order,
+            redirectUrl: null as string | null,
+            paymentStepFailed: true,
+          }
         }
       }
       if (paymentMethod === "VNPAY") {

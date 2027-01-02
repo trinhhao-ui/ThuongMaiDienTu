@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AxiosError } from "axios"
-import { AlertTriangle, Bike, Minus, Package, Plus } from "lucide-react"
+import { AlertTriangle, Bike, Minus, Package, Plus, Send } from "lucide-react"
+import { useState } from "react"
 import { toast } from "sonner"
 
-import { OperationsService } from "@/client"
+import { OperationsService, OrdersService } from "@/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -13,6 +14,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { getApiErrorDetail } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
 
 export function AdminOperationsTab({
@@ -25,9 +27,12 @@ export function AdminOperationsTab({
   canStockIn?: boolean
 }) {
   const queryClient = useQueryClient()
+  const [selectedOrderByDriver, setSelectedOrderByDriver] = useState<
+    Record<string, string>
+  >({})
 
   const ingQuery = useQuery({
-    queryKey: ["admin-ingredients"],
+    queryKey: ["admin-kitchen-ingredients"],
     queryFn: async () => (await OperationsService.listIngredients()).data,
     enabled: canManageInventory,
   })
@@ -37,6 +42,29 @@ export function AdminOperationsTab({
     queryFn: async () => (await OperationsService.listDrivers()).data,
     enabled: canManageDrivers,
   })
+
+  const ordersForDispatchQuery = useQuery({
+    queryKey: ["admin-orders"],
+    queryFn: async () => (await OrdersService.adminListOrders()).data,
+    enabled: canManageDrivers,
+  })
+
+  const assignableSubOrders = (ordersForDispatchQuery.data?.data ?? []).flatMap(
+    (order) =>
+      order.delivery_mode === "PICKUP"
+        ? []
+        : (order.sub_orders ?? [])
+            .filter(
+              (so) =>
+                (so.status === "PREPARING" || so.status === "PACKING") &&
+                !so.shipment,
+            )
+            .map((so) => ({
+              subOrderId: so.id,
+              storeId: so.store_id,
+              label: `${order.payment_txn_ref} · ${so.store_name} (${formatVnd(so.customer_paid)})`,
+            })),
+  )
 
   const adjustMutation = useMutation({
     mutationFn: ({
@@ -58,7 +86,8 @@ export function AdminOperationsTab({
       }),
     onSuccess: () => {
       toast.success("Đã cập nhật tồn kho nguyên liệu!")
-      queryClient.invalidateQueries({ queryKey: ["admin-ingredients"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-kitchen-ingredients"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-bom-consumption"] })
     },
     onError: (err) => {
       const detail =
@@ -73,17 +102,33 @@ export function AdminOperationsTab({
     mutationFn: ({
       id,
       status,
+      subOrderId,
     }: {
       id: string
       status: "AVAILABLE" | "BUSY" | "OFFLINE"
+      subOrderId?: string | null
     }) =>
       OperationsService.assignDriverOrder({
         path: { driver_id: id },
-        body: { status },
+        body: {
+          status,
+          ...(subOrderId ? { sub_order_id: subOrderId } : {}),
+        },
       }),
-    onSuccess: () => {
-      toast.success("Đã cập nhật trạng thái tài xế!")
+    onSuccess: (_, vars) => {
+      toast.success(
+        vars.subOrderId
+          ? "Đã giao đơn cho tài xế nội bộ & chuyển trạng thái Đang giao!"
+          : "Đã cập nhật trạng thái tài xế!",
+      )
       queryClient.invalidateQueries({ queryKey: ["admin-drivers"] })
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
+    },
+    onError: (err) => {
+      toast.error(
+        getApiErrorDetail(err, "Không thể điều phối tài xế") ??
+          "Không thể điều phối tài xế",
+      )
     },
   })
 
@@ -215,54 +260,107 @@ export function AdminOperationsTab({
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-3">
-            {(driversQuery.data?.data ?? []).map((drv) => (
-              <div
-                key={drv.id}
-                className="flex flex-col justify-between gap-3 rounded-xl border p-4 text-sm"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold">{drv.full_name}</span>
-                    <Badge
-                      className={
-                        drv.status === "AVAILABLE"
-                          ? "bg-emerald-600 text-white"
-                          : drv.status === "BUSY"
-                            ? "bg-amber-500 text-stone-950"
-                            : "bg-stone-500 text-white"
-                      }
-                    >
-                      {drv.status}
-                    </Badge>
+            {(driversQuery.data?.data ?? []).map((drv) => {
+              const drvId = drv.id ?? ""
+              const matchingOrders = assignableSubOrders.filter(
+                (o) => !drv.store_id || o.storeId === drv.store_id,
+              )
+              const chosenSubId = selectedOrderByDriver[drvId] ?? ""
+              return (
+                <div
+                  key={drv.id}
+                  className="flex flex-col justify-between gap-3 rounded-xl border p-4 text-sm"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold">{drv.full_name}</span>
+                      <Badge
+                        className={
+                          drv.status === "AVAILABLE"
+                            ? "bg-emerald-600 text-white"
+                            : drv.status === "BUSY"
+                              ? "bg-amber-500 text-stone-950"
+                              : "bg-stone-500 text-white"
+                        }
+                      >
+                        {drv.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      SĐT: {drv.phone} · Biển số: {drv.vehicle_plate}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Đã giao thành công:{" "}
+                      <strong className="text-foreground">
+                        {drv.completed_deliveries} đơn
+                      </strong>
+                    </p>
+                    {drv.active_sub_order_id && (
+                      <p className="mt-1 font-mono text-[11px] font-semibold text-amber-700">
+                        Đang giao đơn: {drv.active_sub_order_id.slice(0, 8)}...
+                      </p>
+                    )}
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    SĐT: {drv.phone} · Biển số: {drv.vehicle_plate}
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
-                    Đã giao thành công:{" "}
-                    <strong className="text-foreground">
-                      {drv.completed_deliveries} đơn
-                    </strong>
-                  </p>
+
+                  {drv.status === "AVAILABLE" && matchingOrders.length > 0 && (
+                    <div className="space-y-1.5 rounded-lg bg-muted/40 p-2">
+                      <select
+                        className="w-full rounded border bg-background px-2 py-1 text-xs"
+                        value={chosenSubId}
+                        onChange={(e) =>
+                          setSelectedOrderByDriver((prev) => ({
+                            ...prev,
+                            [drvId]: e.target.value,
+                          }))
+                        }
+                      >
+                        <option value="">-- Chọn đơn đang bếp để giao --</option>
+                        {matchingOrders.map((o) => (
+                          <option key={o.subOrderId} value={o.subOrderId}>
+                            {o.label}
+                          </option>
+                        ))}
+                      </select>
+                      <Button
+                        size="sm"
+                        className="h-7 w-full gap-1 bg-red-600 text-xs text-white hover:bg-red-700"
+                        disabled={!chosenSubId || driverStatusMutation.isPending}
+                        onClick={() =>
+                          drvId &&
+                          chosenSubId &&
+                          driverStatusMutation.mutate({
+                            id: drvId,
+                            status: "BUSY",
+                            subOrderId: chosenSubId,
+                          })
+                        }
+                      >
+                        <Send className="size-3" />
+                        Giao đơn nội bộ
+                      </Button>
+                    </div>
+                  )}
+
+                  <div className="flex gap-1.5">
+                    {(["AVAILABLE", "BUSY", "OFFLINE"] as const).map((st) => (
+                      <Button
+                        key={st}
+                        size="sm"
+                        variant={drv.status === st ? "default" : "outline"}
+                        className="h-7 flex-1 text-[11px]"
+                        disabled={driverStatusMutation.isPending}
+                        onClick={() =>
+                          drv.id &&
+                          driverStatusMutation.mutate({ id: drv.id, status: st })
+                        }
+                      >
+                        {st}
+                      </Button>
+                    ))}
+                  </div>
                 </div>
-                <div className="flex gap-1.5">
-                  {(["AVAILABLE", "BUSY", "OFFLINE"] as const).map((st) => (
-                    <Button
-                      key={st}
-                      size="sm"
-                      variant={drv.status === st ? "default" : "outline"}
-                      className="h-7 flex-1 text-[11px]"
-                      onClick={() =>
-                        drv.id &&
-                        driverStatusMutation.mutate({ id: drv.id, status: st })
-                      }
-                    >
-                      {st}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </CardContent>
         </Card>
       )}

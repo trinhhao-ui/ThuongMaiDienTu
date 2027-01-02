@@ -171,7 +171,7 @@ export function AdminAnalyticsTab({
               <div className="space-y-2.5">
                 {(dash?.top_products ?? []).map((prod, idx) => (
                   <div
-                    key={prod.product_id}
+                    key={`${prod.product_id}-${prod.product_name}`}
                     className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
