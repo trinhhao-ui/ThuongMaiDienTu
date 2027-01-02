@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, status
 from sqlmodel import col, select
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import CurrentUser, SessionDep, require_customer_role
 from app.models.order import Order, OrderStatus, SubOrder
 from app.models.review import Review, ReviewCreate, ReviewPublic, ReviewsPublic
 from app.models.user import User
@@ -22,6 +22,7 @@ def create_review(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Any:
+    require_customer_role(current_user)
     sub_order = session.get(SubOrder, body.sub_order_id)
     if not sub_order:
         raise HTTPException(status_code=404, detail="Sub-order not found")

@@ -139,6 +139,24 @@ class DeliveryDistanceCheckResponse(SQLModel):
     suggested_stores: list[SuggestedStorePublic] = []
 
 
+class NearestBranchRequest(SQLModel):
+    address_line: str = Field(min_length=1, max_length=255)
+    district: str = Field(min_length=1, max_length=100)
+    city: str = Field(default="TP.HCM", min_length=1, max_length=100)
+
+
+class NearestBranchResponse(SQLModel):
+    store_id: str
+    store_name: str
+    store_address: str
+    store_district: str
+    distance_km: float
+    max_radius_km: float
+    is_deliverable: bool
+    message: str
+    alternatives: list[SuggestedStorePublic] = []
+
+
 class ShipmentPublic(SQLModel):
     id: uuid.UUID
     sub_order_id: uuid.UUID

@@ -89,8 +89,8 @@ function CheckoutPage() {
             Thanh toán đơn hàng
           </h1>
           <p className="text-sm text-muted-foreground">
-            Chọn luồng Giao Ngay (AhaMove) hoặc Nguyên Liệu &amp; DIY (GHN, tự
-            tách đa gian hàng)
+            Chọn luồng Giao Ngay (AhaMove, bán kính 10km) hoặc Nguyên Liệu &amp;
+            DIY (GHN) — hệ thống tự động chọn bếp UnoPizza gần địa chỉ bạn nhất
           </p>
         </div>
         <Tabs
@@ -110,40 +110,78 @@ function CheckoutPage() {
         </Tabs>
       </div>
 
-      {/* Mandatory Serving Branch Card */}
+      {/* Serving Branch Card (Auto-routed for DELIVERY, manual override available) */}
       {!selectedBranch ? (
-        <Alert className="border-red-400 bg-red-50 text-red-950">
-          <AlertTriangle className="size-4 text-red-600" />
-          <AlertTitle className="font-extrabold">
-            Bắt buộc chọn chi nhánh UnoPizza trước khi đặt hàng
-          </AlertTitle>
-          <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span>
-              Vui lòng chọn chi nhánh phục vụ để hệ thống kiểm tra tồn kho nguyên
-              liệu, tính phí giao hàng và thời gian giao dự kiến.
-            </span>
-            <Button
-              type="button"
-              size="sm"
-              className="bg-[#D9362B] font-bold text-white hover:bg-[#922820]"
-              onClick={() =>
-                openPicker(
-                  "Vui lòng chọn chi nhánh UnoPizza phục vụ cho đơn hàng này.",
-                )
-              }
-            >
-              <MapPin className="mr-1.5 size-3.5" />
-              Chọn chi nhánh ngay
-            </Button>
-          </AlertDescription>
-        </Alert>
+        flow.deliveryMode === "DELIVERY" ? (
+          <Alert className="border-amber-300 bg-amber-50/70 text-amber-950">
+            <MapPin className="size-4 text-amber-700" />
+            <AlertTitle className="font-bold">
+              {flow.isFindingNearestBranch
+                ? "Đang tìm bếp UnoPizza gần địa chỉ giao hàng của bạn..."
+                : "Nhập địa chỉ giao hàng để tự động chọn bếp gần nhất"}
+            </AlertTitle>
+            <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span>
+                Hệ thống sẽ tự động điều phối chi nhánh UnoPizza gần nhất ngay
+                khi bạn chọn hoặc nhập địa chỉ giao hàng, hoặc bạn có thể tự
+                chọn chi nhánh mong muốn.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-amber-700 text-xs font-bold text-amber-900 hover:bg-amber-100"
+                onClick={() => openPicker()}
+              >
+                <MapPin className="mr-1.5 size-3.5" />
+                Tự chọn chi nhánh
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <Alert className="border-red-400 bg-red-50 text-red-950">
+            <AlertTriangle className="size-4 text-red-600" />
+            <AlertTitle className="font-extrabold">
+              Chọn chi nhánh UnoPizza để đến quán nhận hàng (0đ ship)
+            </AlertTitle>
+            <AlertDescription className="mt-1 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span>
+                Với hình thức đến quầy lấy (Pickup), vui lòng chọn chi nhánh
+                UnoPizza bạn muốn ghé nhận.
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                className="bg-[#D9362B] font-bold text-white hover:bg-[#922820]"
+                onClick={() =>
+                  openPicker(
+                    "Vui lòng chọn chi nhánh UnoPizza bạn sẽ ghé nhận hàng.",
+                  )
+                }
+              >
+                <MapPin className="mr-1.5 size-3.5" />
+                Chọn chi nhánh ngay
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )
       ) : (
         <Card className="border-[#DFCBB4] bg-[#FFFDF9] shadow-xs">
           <CardContent className="flex flex-wrap items-center justify-between gap-4 py-4">
             <div className="space-y-1">
-              <p className="text-[11px] font-bold tracking-wider text-[#8D2525] uppercase">
-                Chi nhánh UnoPizza phục vụ đơn hàng
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-[11px] font-bold tracking-wider text-[#8D2525] uppercase">
+                  Chi nhánh UnoPizza phục vụ đơn hàng
+                </p>
+                {flow.deliveryMode === "DELIVERY" &&
+                  flow.nearestBranchInfo &&
+                  flow.nearestBranchInfo.store_id === selectedBranch.id && (
+                    <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Tự động chọn bếp gần nhất ·{" "}
+                      {flow.nearestBranchInfo.distance_km} km
+                    </span>
+                  )}
+              </div>
               <h2 className="flex items-center gap-1.5 text-base font-extrabold text-[#241B18]">
                 <MapPin className="size-4 text-[#D9362B]" />
                 {selectedBranch.name}
@@ -430,7 +468,7 @@ function CheckoutPage() {
               shippingPreview={flow.shippingPreview}
               hasUnavailableItem={flow.hasUnavailableItem}
               canSubmit={
-                Boolean(selectedBranch) &&
+                Boolean(selectedBranch || flow.effectiveStoreId) &&
                 !flow.addressValidationError &&
                 !flow.isOutOfDeliveryRange &&
                 !(flow.deliveryMode === "DELIVERY" && flow.isCheckingDistance) &&

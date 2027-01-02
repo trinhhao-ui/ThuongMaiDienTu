@@ -30,10 +30,27 @@ import { useDebounce } from "@/hooks/useDebounce"
 import { api, getApiErrorDetail, makeIdempotencyKey } from "@/lib/api"
 import { formatVnd, VN_PHONE_REGEX } from "@/lib/format"
 
+export interface NearestBranchInfo {
+  store_id: string
+  store_name: string
+  store_address: string
+  store_district: string
+  distance_km: number
+  is_deliverable: boolean
+  max_radius_km: number
+  estimated_minutes: number
+  alternatives: Array<{
+    store_id: string
+    store_name: string
+    store_district: string
+    distance_km: number
+  }>
+}
+
 export function useCheckoutFlow(initialType?: CartType) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { selectedBranch, openPicker } = useBranch()
+  const { selectedBranch, openPicker, autoSelectBranchById } = useBranch()
 
   const [cartType, setCartType] = useState<CartType>(initialType ?? "INSTANT")
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("VNPAY")
@@ -66,6 +83,7 @@ export function useCheckoutFlow(initialType?: CartType) {
   const [shippingPreview, setShippingPreview] =
     useState<VoucherPreviewInfo | null>(null)
   const idempotencyKeyRef = useRef<string>(makeIdempotencyKey())
+  const lastAutoRoutedKeyRef = useRef<string | null>(null)
 
   const debouncedAddressLine = useDebounce(draft.addressLine.trim(), 450)
   const debouncedDistrict = useDebounce(draft.district.trim(), 350)
@@ -261,9 +279,57 @@ export function useCheckoutFlow(initialType?: CartType) {
     }
     return map
   }, [items])
-  const activeStoreId = selectedBranch?.id ?? storeEntries[0]?.[0] ?? null
-
   const hasGeocodableAddress = Boolean(debouncedAddressLine && debouncedDistrict)
+
+  // D2C Auto-routing: resolve nearest open UnoPizza branch for customer delivery address
+  const nearestBranchQuery = useQuery({
+    queryKey: [
+      "nearest-branch",
+      debouncedAddressLine,
+      debouncedDistrict,
+      debouncedCity || "TP.HCM",
+    ],
+    queryFn: async () => {
+      const res = await api.post<NearestBranchInfo>(
+        "/shipping/nearest-branch",
+        {
+          address_line: debouncedAddressLine,
+          district: debouncedDistrict,
+          city: debouncedCity || "TP.HCM",
+        },
+      )
+      return res.data
+    },
+    enabled: Boolean(deliveryMode === "DELIVERY" && hasGeocodableAddress),
+    retry: false,
+  })
+  const nearestBranchInfo = nearestBranchQuery.data
+
+  useEffect(() => {
+    if (deliveryMode !== "DELIVERY" || !nearestBranchInfo) return
+    const addrKey = `${debouncedAddressLine}|${debouncedDistrict}|${debouncedCity || "TP.HCM"}`
+    if (lastAutoRoutedKeyRef.current === addrKey) return
+    lastAutoRoutedKeyRef.current = addrKey
+    if (nearestBranchInfo.store_id !== selectedBranch?.id) {
+      void autoSelectBranchById(nearestBranchInfo.store_id)
+    }
+  }, [
+    deliveryMode,
+    nearestBranchInfo,
+    debouncedAddressLine,
+    debouncedDistrict,
+    debouncedCity,
+    selectedBranch?.id,
+    autoSelectBranchById,
+  ])
+
+  const effectiveStoreId =
+    selectedBranch?.id ??
+    nearestBranchInfo?.store_id ??
+    storeEntries[0]?.[0] ??
+    null
+  const activeStoreId = effectiveStoreId
+
   const distanceQuery = useQuery({
     queryKey: [
       "delivery-distance",
@@ -605,7 +671,8 @@ export function useCheckoutFlow(initialType?: CartType) {
 
   const checkoutMutation = useMutation({
     mutationFn: async () => {
-      if (!selectedBranch) {
+      const targetStoreId = effectiveStoreId
+      if (!targetStoreId) {
         openPicker(
           "Vui lòng chọn chi nhánh UnoPizza phục vụ trước khi đặt hàng và thanh toán.",
         )
@@ -620,7 +687,7 @@ export function useCheckoutFlow(initialType?: CartType) {
         headers: { "Idempotency-Key": idempotencyKeyRef.current },
         body: {
           fulfillment_type: cartType,
-          store_id: selectedBranch.id,
+          store_id: targetStoreId,
           payment_method: paymentMethod,
           delivery_mode: deliveryMode,
           scheduled_at:
@@ -794,6 +861,9 @@ export function useCheckoutFlow(initialType?: CartType) {
     previewShippingMutation,
     addressValidationError,
     hasGeocodableAddress,
+    effectiveStoreId,
+    nearestBranchInfo,
+    isFindingNearestBranch: nearestBranchQuery.isFetching,
     distanceInfo,
     isCheckingDistance: distanceQuery.isFetching,
     distanceErrorMessage,

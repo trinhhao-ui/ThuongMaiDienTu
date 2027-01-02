@@ -33,6 +33,7 @@ DEFAULT_RATE_RULES: tuple[tuple[str, int, int], ...] = (
     ("/api/v1/search/semantic", 40, 60),
     ("/api/v1/shipping/quote", 80, 60),
     ("/api/v1/shipping/check-distance", 40, 60),
+    ("/api/v1/shipping/nearest-branch", 40, 60),
     ("/api/v1/bookings", 30, 60),
     ("/api/v1/support/tickets/lookup", 20, 60),
     ("/api/v1/support-chat/upload", 20, 60),

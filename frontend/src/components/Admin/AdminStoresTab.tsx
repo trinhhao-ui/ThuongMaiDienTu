@@ -1,6 +1,5 @@
-import { AlertTriangle } from "lucide-react"
+import { AlertTriangle, MapPin } from "lucide-react"
 import { useState } from "react"
-import { toast } from "sonner"
 
 import type { StorePublic, StoreStatus } from "@/client"
 import { Badge } from "@/components/ui/badge"
@@ -13,7 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import {
   Table,
   TableBody,
@@ -30,7 +28,6 @@ interface AdminStoresTabProps {
   onUpdateStore: (payload: {
     storeId: string
     status: StoreStatus
-    commissionRate?: number
   }) => void
 }
 
@@ -39,23 +36,7 @@ export function AdminStoresTab({
   isPending,
   onUpdateStore,
 }: AdminStoresTabProps) {
-  const [commissionEdits, setCommissionEdits] = useState<
-    Record<string, string>
-  >({})
   const [suspendTarget, setSuspendTarget] = useState<StorePublic | null>(null)
-
-  const handleApprove = (storeId: string, rawPct: string) => {
-    const pct = Number(rawPct)
-    if (Number.isNaN(pct) || pct < 0 || pct > 100) {
-      toast.error("Tỷ lệ hoa hồng phải nằm trong khoảng 0% đến 100%")
-      return
-    }
-    onUpdateStore({
-      storeId,
-      status: "APPROVED",
-      commissionRate: pct / 100,
-    })
-  }
 
   return (
     <>
@@ -64,76 +45,78 @@ export function AdminStoresTab({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Tên cửa hàng</TableHead>
-                <TableHead>Khu vực</TableHead>
-                <TableHead>Trạng thái</TableHead>
-                <TableHead>Hoa hồng (%)</TableHead>
-                <TableHead className="text-right">Phê duyệt</TableHead>
+                <TableHead>Tên chi nhánh UnoPizza</TableHead>
+                <TableHead>Địa chỉ &amp; Khu vực</TableHead>
+                <TableHead>Trạng thái chi nhánh</TableHead>
+                <TableHead>Nhận đơn bếp</TableHead>
+                <TableHead className="text-right">Điều hành</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {stores.map((st) => {
-                const rateVal =
-                  commissionEdits[st.id] ??
-                  String(Math.round((st.commission_rate ?? 0.15) * 100))
-                return (
-                  <TableRow key={st.id}>
-                    <TableCell className="font-medium">{st.name}</TableCell>
-                    <TableCell>{st.district}</TableCell>
-                    <TableCell>
-                      <Badge
-                        className={
-                          st.status === "APPROVED"
-                            ? "bg-emerald-600 text-white"
-                            : ""
-                        }
-                        variant={
-                          st.status === "SUSPENDED"
-                            ? "destructive"
-                            : "secondary"
-                        }
-                      >
-                        {STORE_STATUS_LABELS[st.status] ?? st.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Input
-                        className="w-20"
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={rateVal}
-                        onChange={(e) =>
-                          setCommissionEdits((prev) => ({
-                            ...prev,
-                            [st.id]: e.target.value,
-                          }))
-                        }
-                      />
-                    </TableCell>
-                    <TableCell className="space-x-2 text-right">
+              {stores.map((st) => (
+                <TableRow key={st.id}>
+                  <TableCell className="font-semibold">{st.name}</TableCell>
+                  <TableCell className="text-xs text-muted-foreground">
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="size-3.5 text-[#D9362B]" />
+                      {st.address}, {st.district}
+                    </span>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      className={
+                        st.status === "APPROVED"
+                          ? "bg-emerald-600 text-white"
+                          : ""
+                      }
+                      variant={
+                        st.status === "SUSPENDED" ? "destructive" : "secondary"
+                      }
+                    >
+                      {STORE_STATUS_LABELS[st.status] ?? st.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <Badge
+                      variant="outline"
+                      className={
+                        st.is_accepting_orders
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                          : "border-amber-300 bg-amber-50 text-amber-800"
+                      }
+                    >
+                      {st.is_accepting_orders ? "Đang nhận đơn" : "Tạm ngưng bếp"}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="space-x-2 text-right">
+                    {st.status !== "APPROVED" && (
                       <Button
                         size="sm"
                         disabled={isPending}
                         className="bg-emerald-600 hover:bg-emerald-700"
-                        onClick={() => handleApprove(st.id, rateVal)}
+                        onClick={() =>
+                          onUpdateStore({
+                            storeId: st.id,
+                            status: "APPROVED",
+                          })
+                        }
                       >
-                        Duyệt / Lưu %
+                        Mở hoạt động
                       </Button>
-                      {st.status !== "SUSPENDED" && (
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          disabled={isPending}
-                          onClick={() => setSuspendTarget(st)}
-                        >
-                          Tạm khóa
-                        </Button>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
+                    )}
+                    {st.status !== "SUSPENDED" && (
+                      <Button
+                        size="sm"
+                        variant="destructive"
+                        disabled={isPending}
+                        onClick={() => setSuspendTarget(st)}
+                      >
+                        Tạm đóng
+                      </Button>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         </CardContent>
@@ -147,11 +130,11 @@ export function AdminStoresTab({
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
               <AlertTriangle className="size-5" />
-              Xác nhận tạm khóa gian hàng
+              Xác nhận tạm đóng chi nhánh
             </DialogTitle>
             <DialogDescription>
-              Gian hàng <strong>{suspendTarget?.name}</strong> sẽ bị ẩn khỏi
-              trang chủ và không thể nhận thêm đơn hàng mới.
+              Chi nhánh <strong>{suspendTarget?.name}</strong> sẽ tạm ẩn khỏi hệ
+              thống đặt hàng và tự động định tuyến đơn sang các chi nhánh khác.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-2">
@@ -171,7 +154,7 @@ export function AdminStoresTab({
                 }
               }}
             >
-              Xác nhận tạm khóa
+              Xác nhận tạm đóng
             </Button>
           </div>
         </DialogContent>

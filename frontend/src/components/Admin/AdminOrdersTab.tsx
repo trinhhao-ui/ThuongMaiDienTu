@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { AxiosError } from "axios"
-import { ArrowRight, Search, Store, XCircle } from "lucide-react"
+import { ArrowRight, Search, Store, Truck, XCircle } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 
@@ -20,12 +19,15 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { api, getApiErrorDetail } from "@/lib/api"
 import { PIZZA_TRACKER_STAGES } from "@/lib/categories"
 import { formatDateTime, formatVnd, PAYMENT_STATUS_LABELS } from "@/lib/format"
 
 interface AdminOrdersTabProps {
   orders: OrderPublic[]
   isLoading: boolean
+  canDispatch3PL?: boolean
+  canCancelPaid?: boolean
 }
 
 const NEXT_STAGE: Record<string, { stage: TrackerStage; label: string }> = {
@@ -38,7 +40,12 @@ const NEXT_STAGE: Record<string, { stage: TrackerStage; label: string }> = {
   DELIVERING: { stage: "COMPLETED", label: "Xác nhận đã giao" },
 }
 
-export function AdminOrdersTab({ orders, isLoading }: AdminOrdersTabProps) {
+export function AdminOrdersTab({
+  orders,
+  isLoading,
+  canDispatch3PL = false,
+  canCancelPaid = false,
+}: AdminOrdersTabProps) {
   const queryClient = useQueryClient()
   const [searchCode, setSearchCode] = useState("")
   const [statusFilter, setStatusFilter] = useState("ALL")
@@ -64,13 +71,28 @@ export function AdminOrdersTab({ orders, isLoading }: AdminOrdersTabProps) {
       toast.success("Đã cập nhật trạng thái đơn hàng!")
       queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
       queryClient.invalidateQueries({ queryKey: ["admin-dashboard"] })
+      queryClient.invalidateQueries({ queryKey: ["branch-dashboard"] })
     },
     onError: (err) => {
-      const detail =
-        (err instanceof AxiosError
-          ? (err.response?.data as { detail?: string } | undefined)?.detail
-          : undefined) ?? "Không thể cập nhật trạng thái"
-      toast.error(detail)
+      toast.error(
+        getApiErrorDetail(err, "Không thể cập nhật trạng thái") ??
+          "Không thể cập nhật trạng thái",
+      )
+    },
+  })
+
+  const dispatchMutation = useMutation({
+    mutationFn: (subOrderId: string) =>
+      api.post(`/admin/sub-orders/${subOrderId}/dispatch`),
+    onSuccess: () => {
+      toast.success("Đã điều phối đơn sang đối tác 3PL (AhaMove/GHN)!")
+      queryClient.invalidateQueries({ queryKey: ["admin-orders"] })
+    },
+    onError: (err) => {
+      toast.error(
+        getApiErrorDetail(err, "Không thể điều phối tài xế 3PL") ??
+          "Không thể điều phối tài xế 3PL",
+      )
     },
   })
 
@@ -201,6 +223,22 @@ export function AdminOrdersTab({ orders, isLoading }: AdminOrdersTabProps) {
                               </Button>
                             )
                           })()}
+                          {canDispatch3PL &&
+                            order.delivery_mode !== "PICKUP" &&
+                            (so.status === "PREPARING" ||
+                              so.status === "PACKING") &&
+                            !so.shipment && (
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="gap-1 bg-blue-600 text-white hover:bg-blue-700"
+                                disabled={dispatchMutation.isPending}
+                                onClick={() => dispatchMutation.mutate(so.id)}
+                              >
+                                <Truck className="size-3.5" />
+                                Gọi 3PL (AhaMove/GHN)
+                              </Button>
+                            )}
                           {order.delivery_mode === "PICKUP" &&
                             so.status === "PREPARING" && (
                               <Button
@@ -219,7 +257,12 @@ export function AdminOrdersTab({ orders, isLoading }: AdminOrdersTabProps) {
                             )}
                           {(so.status === "PENDING" ||
                             so.status === "PREPARING" ||
-                            so.status === "PACKING") && (
+                            so.status === "PACKING") &&
+                            (canCancelPaid ||
+                              order.payment_method === "COD" ||
+                              (order.payment_status !== "PAID" &&
+                                order.payment_status !==
+                                  "PARTIALLY_REFUNDED")) && (
                             <Button
                               size="sm"
                               variant="outline"

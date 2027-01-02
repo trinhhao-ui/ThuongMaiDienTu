@@ -478,11 +478,11 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             session, email="romeartisan@unopizza.vn", password="Password123!",
             full_name="Chef Linh (Quản lý Chi nhánh Thủ Đức)", role=UserRole.STORE_MANAGER, phone="0901110003",
         )
-        _get_or_create_user(
+        staff_default = _get_or_create_user(
             session,
             email="staff@unopizza.vn",
             password="Password123!",
-            full_name="Trần Quốc Bảo (Nhân viên Vận hành)",
+            full_name="Trần Quốc Bảo (Nhân viên Chi nhánh Q1)",
             role=UserRole.STAFF,
             phone="0900000002",
         )
@@ -550,6 +550,7 @@ def seed_demo_data(*, reindex: bool = False) -> None:
             (m2, store_craft),
             (m3, store_rome),
             (mgr_default, store_napoli),
+            (staff_default, store_napoli),
         ):
             if mgr_user.managed_store_id is None:
                 mgr_user.managed_store_id = st.id

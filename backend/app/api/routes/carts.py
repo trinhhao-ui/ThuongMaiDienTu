@@ -4,7 +4,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from sqlmodel import col, delete
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import CurrentUser, SessionDep, require_customer_role
 from app.models.cart import (
     Cart,
     CartItem,
@@ -44,6 +44,7 @@ def add_cart_item(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Any:
+    require_customer_role(current_user)
     return add_item_to_cart(session, current_user.id, payload)
 
 
@@ -53,6 +54,7 @@ def add_custom_pizza_item(
     session: SessionDep,
     current_user: CurrentUser,
 ) -> Any:
+    require_customer_role(current_user)
     return add_custom_pizza_to_cart(session, current_user.id, payload)
 
 

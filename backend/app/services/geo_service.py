@@ -397,3 +397,75 @@ def distance_result_to_dict(res: DistanceCheckResult) -> dict[str, Any]:
             for s in res.suggested_stores
         ],
     }
+
+
+def find_nearest_branch(
+    session: Session,
+    *,
+    address_line: str,
+    district: str,
+    city: str = "TP.HCM",
+) -> dict[str, Any]:
+    """Auto-route a customer's delivery address to the closest open APPROVED UnoPizza branch."""
+    geo = geocode_address(address_line, district, city)
+    if geo is None:
+        raise ValueError(
+            "Không thể xác định tọa độ địa chỉ giao hàng. Vui lòng nhập rõ số nhà, tên đường và quận/huyện."
+        )
+    cust_lat, cust_lng, _ = geo
+
+    stores = list(
+        session.exec(
+            select(Store).where(
+                Store.status == StoreStatus.APPROVED,
+                Store.is_accepting_orders == True,  # noqa: E712
+            )
+        ).all()
+    )
+    if not stores:
+        stores = list(
+            session.exec(select(Store).where(Store.status == StoreStatus.APPROVED)).all()
+        )
+    if not stores:
+        raise ValueError("Hiện chưa có chi nhánh UnoPizza nào đang hoạt động.")
+
+    ranked: list[tuple[float, Store]] = []
+    for st in stores:
+        try:
+            slat, slng = resolve_store_coordinates(session, st)
+        except ValueError:
+            continue
+        dist = haversine_km(slat, slng, cust_lat, cust_lng)
+        ranked.append((round(dist, 2), st))
+
+    if not ranked:
+        raise ValueError("Không thể xác định tọa độ các chi nhánh UnoPizza.")
+
+    ranked.sort(key=lambda item: item[0])
+    best_dist, best_store = ranked[0]
+    is_deliverable = best_dist <= MAX_DELIVERY_RADIUS_KM + 1e-6
+    alternatives = [
+        {
+            "store_id": str(st.id),
+            "store_name": st.name,
+            "store_address": f"{st.address}, {st.district}",
+            "distance_km": d,
+        }
+        for d, st in ranked[1:4]
+    ]
+    msg = (
+        f"Tự động chọn bếp gần nhất: {best_store.name} ({best_dist:.1f} km)."
+        if is_deliverable
+        else f"Chi nhánh gần nhất là {best_store.name} ({best_dist:.1f} km > {MAX_DELIVERY_RADIUS_KM:.0f} km). {OUT_OF_RANGE_MESSAGE}"
+    )
+    return {
+        "store_id": str(best_store.id),
+        "store_name": best_store.name,
+        "store_address": f"{best_store.address}, {best_store.district}",
+        "store_district": best_store.district,
+        "distance_km": best_dist,
+        "max_radius_km": MAX_DELIVERY_RADIUS_KM,
+        "is_deliverable": is_deliverable,
+        "message": msg,
+        "alternatives": alternatives,
+    }

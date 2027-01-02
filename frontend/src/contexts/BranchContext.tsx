@@ -40,6 +40,7 @@ interface BranchContextValue {
   openPicker: (prompt?: string) => void
   closePicker: () => void
   requestSelectBranch: (branch: BranchInfo) => Promise<void>
+  autoSelectBranchById: (storeId: string) => Promise<void>
   confirmBranchSwitch: () => Promise<void>
   cancelBranchSwitch: () => void
   clearBranch: () => void
@@ -163,6 +164,33 @@ export function BranchProvider({ children }: { children: ReactNode }) {
     [applyBranchLocallyAndSync, closePicker, queryClient, selectedBranchId],
   )
 
+  const autoSelectBranchById = useCallback(
+    async (storeId: string) => {
+      if (!storeId || selectedBranchId === storeId) return
+      try {
+        if (isLoggedIn()) {
+          const token = localStorage.getItem("access_token") || ""
+          await fetch("/api/v1/carts/switch-store", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ store_id: storeId }),
+          })
+        }
+        localStorage.setItem(STORAGE_KEY, storeId)
+        setSelectedBranchId(storeId)
+        queryClient.invalidateQueries({ queryKey: ["cart"] })
+        queryClient.invalidateQueries({ queryKey: ["shipping-quote"] })
+        queryClient.invalidateQueries({ queryKey: ["public-products"] })
+      } catch {
+        // Silent best-effort auto-routing; user can still pick manually
+      }
+    },
+    [queryClient, selectedBranchId],
+  )
+
   const confirmBranchSwitch = useCallback(async () => {
     if (!pendingSwitchBranch) return
     await applyBranchLocallyAndSync(pendingSwitchBranch, true)
@@ -190,6 +218,7 @@ export function BranchProvider({ children }: { children: ReactNode }) {
         openPicker,
         closePicker,
         requestSelectBranch,
+        autoSelectBranchById,
         confirmBranchSwitch,
         cancelBranchSwitch,
         clearBranch,

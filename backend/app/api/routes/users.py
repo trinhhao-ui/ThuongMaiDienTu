@@ -58,6 +58,27 @@ def read_users(session: SessionDep, skip: int = 0, limit: int = 100) -> Any:
     return UsersPublic(data=users_public, count=count)
 
 
+def _validate_branch_assignment(
+    session: SessionDep,
+    role: UserRole,
+    managed_store_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    if role in {UserRole.STORE_MANAGER, UserRole.STAFF}:
+        if managed_store_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Tài khoản {role.value} bắt buộc phải được gán chi nhánh (managed_store_id).",
+            )
+        store = session.get(Store, managed_store_id)
+        if not store:
+            raise HTTPException(
+                status_code=400,
+                detail="Chi nhánh được gán (managed_store_id) không tồn tại.",
+            )
+        return store.id
+    return None
+
+
 @router.post(
     "/", dependencies=[Depends(get_current_active_superuser)], response_model=UserPublic
 )
@@ -71,6 +92,11 @@ def create_user(*, session: SessionDep, user_in: UserCreate) -> Any:
             status_code=400,
             detail="The user with this email already exists in the system.",
         )
+
+    validated_store_id = _validate_branch_assignment(
+        session, user_in.role, user_in.managed_store_id
+    )
+    user_in = user_in.model_copy(update={"managed_store_id": validated_store_id})
 
     user = crud.create_user(session=session, user_create=user_in)
     if settings.emails_enabled and user_in.email:
@@ -302,7 +328,37 @@ def update_user(
                 status_code=409, detail="User with this email already exists"
             )
 
+    prev_role = db_user.role
+    prev_active = db_user.is_active
+    prev_super = db_user.is_superuser
+    prev_store = db_user.managed_store_id
+
+    target_role = user_in.role if user_in.role is not None else db_user.role
+    update_fields = user_in.model_dump(exclude_unset=True)
+    target_store_id = (
+        user_in.managed_store_id
+        if "managed_store_id" in update_fields
+        else db_user.managed_store_id
+    )
+    if target_role in {UserRole.STORE_MANAGER, UserRole.STAFF}:
+        validated_store_id = _validate_branch_assignment(
+            session, target_role, target_store_id
+        )
+        user_in = user_in.model_copy(update={"managed_store_id": validated_store_id})
+    elif target_role in {UserRole.ADMIN, UserRole.CUSTOMER}:
+        user_in = user_in.model_copy(update={"managed_store_id": None})
+
     db_user = crud.update_user(session=session, db_user=db_user, user_in=user_in)
+    if (
+        db_user.role != prev_role
+        or db_user.is_active != prev_active
+        or db_user.is_superuser != prev_super
+        or db_user.managed_store_id != prev_store
+    ):
+        db_user.token_version += 1
+        session.add(db_user)
+        session.commit()
+        session.refresh(db_user)
     return db_user
 
 

@@ -2,16 +2,24 @@ import json
 import uuid
 from typing import Any
 
-from fastapi import APIRouter, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlmodel import select
 
-from app.api.deps import ApprovedMerchantStoreDep, CurrentUser, SessionDep
+from app.api.deps import (
+    ApprovedMerchantStoreDep,
+    CurrentUser,
+    SessionDep,
+    require_roles,
+    resolve_scoped_store_id,
+)
 from app.api.routes.orders import _build_sub_order_public
 from app.core.config import settings
 from app.models.order import SubOrder, SubOrderPublic
 from app.models.shipping import (
     DeliveryDistanceCheckRequest,
     DeliveryDistanceCheckResponse,
+    NearestBranchRequest,
+    NearestBranchResponse,
     Shipment,
     ShippingCarrier,
     ShippingConfigPublic,
@@ -25,6 +33,7 @@ from app.models.user import UserRole
 from app.services.geo_service import (
     distance_result_to_dict,
     evaluate_delivery_distance,
+    find_nearest_branch,
 )
 from app.services.shipping_service import (
     dispatch_sub_order_to_carrier,
@@ -77,6 +86,50 @@ def check_delivery_distance(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     return DeliveryDistanceCheckResponse(**distance_result_to_dict(result))
+
+
+@router.post("/shipping/nearest-branch", response_model=NearestBranchResponse)
+def resolve_nearest_branch(
+    body: NearestBranchRequest,
+    session: SessionDep,
+) -> Any:
+    """Auto-select the nearest open UnoPizza branch for a customer delivery address."""
+    try:
+        result = find_nearest_branch(
+            session,
+            address_line=body.address_line,
+            district=body.district,
+            city=body.city,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return NearestBranchResponse(**result)
+
+
+@router.post(
+    "/admin/sub-orders/{sub_order_id}/dispatch",
+    response_model=SubOrderPublic,
+    dependencies=[Depends(require_roles(UserRole.ADMIN, UserRole.STORE_MANAGER))],
+)
+def admin_dispatch_sub_order(
+    sub_order_id: uuid.UUID,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    """Dispatch a PREPARING/PACKING sub-order to 3PL carrier (AhaMove/GHN) from Admin/Branch console."""
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    sub_order = session.get(SubOrder, sub_order_id)
+    if not sub_order:
+        raise HTTPException(status_code=404, detail="Sub-order not found")
+    if scoped_store_id is not None and sub_order.store_id != scoped_store_id:
+        raise HTTPException(
+            status_code=403,
+            detail="STORE_MANAGER chỉ được điều phối vận chuyển đơn hàng thuộc chi nhánh mình quản lý.",
+        )
+    updated_sub, _shipment = dispatch_sub_order_to_carrier(
+        session, sub_order_id, current_user
+    )
+    return _build_sub_order_public(session, updated_sub)
 
 
 @router.post(

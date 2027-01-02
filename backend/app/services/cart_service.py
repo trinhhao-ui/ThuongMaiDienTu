@@ -273,6 +273,32 @@ def build_cart_public(session: Session, cart: Cart) -> CartPublic:
     )
 
 
+def _resolve_default_branch_id(
+    session: Session, fallback_store_id: uuid.UUID | None = None
+) -> uuid.UUID | None:
+    """Auto-resolve an open APPROVED branch when customer hasn't picked one manually yet."""
+    if fallback_store_id is not None:
+        st = session.get(Store, fallback_store_id)
+        if st and st.status == StoreStatus.APPROVED and st.is_accepting_orders:
+            return st.id
+    first_open = session.exec(
+        select(Store)
+        .where(
+            Store.status == StoreStatus.APPROVED,
+            Store.is_accepting_orders == True,  # noqa: E712
+        )
+        .order_by(col(Store.created_at).asc())
+    ).first()
+    if first_open:
+        return first_open.id
+    first_approved = session.exec(
+        select(Store)
+        .where(Store.status == StoreStatus.APPROVED)
+        .order_by(col(Store.created_at).asc())
+    ).first()
+    return first_approved.id if first_approved else None
+
+
 def add_item_to_cart(
     session: Session,
     user_id: uuid.UUID,
@@ -320,11 +346,15 @@ def add_item_to_cart(
     ).all()
 
     # Chain-store rule: customer MUST select a branch before adding to cart
-    target_store_id = payload.store_id or cart.store_id
+    target_store_id = (
+        payload.store_id
+        or cart.store_id
+        or _resolve_default_branch_id(session, product.store_id)
+    )
     if target_store_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vui lòng chọn chi nhánh UnoPizza trước khi thêm món vào giỏ hàng.",
+            detail="Hiện chưa có chi nhánh UnoPizza nào đang hoạt động.",
         )
     target_store = session.get(Store, target_store_id)
     if not target_store or target_store.status != StoreStatus.APPROVED:
@@ -532,11 +562,15 @@ def add_custom_pizza_to_cart(
     existing_items = session.exec(
         select(CartItem).where(CartItem.cart_id == cart.id)
     ).all()
-    target_store_id = payload.store_id or cart.store_id
+    target_store_id = (
+        payload.store_id
+        or cart.store_id
+        or _resolve_default_branch_id(session, product.store_id)
+    )
     if target_store_id is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Vui lòng chọn chi nhánh UnoPizza trước khi thêm món vào giỏ hàng.",
+            detail="Hiện chưa có chi nhánh UnoPizza nào đang hoạt động.",
         )
     target_store = session.get(Store, target_store_id)
     if not target_store or target_store.status != StoreStatus.APPROVED:

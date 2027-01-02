@@ -18,9 +18,11 @@ import { formatVnd } from "@/lib/format"
 export function AdminOperationsTab({
   canManageInventory,
   canManageDrivers,
+  canStockIn = false,
 }: {
   canManageInventory: boolean
   canManageDrivers: boolean
+  canStockIn?: boolean
 }) {
   const queryClient = useQueryClient()
 
@@ -153,23 +155,25 @@ export function AdminOperationsTab({
                       </td>
                       <td className="px-4 py-2.5 text-right">
                         <div className="flex justify-end gap-1">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 gap-1 px-2 text-xs"
-                            disabled={adjustMutation.isPending || !ing.id}
-                            onClick={() =>
-                              ing.id &&
-                              adjustMutation.mutate({
-                                id: ing.id,
-                                action: "IN",
-                                qty: 5,
-                              })
-                            }
-                          >
-                            <Plus className="size-3" />
-                            Nhập 5
-                          </Button>
+                          {canStockIn && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-7 gap-1 px-2 text-xs"
+                              disabled={adjustMutation.isPending || !ing.id}
+                              onClick={() =>
+                                ing.id &&
+                                adjustMutation.mutate({
+                                  id: ing.id,
+                                  action: "IN",
+                                  qty: 5,
+                                })
+                              }
+                            >
+                              <Plus className="size-3" />
+                              Nhập 5
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="outline"

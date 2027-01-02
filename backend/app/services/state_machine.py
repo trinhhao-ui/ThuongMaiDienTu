@@ -504,20 +504,38 @@ def transition_sub_order_status(
 
         store = session.get(Store, sub_order.store_id)
         is_admin = actor.is_superuser or actor.role == UserRole.ADMIN
-        is_global_staff = actor.role == UserRole.STAFF
         is_branch_manager = (
             actor.role == UserRole.STORE_MANAGER
             and actor.managed_store_id is not None
             and actor.managed_store_id == sub_order.store_id
         )
+        is_branch_staff = (
+            actor.role == UserRole.STAFF
+            and actor.managed_store_id is not None
+            and actor.managed_store_id == sub_order.store_id
+        )
         is_merchant_owner = store is not None and store.owner_id == actor.id
-        is_staff = is_global_staff or is_branch_manager
+        is_staff = is_branch_manager or is_branch_staff
         is_customer_owner = order.customer_id == actor.id
 
         if not (is_admin or is_staff or is_merchant_owner or is_customer_owner):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Not authorized to modify this sub-order",
+            )
+
+        # STAFF cannot cancel already-paid online orders (refund approval requires STORE_MANAGER or ADMIN)
+        if (
+            is_branch_staff
+            and not (is_admin or is_branch_manager or is_merchant_owner)
+            and target == OrderStatus.CANCELLED
+            and order.payment_method != PaymentMethod.COD
+            and order.payment_status
+            in {PaymentStatus.PAID, PaymentStatus.PARTIALLY_REFUNDED}
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Nhân viên không có quyền hủy đơn online đã thanh toán. Vui lòng báo Quản lý chi nhánh hoặc Admin.",
             )
 
         if is_customer_owner and not (is_admin or is_staff or is_merchant_owner):

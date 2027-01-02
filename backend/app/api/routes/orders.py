@@ -9,6 +9,7 @@ from app.api.deps import (
     CurrentUser,
     MerchantStoreDep,
     SessionDep,
+    require_customer_role,
     require_roles,
     resolve_scoped_store_id,
 )
@@ -254,6 +255,7 @@ def checkout_cart(
     current_user: CurrentUser,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ) -> Any:
+    require_customer_role(current_user)
     order = execute_checkout(
         session, current_user, req, idempotency_key=idempotency_key
     )

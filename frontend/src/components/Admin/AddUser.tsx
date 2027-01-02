@@ -53,10 +53,11 @@ const formSchema = z
   })
   .refine(
     (data) =>
-      data.role !== "STORE_MANAGER" ||
+      !["STORE_MANAGER", "STAFF"].includes(data.role) ||
       Boolean(data.managed_store_id?.trim()),
     {
-      message: "Vui lòng chọn chi nhánh quản lý cho tài khoản STORE_MANAGER",
+      message:
+        "Vui lòng chọn chi nhánh làm việc cho tài khoản STORE_MANAGER hoặc STAFF",
       path: ["managed_store_id"],
     },
   )
@@ -84,9 +85,11 @@ const AddUser = () => {
   })
 
   const selectedRole = form.watch("role")
+  const needsBranch =
+    selectedRole === "STORE_MANAGER" || selectedRole === "STAFF"
   const storesQuery = useQuery({
     queryKey: ["admin-stores-options"],
-    enabled: isOpen && selectedRole === "STORE_MANAGER",
+    enabled: isOpen && needsBranch,
     queryFn: async () => {
       const res = await api.get<{
         data: Array<{ id: string; name: string; district: string }>
@@ -114,7 +117,7 @@ const AddUser = () => {
       ...rest,
       role: rest.role as UserRole,
       is_superuser: rest.role === "ADMIN",
-      ...(rest.role === "STORE_MANAGER" && managed_store_id
+      ...(needsBranch && managed_store_id
         ? { managed_store_id }
         : { managed_store_id: null }),
     } as UserCreate)
@@ -200,14 +203,16 @@ const AddUser = () => {
                 )}
               />
 
-              {selectedRole === "STORE_MANAGER" && (
+              {needsBranch && (
                 <FormField
                   control={form.control}
                   name="managed_store_id"
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>
-                        Chi nhánh quản lý{" "}
+                        {selectedRole === "STORE_MANAGER"
+                          ? "Chi nhánh quản lý"
+                          : "Chi nhánh làm việc"}{" "}
                         <span className="text-destructive">*</span>
                       </FormLabel>
                       <FormControl>

@@ -13,6 +13,7 @@ from app.api.deps import (
     CurrentUser,
     OptionalCurrentUser,
     SessionDep,
+    require_customer_role,
     require_roles,
     resolve_scoped_store_id,
 )
@@ -107,6 +108,7 @@ def redeem_loyalty_points(
     current_user: CurrentUser,
 ) -> Any:
     """Atomically redeem loyalty points (100 points = 10,000 VND) into a real personal Voucher."""
+    require_customer_role(current_user)
     user = session.exec(
         select(User)
         .where(User.id == current_user.id)
@@ -228,7 +230,10 @@ def list_support_tickets(session: SessionDep, current_user: CurrentUser) -> Any:
     stmt = select(SupportTicket)
     if not is_ops:
         stmt = stmt.where(SupportTicket.user_id == current_user.id)
-    elif current_user.role == UserRole.STORE_MANAGER and not current_user.is_superuser:
+    elif (
+        current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}
+        and not current_user.is_superuser
+    ):
         scoped_sid = resolve_scoped_store_id(current_user)
         store = session.get(Store, scoped_sid) if scoped_sid else None
         if store is not None:
@@ -375,16 +380,34 @@ def resolve_support_ticket(
     if not ticket:
         raise HTTPException(status_code=404, detail="Support ticket not found")
 
+    scoped_store_id = resolve_scoped_store_id(current_user)
+    if scoped_store_id is not None:
+        scoped_store = session.get(Store, scoped_store_id)
+        linked_order = session.get(Order, ticket.order_id) if ticket.order_id else None
+        branch_matches = bool(
+            (scoped_store and ticket.branch_name and ticket.branch_name.strip().lower() == scoped_store.name.strip().lower())
+            or (linked_order and linked_order.store_id == scoped_store_id)
+        )
+        if not branch_matches:
+            raise HTTPException(
+                status_code=403,
+                detail="Bạn chỉ được phép xử lý phiếu hỗ trợ thuộc chi nhánh mình phụ trách.",
+            )
+
     now = get_datetime_utc()
     granted_voucher_code: str | None = None
     if body.grant_voucher and body.voucher_discount_amount:
-        if not (
-            current_user.is_superuser
-            or current_user.role in {UserRole.ADMIN, UserRole.STAFF}
-        ):
+        is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
+        is_manager = current_user.role == UserRole.STORE_MANAGER
+        if not (is_admin or is_manager):
             raise HTTPException(
                 status_code=403,
-                detail="Chỉ Admin hoặc nhân viên CSKH toàn hệ thống mới có quyền phát hành voucher xin lỗi toàn sàn.",
+                detail="Nhân viên (STAFF) không có quyền phát hành voucher xin lỗi. Vui lòng chuyển Quản lý chi nhánh hoặc Admin.",
+            )
+        if is_manager and not is_admin and body.voucher_discount_amount > 100_000:
+            raise HTTPException(
+                status_code=403,
+                detail="Quản lý chi nhánh chỉ được phát hành voucher xin lỗi tối đa 100.000đ. Mức lớn hơn cần Admin duyệt.",
             )
         k_val = max(1, body.voucher_discount_amount // 1000)
         granted_voucher_code = f"SORRY{k_val}K-{secrets.token_hex(2).upper()}"

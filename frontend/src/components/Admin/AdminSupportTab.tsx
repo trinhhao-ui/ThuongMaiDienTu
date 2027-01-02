@@ -18,7 +18,13 @@ import { formatDateTime, formatVnd } from "@/lib/format"
 
 const VOUCHER_PRESETS = [30_000, 50_000, 100_000, 150_000]
 
-export function AdminSupportTab() {
+export function AdminSupportTab({
+  canGrantVoucher = false,
+  maxVoucherAmount = 100_000,
+}: {
+  canGrantVoucher?: boolean
+  maxVoucherAmount?: number
+}) {
   const queryClient = useQueryClient()
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [grantVoucherById, setGrantVoucherById] = useState<
@@ -27,6 +33,7 @@ export function AdminSupportTab() {
   const [voucherAmountById, setVoucherAmountById] = useState<
     Record<string, number>
   >({})
+  const allowedPresets = VOUCHER_PRESETS.filter((a) => a <= maxVoucherAmount)
 
   const ticketsQuery = useQuery({
     queryKey: ["admin-support-tickets"],
@@ -167,7 +174,8 @@ export function AdminSupportTab() {
 
               {t.status !== "RESOLVED" && t.status !== "REJECTED" && t.id && (
                 <div className="space-y-2.5 rounded-xl border border-[#E6D8C5] bg-[#FAF4EC]/70 p-3">
-                  {/* Tặng Voucher xin lỗi khi có lỗi sản phẩm */}
+                  {/* Tặng Voucher xin lỗi (chỉ ADMIN hoặc STORE_MANAGER theo mức trần) */}
+                  {canGrantVoucher && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#8D2525]">
                       <input
@@ -182,18 +190,18 @@ export function AdminSupportTab() {
                           if (e.target.checked && !voucherAmountById[tid]) {
                             setVoucherAmountById((p) => ({
                               ...p,
-                              [tid]: 50_000,
+                              [tid]: Math.min(50_000, maxVoucherAmount),
                             }))
                           }
                         }}
                         className="size-4 accent-[#D9362B]"
                       />
                       <Gift className="size-3.5 text-[#D9362B]" />
-                      Tặng Voucher xin lỗi (tạo mã tự động &amp; gửi cho khách)
+                      Tặng Voucher xin lỗi (tối đa {formatVnd(maxVoucherAmount)})
                     </label>
                     {grantVoucherById[t.id] && (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {VOUCHER_PRESETS.map((amt) => {
+                        {allowedPresets.map((amt) => {
                           const active =
                             (voucherAmountById[t.id!] ?? 50_000) === amt
                           return (
@@ -219,7 +227,7 @@ export function AdminSupportTab() {
                         <Input
                           type="number"
                           min={10000}
-                          max={500000}
+                          max={maxVoucherAmount}
                           step={5000}
                           className="h-7 w-24 bg-white text-xs"
                           value={voucherAmountById[t.id] ?? 50_000}
@@ -228,7 +236,10 @@ export function AdminSupportTab() {
                               ...p,
                               [t.id!]: Math.max(
                                 10_000,
-                                Math.min(500_000, Number(e.target.value) || 10_000),
+                                Math.min(
+                                  maxVoucherAmount,
+                                  Number(e.target.value) || 10_000,
+                                ),
                               ),
                             }))
                           }
@@ -236,6 +247,7 @@ export function AdminSupportTab() {
                       </div>
                     )}
                   </div>
+                  )}
 
                   <div className="flex flex-wrap gap-2">
                     <Input

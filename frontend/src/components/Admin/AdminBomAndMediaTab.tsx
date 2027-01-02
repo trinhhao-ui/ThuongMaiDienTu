@@ -69,7 +69,7 @@ interface ProductMediaItem {
   is_approved: boolean
 }
 
-export function AdminBomTab() {
+export function AdminBomTab({ isAdmin = false }: { isAdmin?: boolean }) {
   const qc = useQueryClient()
   const [productId, setProductId] = useState("")
   const [ingredientId, setIngredientId] = useState("")
@@ -175,6 +175,7 @@ export function AdminBomTab() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {isAdmin ? (
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -263,6 +264,13 @@ export function AdminBomTab() {
               </Button>
             </div>
           </form>
+          ) : (
+            <p className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
+              Chế độ chỉ xem: Công thức định lượng BOM dùng chung toàn chuỗi do
+              Quản trị viên (ADMIN) cấu hình. Bạn có thể theo dõi báo cáo tiêu
+              hao chi nhánh bên dưới.
+            </p>
+          )}
 
           <div className="mt-5 space-y-2">
             {(recipesQuery.data?.data ?? []).length === 0 ? (
@@ -290,14 +298,16 @@ export function AdminBomTab() {
                       <Badge variant="secondary">+{r.wastage_pct}% hao hụt</Badge>
                     )}
                   </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="size-7 text-red-600 hover:bg-red-50"
-                    onClick={() => deleteMutation.mutate(r.id)}
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
+                  {isAdmin && (
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="size-7 text-red-600 hover:bg-red-50"
+                      onClick={() => deleteMutation.mutate(r.id)}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
                 </div>
               ))
             )}

@@ -73,17 +73,28 @@ def get_current_user(session: SessionDep, token: TokenDep) -> User:
 
 
 def resolve_scoped_store_id(current_user: User) -> uuid.UUID | None:
-    """Return mandatory store_id for STORE_MANAGER (fail-closed if unassigned), or None for ADMIN/global roles."""
+    """Return mandatory store_id for STORE_MANAGER and STAFF (fail-closed if unassigned), or None for ADMIN."""
     if current_user.is_superuser or current_user.role == UserRole.ADMIN:
         return None
-    if current_user.role == UserRole.STORE_MANAGER:
+    if current_user.role in {UserRole.STORE_MANAGER, UserRole.STAFF}:
         if current_user.managed_store_id is None:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Tài khoản STORE_MANAGER chưa được Admin gán chi nhánh quản lý (managed_store_id).",
+                detail=(
+                    f"Tài khoản {current_user.role.value} chưa được Admin gán chi nhánh làm việc (managed_store_id)."
+                ),
             )
         return current_user.managed_store_id
     return None
+
+
+def require_customer_role(current_user: User) -> None:
+    """Prevent internal staff/manager/admin accounts from placing customer orders, redeeming loyalty, or reviewing."""
+    if current_user.is_superuser or current_user.role != UserRole.CUSTOMER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Tài khoản nội bộ (Admin / Quản lý / Nhân viên) không được phép đặt hàng, đổi điểm hoặc đánh giá.",
+        )
 
 
 def get_optional_current_user(

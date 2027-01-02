@@ -114,7 +114,13 @@ def adjust_ingredient_stock(
     if scoped_store_id is not None and ing.store_id != scoped_store_id:
         raise HTTPException(
             status_code=403,
-            detail="STORE_MANAGER chỉ được phép điều chỉnh tồn kho thuộc chi nhánh mình quản lý.",
+            detail="Bạn chỉ được phép điều chỉnh tồn kho thuộc chi nhánh mình phụ trách.",
+        )
+
+    if current_user.role == UserRole.STAFF and body.action != "OUT":
+        raise HTTPException(
+            status_code=403,
+            detail="Nhân viên bếp chỉ có quyền xuất kho (OUT). Nhập kho / kiểm kê do Quản lý chi nhánh hoặc Admin thực hiện.",
         )
 
     if body.action == "IN":

@@ -18,7 +18,9 @@ import {
   Megaphone,
   MessageSquare,
   Package,
+  PauseCircle,
   Pizza,
+  PlayCircle,
   RotateCcw,
   Store as StoreIcon,
   TicketPercent,
@@ -36,6 +38,7 @@ import {
   OrdersService,
   type RefundStatus,
   RefundsService,
+  type StorePublic,
   type StoreStatus,
   StoresService,
   type UserPublic,
@@ -79,7 +82,23 @@ import {
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import useAuth, { isLoggedIn } from "@/hooks/useAuth"
+import { api, getApiErrorDetail } from "@/lib/api"
 import { formatVnd } from "@/lib/format"
+
+interface BranchDashboardData {
+  store_id: string
+  store_name: string
+  total_orders: number
+  completed_orders: number
+  cancelled_orders: number
+  pending_orders: number
+  cancellation_rate: number
+  net_gmv: number
+  total_platform_fee: number
+  total_store_shipping_subsidy: number
+  total_merchant_payout: number
+  reconciliation_diff: number
+}
 
 function getUsersQueryOptions() {
   return {
@@ -118,6 +137,7 @@ function AdminDashboardPage() {
   const { user: currentUser, logout } = useAuth()
   const role = currentUser?.role ?? "CUSTOMER"
   const isAdmin = Boolean(currentUser?.is_superuser || role === "ADMIN")
+  const isStoreManager = !isAdmin && role === "STORE_MANAGER"
   const isOps = isAdmin || ["STAFF", "STORE_MANAGER"].includes(role)
 
   useEffect(() => {
@@ -149,6 +169,48 @@ function AdminDashboardPage() {
         })
       ).data,
     enabled: isAdmin,
+  })
+
+  const branchDashQuery = useQuery({
+    queryKey: ["branch-dashboard", dateFrom, dateTo],
+    queryFn: async () =>
+      (
+        await api.get<BranchDashboardData>("/merchant/dashboard", {
+          params: {
+            ...(dateFrom ? { date_from: dateFrom } : {}),
+            ...(dateTo ? { date_to: dateTo } : {}),
+          },
+        })
+      ).data,
+    enabled: isStoreManager,
+  })
+
+  const myBranchStoreQuery = useQuery({
+    queryKey: ["my-branch-store"],
+    queryFn: async () => (await api.get<StorePublic>("/merchant/store")).data,
+    enabled: isStoreManager,
+  })
+
+  const toggleKitchenMutation = useMutation({
+    mutationFn: async (isAccepting: boolean) =>
+      (
+        await api.patch<StorePublic>("/merchant/store", {
+          is_accepting_orders: isAccepting,
+        })
+      ).data,
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ["my-branch-store"] })
+      queryClient.invalidateQueries({ queryKey: ["public-stores-chain"] })
+      toast.success(
+        updated.is_accepting_orders
+          ? `Đã mở lại bếp nhận đơn cho ${updated.name}`
+          : `Đã tạm ngưng nhận đơn khẩn cấp cho ${updated.name}`,
+      )
+    },
+    onError: (err) =>
+      toast.error(
+        getApiErrorDetail(err) || "Không thể cập nhật trạng thái bếp chi nhánh",
+      ),
   })
 
   const storesQuery = useQuery({
@@ -187,20 +249,18 @@ function AdminDashboardPage() {
     mutationFn: ({
       storeId,
       status,
-      commissionRate,
     }: {
       storeId: string
       status: StoreStatus
-      commissionRate?: number
     }) =>
       StoresService.adminUpdateStoreStatus({
         path: { store_id: storeId },
-        body: { status, commission_rate: commissionRate ?? null },
+        body: { status },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin-stores"] })
       queryClient.invalidateQueries({ queryKey: ["stores"] })
-      toast.success("Đã cập nhật trạng thái & hoa hồng chi nhánh!")
+      toast.success("Đã cập nhật trạng thái hoạt động chi nhánh!")
     },
     onError: () => toast.error("Cập nhật chi nhánh thất bại"),
   })
@@ -256,14 +316,14 @@ function AdminDashboardPage() {
   const navGroups = useMemo<AdminNavGroup[]>(() => {
     const groups: AdminNavGroup[] = []
 
-    if (isAdmin) {
+    if (isAdmin || isStoreManager) {
       groups.push({
         id: "overview",
         label: "Tổng quan",
         items: [
           {
             id: "ANALYTICS",
-            label: "Dashboard & Đối soát",
+            label: isAdmin ? "Dashboard Toàn chuỗi" : "Dashboard Chi nhánh",
             icon: BarChart3,
           },
         ],
@@ -429,6 +489,7 @@ function AdminDashboardPage() {
     return groups
   }, [
     isAdmin,
+    isStoreManager,
     canOrders,
     canBranchManage,
     canMarketing,
@@ -441,7 +502,12 @@ function AdminDashboardPage() {
     vouchersQuery.data?.count,
   ])
 
-  const defaultTab = isAdmin ? "ANALYTICS" : canOrders ? "ORDERS" : "MARKETING"
+  const defaultTab =
+    isAdmin || isStoreManager
+      ? "ANALYTICS"
+      : canOrders
+        ? "ORDERS"
+        : "MARKETING"
   const [activeTab, setActiveTab] = useState<string>(defaultTab)
 
   const allowedIds = useMemo(
@@ -488,15 +554,18 @@ function AdminDashboardPage() {
   }, [adminOrdersQuery.data?.data])
 
   const dateFilterBar =
-    activeTab === "ANALYTICS" && isAdmin ? (
+    activeTab === "ANALYTICS" && (isAdmin || isStoreManager) ? (
       <>
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-[#8D2525]">
-            Báo cáo tài chính &amp; Vận hành thực tế
+            {isAdmin
+              ? "Báo cáo toàn chuỗi UnoPizza"
+              : `Vận hành & Doanh thu — ${myBranchStoreQuery.data?.name ?? "Chi nhánh"}`}
           </p>
           <p className="text-xs text-[#6B5649]">
-            Số liệu lấy trực tiếp từ PostgreSQL — tách bạch GMV gộp, Doanh thu
-            thuần, Trợ giá &amp; Đối soát
+            {isAdmin
+              ? "Số liệu lấy trực tiếp từ PostgreSQL — tách bạch GMV gộp, Trợ giá Voucher & Đối soát toàn chuỗi"
+              : "Số liệu trực tiếp cho chi nhánh bạn phụ trách — kiểm soát đơn hàng và đóng/mở bếp khẩn cấp"}
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-2">
@@ -586,7 +655,7 @@ function AdminDashboardPage() {
               <Card className="border-[#E4D3BE] bg-white shadow-xs">
                 <CardHeader className="pb-2">
                   <CardDescription className="text-xs font-semibold text-[#7A6355]">
-                    Hoa hồng sàn
+                    Phân bổ điều hành chuỗi
                   </CardDescription>
                   <CardTitle className="font-display text-2xl font-extrabold text-[#D93624]">
                     {formatVnd(dash.total_platform_fee)}
@@ -596,7 +665,7 @@ function AdminDashboardPage() {
               <Card className="border-[#E4D3BE] bg-white shadow-xs">
                 <CardHeader className="pb-2">
                   <CardDescription className="text-xs font-semibold text-[#7A6355]">
-                    Chi trả chi nhánh
+                    Doanh thu tại chi nhánh
                   </CardDescription>
                   <CardTitle className="font-display text-2xl font-extrabold text-emerald-700">
                     {formatVnd(dash.total_merchant_payout)}
@@ -710,11 +779,204 @@ function AdminDashboardPage() {
         </div>
       )}
 
+      {/* BRANCH MANAGER DASHBOARD & PAUSE KITCHEN */}
+      {activeTab === "ANALYTICS" && isStoreManager && (
+        <div className="space-y-6">
+          {myBranchStoreQuery.data && (
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#DFCBB2] bg-[#FFFDF9] p-5 shadow-xs">
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#8D2525]">
+                  Trạng thái bếp chi nhánh
+                </p>
+                <h2 className="text-lg font-extrabold text-[#241B18]">
+                  {myBranchStoreQuery.data.name} —{" "}
+                  <span
+                    className={
+                      myBranchStoreQuery.data.is_accepting_orders
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }
+                  >
+                    {myBranchStoreQuery.data.is_accepting_orders
+                      ? "Đang mở nhận đơn"
+                      : "Đang tạm ngưng nhận đơn"}
+                  </span>
+                </h2>
+                <p className="text-xs text-[#7A6355]">
+                  {myBranchStoreQuery.data.address},{" "}
+                  {myBranchStoreQuery.data.district} · Khi tạm ngưng bếp, khách
+                  mới sẽ tự động được định tuyến sang chi nhánh UnoPizza gần
+                  nhất khác.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant={
+                  myBranchStoreQuery.data.is_accepting_orders
+                    ? "destructive"
+                    : "default"
+                }
+                disabled={toggleKitchenMutation.isPending}
+                onClick={() =>
+                  toggleKitchenMutation.mutate(
+                    !myBranchStoreQuery.data?.is_accepting_orders,
+                  )
+                }
+                className={
+                  myBranchStoreQuery.data.is_accepting_orders
+                    ? "gap-2"
+                    : "gap-2 bg-emerald-600 text-white hover:bg-emerald-700"
+                }
+              >
+                {myBranchStoreQuery.data.is_accepting_orders ? (
+                  <>
+                    <PauseCircle className="size-4" />
+                    Tạm ngưng nhận đơn (Quá tải bếp)
+                  </>
+                ) : (
+                  <>
+                    <PlayCircle className="size-4" />
+                    Mở lại nhận đơn chi nhánh
+                  </>
+                )}
+              </Button>
+            </div>
+          )}
+
+          {branchDashQuery.isError && (
+            <QueryErrorState
+              title="Không tải được thống kê chi nhánh"
+              onRetry={() => branchDashQuery.refetch()}
+            />
+          )}
+
+          {branchDashQuery.data && (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Doanh thu gộp chi nhánh
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#241B18]">
+                    {formatVnd(branchDashQuery.data.net_gmv)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Doanh thu thực nhận chi nhánh
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-emerald-700">
+                    {formatVnd(branchDashQuery.data.total_merchant_payout)}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Đơn hoàn thành / Tổng đơn
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#8D2525]">
+                    {branchDashQuery.data.completed_orders} /{" "}
+                    {branchDashQuery.data.total_orders}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+              <Card className="border-[#E4D3BE] bg-white shadow-xs">
+                <CardHeader className="pb-2">
+                  <CardDescription className="text-xs font-semibold text-[#7A6355]">
+                    Tỷ lệ hủy đơn
+                  </CardDescription>
+                  <CardTitle className="font-display text-2xl font-extrabold text-[#241B18]">
+                    {Math.round(branchDashQuery.data.cancellation_rate * 100)}%
+                  </CardTitle>
+                  <p className="text-[11px] text-[#7A6355]">
+                    Đã hủy: {branchDashQuery.data.cancelled_orders} đơn
+                  </p>
+                </CardHeader>
+              </Card>
+            </div>
+          )}
+
+          {/* Branch Live Order Pipeline Summary Strip */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+                <Clock className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Chờ xác nhận
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.pending}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-orange-100 text-orange-700">
+                <ChefHat className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đang chế biến
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.preparing}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
+                <Truck className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đang giao hàng
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.delivering}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+                <CheckCircle2 className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Hoàn thành
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.completed}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-3 rounded-2xl border border-[#E4D3BE] bg-white p-4 shadow-xs">
+              <div className="flex size-10 items-center justify-center rounded-xl bg-red-100 text-red-700">
+                <XCircle className="size-5" />
+              </div>
+              <div>
+                <div className="text-xs font-semibold text-[#7A6355]">
+                  Đã hủy
+                </div>
+                <div className="font-display text-xl font-extrabold text-[#241B18]">
+                  {orderStats.cancelled}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ORDERS */}
       {activeTab === "ORDERS" && canOrders && (
         <AdminOrdersTab
           orders={adminOrdersQuery.data?.data ?? []}
           isLoading={adminOrdersQuery.isLoading}
+          canDispatch3PL={isAdmin || isStoreManager}
+          canCancelPaid={isAdmin || isStoreManager}
         />
       )}
 
@@ -728,11 +990,14 @@ function AdminDashboardPage() {
         <AdminOperationsTab
           canManageInventory={canInventory}
           canManageDrivers={canDrivers}
+          canStockIn={isAdmin || isStoreManager}
         />
       )}
 
       {/* BOM RECIPES & CONSUMPTION */}
-      {activeTab === "BOM" && canBranchManage && <AdminBomTab />}
+      {activeTab === "BOM" && canBranchManage && (
+        <AdminBomTab isAdmin={isAdmin} />
+      )}
 
       {/* BUILDER INGREDIENTS */}
       {activeTab === "INGREDIENTS" && isAdmin && <AdminIngredientsTab />}
@@ -753,7 +1018,12 @@ function AdminDashboardPage() {
       {activeTab === "BOOKINGS" && canSupport && <AdminBookingsManager />}
 
       {/* SUPPORT TICKETS */}
-      {activeTab === "SUPPORT" && canSupport && <AdminSupportTab />}
+      {activeTab === "SUPPORT" && canSupport && (
+        <AdminSupportTab
+          canGrantVoucher={isAdmin || isStoreManager}
+          maxVoucherAmount={isAdmin ? 500_000 : 100_000}
+        />
+      )}
 
       {/* PRODUCTS */}
       {activeTab === "PRODUCTS" && isAdmin && <AdminProductsTab />}
