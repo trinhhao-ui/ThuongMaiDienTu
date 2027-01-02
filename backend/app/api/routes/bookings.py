@@ -751,12 +751,23 @@ def admin_update_booking(
             detail="Bạn chỉ được xử lý lịch đặt bàn thuộc chi nhánh mình phụ trách.",
         )
 
-    terminal_statuses = {"COMPLETED", "CANCELLED", "REJECTED"}
-    if booking.status in terminal_statuses and body.status != booking.status:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Lịch đặt bàn đã ở trạng thái kết thúc ({booking.status}), không thể chuyển sang {body.status}.",
-        )
+    booking_allowed_transitions: dict[str, set[str]] = {
+        "PENDING": {"CONFIRMED", "REJECTED", "CANCELLED"},
+        "CONFIRMED": {"ARRIVED", "COMPLETED", "CANCELLED", "REJECTED"},
+        "ARRIVED": {"COMPLETED", "CANCELLED"},
+        "COMPLETED": set(),
+        "CANCELLED": set(),
+        "REJECTED": set(),
+    }
+    if body.status != booking.status:
+        allowed_next = booking_allowed_transitions.get(booking.status, set())
+        if body.status not in allowed_next:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Chuyển trạng thái đặt bàn không hợp lệ: {booking.status} -> {body.status}."
+                ),
+            )
 
     booking.status = body.status
     if body.staff_note is not None:

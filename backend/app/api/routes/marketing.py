@@ -205,6 +205,15 @@ def admin_create_flash_sale(body: FlashSaleCreate, session: SessionDep) -> Any:
         raise HTTPException(status_code=400, detail="ends_at must be after starts_at")
     if body.flash_price >= prod.base_price:
         raise HTTPException(status_code=400, detail="flash_price must be lower than base_price")
+    min_legal_flash_price = int(prod.base_price * 0.5)
+    if body.flash_price < min_legal_flash_price:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"flash_price ({body.flash_price:,}đ) không được giảm quá 50% giá gốc "
+                f"(tối thiểu {min_legal_flash_price:,}đ theo NĐ 81/2018/NĐ-CP)"
+            ),
+        )
     fs = FlashSale.model_validate(body)
     session.add(fs)
     session.commit()

@@ -331,7 +331,7 @@ class IngredientLog(SQLModel, table=True):
     __tablename__ = "ingredient_logs"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    ingredient_id: uuid.UUID = Field(foreign_key="ingredients.id", nullable=False, ondelete="CASCADE")
+    ingredient_id: uuid.UUID = Field(foreign_key="ingredients.id", nullable=False, ondelete="RESTRICT")
     action: str = Field(max_length=20)
     qty_delta: float
     resulting_qty: float

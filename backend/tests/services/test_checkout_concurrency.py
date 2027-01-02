@@ -268,6 +268,7 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
         min_order_amount=50_000,
         usage_limit=10,
         used_count=0,
+        is_stackable=True,
         valid_from=now - timedelta(days=1),
         valid_to=now + timedelta(days=1),
     )
@@ -279,6 +280,7 @@ def test_multi_store_standard_checkout_splits_sub_orders_and_reconciles_totals(
         min_order_amount=100_000,
         usage_limit=10,
         used_count=0,
+        is_stackable=True,
         valid_from=now - timedelta(days=1),
         valid_to=now + timedelta(days=1),
     )

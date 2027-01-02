@@ -9,6 +9,8 @@ from sqlalchemy import select as sa_select
 from sqlmodel import SQLModel, col, select
 
 from app.api.deps import MerchantStoreDep, SessionDep, require_roles
+from app.models.bom import OrderIngredientDeduction
+from app.models.enterprise import Ingredient
 from app.models.order import OrderItem, OrderStatus, SubOrder
 from app.models.store import Store
 from app.models.user import User, UserRole
@@ -43,6 +45,8 @@ class MerchantDashboardPublic(SQLModel):
     total_platform_fee: int
     total_store_shipping_subsidy: int = 0
     total_merchant_payout: int
+    total_cogs: int = 0
+    gross_margin_vnd: int = 0
     reconciliation_diff: int
     recent_ledger: list[PayoutLedgerRow] = []
 
@@ -81,6 +85,8 @@ class AdminDashboardPublic(SQLModel):
     total_store_shipping_subsidy: int = 0
     net_platform_revenue: int = 0
     total_merchant_payout: int
+    total_cogs: int = 0
+    gross_margin_vnd: int = 0
     reconciliation_diff: int
     total_sub_orders: int
     pending_sub_orders: int = 0
@@ -365,7 +371,7 @@ def get_admin_dashboard(
         ).one()
     )
 
-    # Top selling products from real order_items
+    # Top selling products from COMPLETED order_items only (reconciled with GMV)
     top_prod_stmt: Any = (
         sa_select(
             col(OrderItem.product_id).label("product_id"),
@@ -374,7 +380,7 @@ def get_admin_dashboard(
             func.coalesce(func.sum(col(OrderItem.line_total)), 0).label("rev"),
         )
         .join(SubOrder, col(OrderItem.sub_order_id) == col(SubOrder.id))
-        .where(col(SubOrder.status) != OrderStatus.CANCELLED.value, *where_clauses)
+        .where(col(SubOrder.status) == OrderStatus.COMPLETED.value, *where_clauses)
         .group_by(col(OrderItem.product_id), col(OrderItem.product_name_snapshot))
         .order_by(func.coalesce(func.sum(col(OrderItem.quantity)), 0).desc())
         .limit(8)
@@ -389,31 +395,61 @@ def get_admin_dashboard(
         for row in session.execute(top_prod_stmt).all()
     ]
 
-    # Daily revenue chart points (Vietnam date)
+    # Daily revenue chart points (most recent 30 Vietnam dates, COMPLETED orders only)
     day_expr = func.to_char(
         func.timezone("Asia/Ho_Chi_Minh", col(SubOrder.created_at)), "YYYY-MM-DD"
     ).label("day")
     daily_stmt = (
         sa_select(
             day_expr,
-            func.count().label("orders"),
+            func.coalesce(func.sum(case((is_completed, 1), else_=0)), 0).label("orders"),
             func.coalesce(func.sum(case((is_completed, net_expr), else_=0)), 0).label(
                 "revenue"
             ),
         )
         .where(*where_clauses)
         .group_by(day_expr)
-        .order_by(day_expr.asc())
+        .order_by(day_expr.desc())
         .limit(30)
     )
-    daily_revenue = [
-        DailyRevenuePoint(
-            date=str(row.day),
-            orders=int(row.orders),
-            revenue=int(row.revenue),
+    daily_revenue = list(
+        reversed(
+            [
+                DailyRevenuePoint(
+                    date=str(row.day),
+                    orders=int(row.orders),
+                    revenue=int(row.revenue),
+                )
+                for row in session.execute(daily_stmt).all()
+            ]
         )
-        for row in session.execute(daily_stmt).all()
-    ]
+    )
+
+    # BOM COGS & Gross Margin across COMPLETED sub-orders
+    cogs_stmt = (
+        sa_select(
+            func.coalesce(
+                func.sum(
+                    col(OrderIngredientDeduction.qty_deducted)
+                    * col(Ingredient.cost_per_unit)
+                ),
+                0,
+            )
+        )
+        .select_from(OrderIngredientDeduction)
+        .join(SubOrder, col(OrderIngredientDeduction.sub_order_id) == col(SubOrder.id))
+        .join(
+            Ingredient,
+            col(OrderIngredientDeduction.ingredient_id) == col(Ingredient.id),
+        )
+        .where(
+            col(SubOrder.status) == OrderStatus.COMPLETED.value,
+            col(OrderIngredientDeduction.status) == "DEDUCTED",
+            *where_clauses,
+        )
+    )
+    total_cogs = int(round(float(session.execute(cogs_stmt).scalar() or 0)))
+    gross_margin_vnd = int(gmv) - total_cogs
 
     return AdminDashboardPublic(
         gmv=gmv,
@@ -422,6 +458,8 @@ def get_admin_dashboard(
         total_store_shipping_subsidy=total_store_ship_sub,
         net_platform_revenue=net_platform_revenue,
         total_merchant_payout=total_merchant_payout,
+        total_cogs=total_cogs,
+        gross_margin_vnd=gross_margin_vnd,
         reconciliation_diff=reconciliation_diff,
         total_sub_orders=total_sub,
         pending_sub_orders=pending_sub,

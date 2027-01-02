@@ -214,9 +214,14 @@ def evaluate_voucher_eligibility(
             )
             eligible_subtotal = min(eligible_subtotal, cat_eligible)
 
-    # 8. Min order amount check
-    if subtotal < voucher.min_order_amount:
-        missing = voucher.min_order_amount - subtotal
+    # 8. Min order amount check (use eligible_subtotal when scoped to products/categories)
+    min_order_base = (
+        eligible_subtotal
+        if (voucher.applicable_product_ids or voucher.applicable_categories)
+        else subtotal
+    )
+    if min_order_base < voucher.min_order_amount:
+        missing = voucher.min_order_amount - min_order_base
         return (
             False,
             f"Đơn chưa đạt tối thiểu {voucher.min_order_amount:,}đ (cần thêm {missing:,}đ)",

@@ -451,9 +451,11 @@ function CheckoutPage() {
                     className="mt-0.5 size-4 shrink-0 cursor-pointer accent-blue-600"
                   />
                   <span>
-                    Tôi đồng ý để Unopizza xử lý và chia sẻ thông tin giao nhận
-                    nêu trên cho đối tác vận chuyển nhằm thực hiện đơn hàng này
-                    (bắt buộc theo Điều 11, NĐ 13/2023/NĐ-CP).
+                    Tôi đã đọc và đồng ý với Điều kiện giao dịch chung, Chính
+                    sách giao nhận/đổi trả (NĐ 52/2013/NĐ-CP) và đồng ý để
+                    Unopizza xử lý, chia sẻ thông tin giao nhận nêu trên cho đối
+                    tác vận chuyển nhằm thực hiện đơn hàng này (bắt buộc theo
+                    Điều 11, NĐ 13/2023/NĐ-CP).
                   </span>
                 </label>
               </AlertDescription>

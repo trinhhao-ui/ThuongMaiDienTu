@@ -80,6 +80,14 @@ def process_ipn(session: Session, query_params: dict[str, str]) -> dict[str, str
     if not verify_signature(query_params, settings.VNPAY_HASH_SECRET):
         return {"RspCode": "97", "Message": "Invalid signature"}
 
+    vnp_tmn_code = query_params.get("vnp_TmnCode")
+    if (
+        settings.VNPAY_TMN_CODE
+        and vnp_tmn_code is not None
+        and vnp_tmn_code != settings.VNPAY_TMN_CODE
+    ):
+        return {"RspCode": "97", "Message": "Invalid TmnCode"}
+
     txn_ref = query_params.get("vnp_TxnRef", "")
     order = session.exec(
         select(Order)

@@ -66,8 +66,9 @@ class Settings(BaseSettings):
     FIRST_SUPERUSER: EmailStr
     FIRST_SUPERUSER_PASSWORD: str
 
-    # Unopizza Marketplace Config
-    DEFAULT_COMMISSION_RATE: float = 0.15
+    # Unopizza D2C Chain Store Config (default 0.0 commission for internal branches)
+    DEFAULT_COMMISSION_RATE: float = 0.0
+    MAX_COD_ORDER_TOTAL_VND: int = 1_000_000
     ENABLE_MOCK_PAYMENT: bool = False
     RATE_LIMIT_ENABLED: bool = True
     TRUSTED_PROXIES: str = ""

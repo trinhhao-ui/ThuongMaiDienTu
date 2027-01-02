@@ -23,7 +23,7 @@ class PaymentLog(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     order_id: uuid.UUID = Field(
-        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+        foreign_key="orders.id", nullable=False, index=True, ondelete="RESTRICT"
     )
     txn_ref: str = Field(max_length=64, index=True)
     gateway: str = Field(max_length=32)

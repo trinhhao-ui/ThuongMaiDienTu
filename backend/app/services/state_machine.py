@@ -112,12 +112,28 @@ def restore_cancelled_sub_order_resources(
                 prod.stock_quantity += qty_by_product[pid]
                 session.add(prod)
 
-    # Restore Flash Sale sold_count quota for items purchased at a discounted flash price
+    # Restore Flash Sale sold_count quota & Product.sold_count
     now = get_datetime_utc()
     for item in items:
+        prod_ref = session.get(Product, item.product_id)
+        if prod_ref is not None and (prod_ref.sold_count or 0) > 0:
+            prod_ref.sold_count = max(0, (prod_ref.sold_count or 0) - item.quantity)
+            session.add(prod_ref)
+
+        if item.flash_sale_id is not None:
+            exact_fs = session.exec(
+                select(FlashSale)
+                .where(FlashSale.id == item.flash_sale_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            ).first()
+            if exact_fs is not None and exact_fs.sold_count > 0:
+                exact_fs.sold_count = max(0, exact_fs.sold_count - item.quantity)
+                session.add(exact_fs)
+            continue
+
         if item.second_half_product_id is not None or item.custom_config:
             continue
-        prod_ref = session.get(Product, item.product_id)
         if prod_ref is None or item.unit_price_snapshot >= prod_ref.base_price:
             continue
         active_fs = session.exec(
@@ -303,29 +319,30 @@ def apply_sub_order_completed_effects(
     maybe_settle_cod_order(session, order, sub_order)
     release_driver_for_sub_order(session, sub_order.id, increment_completed=True)
 
-    # Auto-award Loyalty Points (1 pt / 10,000 VND, min 5 pts) & notify customer
-    earned_pts = max(5, int(sub_order.customer_paid) // 10_000)
+    # Auto-award Loyalty Points (1 pt / 10,000 VND; 0 pts for 0 VND orders to prevent farming)
+    earned_pts = int(sub_order.customer_paid) // 10_000
     cust = session.get(User, order.customer_id)
     if cust is not None:
-        cust.loyalty_points = (cust.loyalty_points or 0) + earned_pts
-        session.add(cust)
-        session.add(
-            LoyaltyTransaction(
-                user_id=cust.id,
-                order_id=order.id,
-                points_delta=earned_pts,
-                reason=f"Tích điểm hoàn thành đơn {order.payment_txn_ref}",
+        if earned_pts > 0:
+            cust.loyalty_points = (cust.loyalty_points or 0) + earned_pts
+            session.add(cust)
+            session.add(
+                LoyaltyTransaction(
+                    user_id=cust.id,
+                    order_id=order.id,
+                    points_delta=earned_pts,
+                    reason=f"Tích điểm hoàn thành đơn {order.payment_txn_ref}",
+                )
             )
-        )
-        session.add(
-            Notification(
-                user_id=cust.id,
-                title=f"Đơn {order.payment_txn_ref} giao thành công! (+{earned_pts} điểm)",
-                message=f"Cảm ơn bạn đã đặt hàng tại UnoPizza. Bạn vừa nhận được +{earned_pts} điểm thành viên!",
-                notif_type="LOYALTY",
-                link_url="/loyalty",
+            session.add(
+                Notification(
+                    user_id=cust.id,
+                    title=f"Đơn {order.payment_txn_ref} giao thành công! (+{earned_pts} điểm)",
+                    message=f"Cảm ơn bạn đã đặt hàng tại UnoPizza. Bạn vừa nhận được +{earned_pts} điểm thành viên!",
+                    notif_type="LOYALTY",
+                    link_url="/loyalty",
+                )
             )
-        )
 
         # Referral reward: grant +100 pts once to referrer when referred user completes their FIRST order
         if cust.referred_by_id is not None and cust.referred_by_id != cust.id:
@@ -527,9 +544,20 @@ def cancel_order_for_payment_failure(
     now = get_datetime_utc()
     for so in pending_subs:
         so.status = OrderStatus.CANCELLED
+        so.tracker_stage = TrackerStage.CANCELLED.value
         so.cancel_reason = reason[:500]
         so.updated_at = now
         session.add(so)
+        session.add(
+            OrderStatusHistory(
+                sub_order_id=so.id,
+                status=OrderStatus.CANCELLED.value,
+                tracker_stage=TrackerStage.CANCELLED.value,
+                note=reason[:500],
+                changed_by_id=None,
+                created_at=now,
+            )
+        )
         restore_cancelled_sub_order_resources(session, order, so)
     return len(pending_subs)
 
@@ -778,6 +806,9 @@ def transition_sub_order_status(
                 == CarrierStatus.DELIVERY_FAILED
             ):
                 allow_failed_delivery_cancel = True
+                shipment.carrier_status = CarrierStatus.CANCELLED
+                shipment.updated_at = get_datetime_utc()
+                session.add(shipment)
 
         if (
             target not in allowed

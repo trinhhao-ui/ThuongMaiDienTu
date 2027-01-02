@@ -24,7 +24,7 @@ from app.models.order import (
     TrackerStage,
 )
 from app.models.store import Store, StoreStatus
-from app.models.user import User
+from app.models.user import User, get_datetime_utc
 from app.models.voucher import DiscountType, Voucher, VoucherScope, VoucherUsage
 from app.services.branch_availability_service import (
     evaluate_products_availability_for_store,
@@ -473,6 +473,7 @@ def execute_checkout(
                 product_ids=cart_product_ids,
                 categories=cart_categories,
                 product_subtotals=product_subtotals,
+                category_subtotals=category_subtotals,
             )
             if not s_ok:
                 code_err = (
@@ -510,10 +511,23 @@ def execute_checkout(
                 status_code=400,
                 detail="VNPay cannot process 0 VND orders. Please choose COD or adjust vouchers.",
             )
+        if (
+            req.payment_method == PaymentMethod.COD
+            and grand_total > settings.MAX_COD_ORDER_TOTAL_VND
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Đơn hàng COD vượt quá hạn mức {settings.MAX_COD_ORDER_TOTAL_VND:,}đ. "
+                    "Vui lòng thanh toán trực tuyến qua VNPay để xác nhận đơn."
+                ),
+            )
 
         # 8. Mutate inventory, Flash Sale quota & voucher usage atomically
+        flash_sale_by_product: dict[uuid.UUID, uuid.UUID] = {}
         for fs, fs_qty in applied_flash_sales:
             fs.sold_count += fs_qty
+            flash_sale_by_product[fs.product_id] = fs.id
             session.add(fs)
 
         if req.fulfillment_type == FulfillmentType.STANDARD:
@@ -563,6 +577,9 @@ def execute_checkout(
             shipping_voucher_id=shipping_voucher.id if shipping_voucher else None,
             grand_total=grand_total,
             shipping_address_snapshot=shipping_snapshot,
+            pii_consent_accepted_at=(
+                get_datetime_utc() if req.pii_consent_accepted else None
+            ),
         )
         session.add(order)
         session.flush()
@@ -668,6 +685,7 @@ def execute_checkout(
                 oi = OrderItem(
                     sub_order_id=sub_order.id,
                     product_id=primary.id,
+                    flash_sale_id=flash_sale_by_product.get(primary.id),
                     second_half_product_id=second_half.id if second_half else None,
                     product_name_snapshot=snap_name,
                     second_half_name_snapshot=second_half.name if second_half else None,

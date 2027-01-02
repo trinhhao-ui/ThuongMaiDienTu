@@ -49,7 +49,7 @@ class VoucherBase(SQLModel):
     valid_to: datetime
     first_order_only: bool = False
     is_active: bool = True
-    is_stackable: bool = True
+    is_stackable: bool = False
     no_expiry: bool = False
     unlimited_usage: bool = False
     restore_on_cancel: bool = True
@@ -101,7 +101,7 @@ class VoucherUsage(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     voucher_id: uuid.UUID = Field(
-        foreign_key="vouchers.id", nullable=False, index=True, ondelete="CASCADE"
+        foreign_key="vouchers.id", nullable=False, index=True, ondelete="RESTRICT"
     )
     user_id: uuid.UUID = Field(
         foreign_key="user.id", nullable=False, index=True, ondelete="CASCADE"
@@ -133,7 +133,8 @@ class VoucherCreate(SQLModel):
     valid_to: datetime
     first_order_only: bool = False
     is_active: bool = True
-    is_stackable: bool = True
+    is_stackable: bool = False
+    is_concentrated_promo: bool = False
     no_expiry: bool = False
     unlimited_usage: bool = False
     restore_on_cancel: bool = True
@@ -149,8 +150,14 @@ class VoucherCreate(SQLModel):
     def _validate_voucher_rules(self) -> Self:
         if not self.no_expiry and self.valid_to <= self.valid_from:
             raise ValueError("valid_to must be after valid_from")
-        if self.discount_type == DiscountType.PERCENT and not (1 <= self.discount_value <= 100):
-            raise ValueError("PERCENT discount_value must be between 1 and 100")
+        max_pct = 100 if self.is_concentrated_promo else 50
+        if self.discount_type == DiscountType.PERCENT and not (
+            1 <= self.discount_value <= max_pct
+        ):
+            raise ValueError(
+                f"PERCENT discount_value must be between 1 and {max_pct} "
+                "(NĐ 81/2018/NĐ-CP giới hạn khuyến mãi thông thường tối đa 50%)"
+            )
         return self
 
 
@@ -176,6 +183,18 @@ class VoucherUpdate(SQLModel):
     applicable_product_ids: list[str] | None = None
     applicable_categories: list[str] | None = None
     applicable_delivery_modes: list[str] | None = None
+    is_concentrated_promo: bool = False
+
+    @model_validator(mode="after")
+    def _validate_voucher_update_rules(self) -> Self:
+        if (
+            self.valid_from is not None
+            and self.valid_to is not None
+            and not self.no_expiry
+            and self.valid_to <= self.valid_from
+        ):
+            raise ValueError("valid_to must be after valid_from")
+        return self
 
 
 class VoucherPublic(SQLModel):

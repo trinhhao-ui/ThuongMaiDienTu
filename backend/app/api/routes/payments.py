@@ -58,8 +58,17 @@ def create_vnpay_payment_url(
         raise HTTPException(
             status_code=400, detail="Order does not use VNPay payment method"
         )
-    if str(order.payment_status) == PaymentStatus.PAID.value:
-        raise HTTPException(status_code=400, detail="Order is already paid")
+    if str(order.payment_status) in {
+        PaymentStatus.PAID.value,
+        PaymentStatus.REFUND_REQUIRED.value,
+        PaymentStatus.PARTIALLY_REFUNDED.value,
+        PaymentStatus.REFUNDED.value,
+        PaymentStatus.FAILED.value,
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Order cannot be paid in status {order.payment_status}",
+        )
     if order.grand_total <= 0:
         raise HTTPException(
             status_code=400, detail="VNPay cannot process 0 VND orders"

@@ -300,14 +300,24 @@ def track_order_by_code(
     if not order:
         raise HTTPException(status_code=404, detail="Không tìm thấy mã đơn hàng")
     pub = _build_order_public(session, order)
-    # Redact sensitive PII for unauthenticated tracking
+    # Redact sensitive PII for unauthenticated tracking (NĐ 13/2023/NĐ-CP)
     safe_snap = {
         "district": pub.shipping_address_snapshot.get("district", ""),
         "city": pub.shipping_address_snapshot.get("city", "TP.HCM"),
     }
     pub.shipping_address_snapshot = safe_snap
+    pub.customer_note = None
     for so in pub.sub_orders:
         so.shipping_address_snapshot = safe_snap
+        if so.shipment is not None:
+            if so.shipment.driver_phone:
+                digits = "".join(ch for ch in so.shipment.driver_phone if ch.isdigit())
+                so.shipment.driver_phone = (
+                    f"{digits[:3]}****{digits[-2:]}" if len(digits) >= 6 else "***"
+                )
+            if so.shipment.driver_name:
+                parts = so.shipment.driver_name.strip().split()
+                so.shipment.driver_name = f"{parts[0]} ***" if parts else "Tài xế"
     return pub
 
 

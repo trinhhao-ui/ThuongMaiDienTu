@@ -653,6 +653,11 @@ def test_loop3_internal_driver_dispatch_and_loop4_booking_chat_branch_rbac(
     assert client.patch(
         f"{settings.API_V1_STR}/admin/bookings/{booking_id}",
         headers=staff_a_headers,
+        json={"status": "CONFIRMED", "staff_note": "Da xac nhan giu ban"},
+    ).status_code == 200
+    assert client.patch(
+        f"{settings.API_V1_STR}/admin/bookings/{booking_id}",
+        headers=staff_a_headers,
         json={"status": "COMPLETED", "staff_note": "Khach da dung bua xong"},
     ).status_code == 200
     # Cannot reactivate COMPLETED booking

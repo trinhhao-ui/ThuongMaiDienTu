@@ -215,7 +215,7 @@ def _build_grounding_prompt(ctx: dict[str, object]) -> str:
         + "\n\n=== CHI NHÁNH UNOPIZZA ===\n"
         + ("\n".join(store_lines) if store_lines else "Chưa có dữ liệu chi nhánh.")
         + "\n\n=== TÙY CHỌN SIZE & ĐẾ BÁNH ===\n"
-        "- Size S (20cm · 6 miếng · mặc định), Size M (26cm · 8 miếng · +45.000đ), Size L (32cm · 10 miếng · +90.000đ)\n"
+        "- Size S (20cm · 6 miếng · mặc định), Size M (25cm · 8 miếng · +35.000đ), Size L (30cm · 10 miếng · +70.000đ)\n"
         "- Đế mỏng giòn Ý (mặc định), Đế dày truyền thống (+15.000đ), Đế viền phô mai Mozzarella (+35.000đ), Đế viền xúc xích phô mai (+45.000đ)\n"
         "- Chính sách giao hàng: Giao nóng 25–40 phút tùy chi nhánh & khoảng cách, hỗ trợ COD hoặc VNPay Sandbox (môi trường demo).\n"
         + (
@@ -226,18 +226,31 @@ def _build_grounding_prompt(ctx: dict[str, object]) -> str:
     )
 
 
+def _mask_pii_for_external_llm(text: str) -> str:
+    """Redact Vietnamese phone numbers & emails before sending prompts to external LLM APIs (NĐ 13/2023)."""
+    masked = re.sub(
+        r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}",
+        "[EMAIL_REDACTED]",
+        text,
+    )
+    masked = re.sub(r"(?<!\d)(?:\+84|84|0)\d{8,10}(?!\d)", "[PHONE_REDACTED]", masked)
+    return masked
+
+
 def _call_real_llm(
     system_prompt: str,
     history: list[SupportMessage],
     user_message: str,
 ) -> tuple[str | None, str]:
     """Call OpenAI or Gemini if API key is configured in backend env."""
+    safe_system = _mask_pii_for_external_llm(system_prompt)
+    safe_user_msg = _mask_pii_for_external_llm(user_message)
     if settings.OPENAI_API_KEY and settings.OPENAI_API_KEY.strip():
-        messages = [{"role": "system", "content": system_prompt}]
+        messages = [{"role": "system", "content": safe_system}]
         for m in history[-8:]:
             role = "user" if m.sender_role == ChatSenderRole.CUSTOMER else "assistant"
-            messages.append({"role": role, "content": m.content})
-        messages.append({"role": "user", "content": user_message})
+            messages.append({"role": role, "content": _mask_pii_for_external_llm(m.content)})
+        messages.append({"role": "user", "content": safe_user_msg})
         try:
             resp = httpx.post(
                 "https://api.openai.com/v1/chat/completions",

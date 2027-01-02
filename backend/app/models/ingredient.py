@@ -33,6 +33,14 @@ class IngredientBase(SQLModel):
     description: str | None = Field(default=None, max_length=300)
     is_available: bool = Field(default=True)
     sort_order: int = Field(default=0)
+    ingredient_id: uuid.UUID | None = Field(
+        default=None,
+        foreign_key="ingredients.id",
+        nullable=True,
+        index=True,
+        ondelete="SET NULL",
+    )
+    bom_qty_per_unit: float = Field(default=0.05, ge=0.0)
 
 
 class Ingredient(IngredientBase, table=True):
@@ -53,6 +61,8 @@ class IngredientCreate(SQLModel):
     description: str | None = Field(default=None, max_length=300)
     is_available: bool = True
     sort_order: int = 0
+    ingredient_id: uuid.UUID | None = None
+    bom_qty_per_unit: float = Field(default=0.05, ge=0.0)
 
 
 class IngredientUpdate(SQLModel):
@@ -66,6 +76,8 @@ class IngredientUpdate(SQLModel):
     description: str | None = Field(default=None, max_length=300)
     is_available: bool | None = None
     sort_order: int | None = None
+    ingredient_id: uuid.UUID | None = None
+    bom_qty_per_unit: float | None = Field(default=None, ge=0.0)
 
 
 class IngredientPublic(SQLModel):
@@ -80,6 +92,8 @@ class IngredientPublic(SQLModel):
     description: str | None = None
     is_available: bool
     sort_order: int
+    ingredient_id: uuid.UUID | None = None
+    bom_qty_per_unit: float = 0.05
     created_at: datetime
 
 

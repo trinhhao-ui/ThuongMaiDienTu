@@ -728,6 +728,7 @@ export function useCheckoutFlow(initialType?: CartType) {
           store_id: targetStoreId,
           payment_method: paymentMethod,
           delivery_mode: deliveryMode,
+          pii_consent_accepted: true,
           scheduled_at:
             scheduleType === "SCHEDULED" && scheduledAt
               ? new Date(scheduledAt).toISOString()

@@ -109,7 +109,7 @@ export function StoreSubOrderCard({
         <div className="space-y-1.5 pt-2">
           <div className="flex items-center gap-2">
             <Input
-              placeholder="Mã giảm giá riêng của quán (vd: NAPOLI15)"
+              placeholder="Mã ưu đãi chi nhánh UnoPizza (nếu có)"
               value={voucherCode}
               onChange={(e) => onChangeVoucherCode(e.target.value)}
             />
@@ -125,7 +125,7 @@ export function StoreSubOrderCard({
           </div>
           {availableStoreVouchers.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-muted-foreground">
-              <span>Chọn nhanh mã quán:</span>
+              <span>Chọn nhanh mã ưu đãi chi nhánh:</span>
               {availableStoreVouchers.map((v) => (
                 <button
                   key={v.id}

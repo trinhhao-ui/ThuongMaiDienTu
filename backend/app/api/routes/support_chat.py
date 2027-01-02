@@ -236,8 +236,21 @@ def _assert_conversation_access(
     conv: SupportConversation,
     current_user: User | None,
     guest_token: str | None,
+    session: Session | None = None,
 ) -> None:
     if _is_staff(current_user):
+        assert current_user is not None
+        if current_user.is_superuser or current_user.role == UserRole.ADMIN:
+            return
+        # Enforce branch isolation for STAFF / STORE_MANAGER (P0-6)
+        scoped_store_id = resolve_scoped_store_id(current_user)
+        if conv.order_id is not None and session is not None:
+            order = session.get(Order, conv.order_id)
+            if order is not None and order.store_id is not None and order.store_id != scoped_store_id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Bạn không có quyền truy cập hội thoại thuộc chi nhánh khác",
+                )
         return
     if conv.user_id is not None:
         if current_user is None or current_user.id != conv.user_id:
@@ -545,7 +558,7 @@ def get_conversation_detail(
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
-    _assert_conversation_access(conv, current_user, guest_token)
+    _assert_conversation_access(conv, current_user, guest_token, session)
     return _serialize_conversation(session, conv, include_messages=True)
 
 
@@ -562,7 +575,7 @@ async def send_customer_message(
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
-    _assert_conversation_access(conv, current_user, body.guest_token)
+    _assert_conversation_access(conv, current_user, body.guest_token, session)
 
     sender_name = (
         (current_user.full_name or current_user.email)
@@ -666,7 +679,7 @@ async def handoff_to_staff(
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
-    _assert_conversation_access(conv, current_user, guest_token)
+    _assert_conversation_access(conv, current_user, guest_token, session)
 
     if current_user is None:
         if guest_name and guest_name.strip():
@@ -730,7 +743,7 @@ def mark_conversation_read(
     conv = session.get(SupportConversation, conversation_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Không tìm thấy cuộc hội thoại.")
-    _assert_conversation_access(conv, current_user, guest_token)
+    _assert_conversation_access(conv, current_user, guest_token, session)
 
     if _is_staff(current_user):
         conv.unread_by_staff = 0

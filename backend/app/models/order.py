@@ -98,6 +98,7 @@ class Order(SQLModel, table=True):
     )
     scheduled_at: datetime | None = Field(default=None)
     customer_note: str | None = Field(default=None, max_length=500)
+    pii_consent_accepted_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=get_datetime_utc)
 
 
@@ -170,7 +171,7 @@ class RefundRecord(SQLModel, table=True):
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     order_id: uuid.UUID = Field(
-        foreign_key="orders.id", nullable=False, index=True, ondelete="CASCADE"
+        foreign_key="orders.id", nullable=False, index=True, ondelete="RESTRICT"
     )
     sub_order_id: uuid.UUID | None = Field(
         default=None, foreign_key="sub_orders.id", nullable=True, index=True, ondelete="SET NULL"
@@ -180,6 +181,11 @@ class RefundRecord(SQLModel, table=True):
     status: RefundStatus = Field(
         default=RefundStatus.PENDING,
         sa_column=Column(String(20), nullable=False, server_default="PENDING"),
+    )
+    gateway_refund_id: str | None = Field(default=None, max_length=120)
+    evidence_url: str | None = Field(default=None, max_length=500)
+    requested_by_id: uuid.UUID | None = Field(
+        default=None, foreign_key="user.id", nullable=True, ondelete="SET NULL"
     )
     resolved_at: datetime | None = Field(default=None)
     resolved_by_id: uuid.UUID | None = Field(
@@ -198,6 +204,9 @@ class OrderItem(SQLModel, table=True):
     )
     product_id: uuid.UUID = Field(
         foreign_key="products.id", nullable=False, ondelete="RESTRICT"
+    )
+    flash_sale_id: uuid.UUID | None = Field(
+        default=None, foreign_key="flash_sales.id", nullable=True, ondelete="SET NULL"
     )
     second_half_product_id: uuid.UUID | None = Field(
         default=None, foreign_key="products.id", nullable=True, ondelete="SET NULL"
@@ -257,6 +266,7 @@ class CheckoutRequest(SQLModel):
     store_voucher_codes: dict[str, str] = Field(default_factory=dict)
     platform_voucher_code: str | None = None
     shipping_voucher_code: str | None = None
+    pii_consent_accepted: bool = False
 
 
 class SubOrderStatusUpdate(SQLModel):
@@ -353,6 +363,7 @@ class OrderPublic(SQLModel):
     grand_total: int
     refund_required_amount: int = 0
     shipping_address_snapshot: dict[str, Any]
+    pii_consent_accepted_at: datetime | None = None
     created_at: datetime
     sub_orders: list[SubOrderPublic] = []
 
@@ -367,9 +378,17 @@ class SubOrdersPublic(SQLModel):
     count: int
 
 
+class RefundRequestCreate(SQLModel):
+    sub_order_id: uuid.UUID | None = None
+    amount: int | None = Field(default=None, gt=0)
+    reason: str = Field(min_length=5, max_length=500)
+    evidence_url: str | None = Field(default=None, max_length=500)
+
+
 class RefundRecordResolveRequest(SQLModel):
     status: RefundStatus
     resolution_note: str | None = Field(default=None, max_length=500)
+    gateway_refund_id: str | None = Field(default=None, max_length=120)
 
 
 class RefundRecordPublic(SQLModel):
@@ -381,6 +400,9 @@ class RefundRecordPublic(SQLModel):
     amount: int
     reason: str
     status: RefundStatus
+    gateway_refund_id: str | None = None
+    evidence_url: str | None = None
+    requested_by_id: uuid.UUID | None = None
     resolved_at: datetime | None = None
     resolved_by_id: uuid.UUID | None = None
     resolution_note: str | None = None

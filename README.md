@@ -1,8 +1,8 @@
-# Unopizza — Sàn Thương mại Điện tử Pizza Mô hình Lai (Hybrid O2O & E-Commerce)
+# Unopizza — Hệ thống Thương mại Điện tử Chuỗi Cửa Hàng F&B (D2C Chain Store + O2O)
 
-**Unopizza** là nền tảng Multi-vendor Marketplace vận hành song song hai chuỗi cung ứng trên cùng một hệ thống:
-1. **Pizza tươi giao nóng tức thời (`INSTANT` — O2O):** Tùy biến *Pizza Configurator* (Size, Đế, Viền, Topping, ghép **Half-and-Half**), giới hạn 1 cửa hàng / 1 đơn để bảo toàn nhiệt độ bánh, giao hỏa tốc 20–35 phút qua **AhaMove v3**.
-2. **Nguyên liệu & Bộ tự làm tại nhà (`STANDARD` — E-Commerce):** Đế bánh cấp đông, phô mai, xốt San Marzano, *DIY Pizza Kit*; quản lý tồn kho nguyên tử (`ACID`), cho phép mua gộp nhiều gian hàng trong 1 phiên thanh toán và tự tách đơn con (`sub_orders`), giao liên quận qua **GHN v2**.
+**Unopizza** là nền tảng thương mại điện tử D2C đa chi nhánh kết hợp O2O vận hành song song hai chuỗi cung ứng trên cùng một hệ thống:
+1. **Pizza tươi giao nóng tức thời (`INSTANT` — O2O):** Tùy biến *3D Pizza Builder* & *Pizza Configurator* (Size, Đế, Viền, Topping, ghép **Half-and-Half**), tự động định tuyến chi nhánh gần nhất trong bán kính 10km (Haversine), giao hỏa tốc 20–35 phút qua đội giao hàng nội bộ / **AhaMove v3**; kết hợp đặt bàn & đặt tiệc tại quán theo sức chứa chi nhánh.
+2. **Nguyên liệu & Bộ tự làm tại nhà (`STANDARD` — E-Commerce):** Đế bánh cấp đông, phô mai, xốt San Marzano, *DIY Pizza Kit*; quản lý tồn kho nguyên tử (`ACID` + `BOM`), giao liên quận/tỉnh qua **GHN v2**.
 
 Tài liệu kỹ thuật chi tiết:
 - Kiến trúc, ERD & State Machine: [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)

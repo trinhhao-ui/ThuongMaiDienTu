@@ -31,6 +31,9 @@ from app.models import (
     UserUpdateMe,
     get_datetime_utc,
 )
+from app.models.booking import TableBooking
+from app.models.enterprise import SupportTicket
+from app.models.support_chat import SupportConversation, SupportMessage
 from app.utils import generate_new_account_email, send_email
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -203,8 +206,42 @@ def _delete_or_anonymize_user(session: SessionDep, user: User) -> None:
                 detail="Cannot delete merchant account while store has active orders in progress",
             )
 
-    # Always erase saved personal address book (NĐ 13/2023/NĐ-CP Điều 16)
+    # Always erase saved personal address book & anonymize support/booking PII (NĐ 13/2023/NĐ-CP Điều 16)
     session.execute(delete(UserAddress).where(col(UserAddress.user_id) == user.id))
+
+    for ticket in session.exec(
+        select(SupportTicket).where(SupportTicket.user_id == user.id)
+    ).all():
+        ticket.guest_name = "Đã ẩn danh"
+        ticket.guest_phone = None
+        ticket.guest_email = None
+        session.add(ticket)
+
+    user_convs = list(
+        session.exec(
+            select(SupportConversation).where(SupportConversation.user_id == user.id)
+        ).all()
+    )
+    for conv in user_convs:
+        conv.customer_name = "Đã ẩn danh"
+        conv.guest_name = None
+        conv.guest_email = None
+        conv.last_message_preview = "[Đã ẩn danh]"
+        session.add(conv)
+        for msg in session.exec(
+            select(SupportMessage).where(SupportMessage.conversation_id == conv.id)
+        ).all():
+            if msg.sender_id == user.id:
+                msg.content = "[Nội dung đã ẩn danh theo NĐ 13/2023/NĐ-CP]"
+                session.add(msg)
+
+    for bk in session.exec(
+        select(TableBooking).where(TableBooking.user_id == user.id)
+    ).all():
+        bk.guest_name = "Đã ẩn danh"
+        bk.guest_phone = "[REDACTED]"
+        bk.guest_email = None
+        session.add(bk)
 
     customer_orders = list(
         session.exec(select(Order).where(Order.customer_id == user.id)).all()

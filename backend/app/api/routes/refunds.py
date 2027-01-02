@@ -17,7 +17,9 @@ from app.models.order import (
     RefundRecordPublic,
     RefundRecordResolveRequest,
     RefundRecordsPublic,
+    RefundRequestCreate,
     RefundStatus,
+    SubOrder,
 )
 from app.models.user import UserRole, get_datetime_utc
 
@@ -36,6 +38,9 @@ def _to_refund_public(
         amount=record.amount,
         reason=record.reason,
         status=RefundStatus(record.status),
+        gateway_refund_id=record.gateway_refund_id,
+        evidence_url=record.evidence_url,
+        requested_by_id=record.requested_by_id,
         resolved_at=record.resolved_at,
         resolved_by_id=record.resolved_by_id,
         resolution_note=record.resolution_note,
@@ -167,6 +172,8 @@ def admin_resolve_refund(
     record.status = body.status
     record.resolved_at = get_datetime_utc()
     record.resolved_by_id = current_user.id
+    if body.gateway_refund_id and body.gateway_refund_id.strip():
+        record.gateway_refund_id = body.gateway_refund_id.strip()[:120]
     if body.resolution_note and body.resolution_note.strip():
         record.resolution_note = body.resolution_note.strip()[:500]
     session.add(record)
@@ -192,6 +199,84 @@ def admin_resolve_refund(
             link_url="/orders",
         )
     )
+    session.commit()
+    session.refresh(record)
+    session.refresh(order)
+    return _to_refund_public(record, order)
+
+
+@router.post(
+    "/orders/{order_id}/refund-request",
+    response_model=RefundRecordPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def customer_request_refund(
+    order_id: uuid.UUID,
+    body: RefundRequestCreate,
+    session: SessionDep,
+    current_user: CurrentUser,
+) -> Any:
+    """Allow customer to submit a full or partial refund request for a paid order."""
+    order = session.exec(
+        select(Order)
+        .where(Order.id == order_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).first()
+    is_admin = current_user.is_superuser or current_user.role == UserRole.ADMIN
+    if not order or (order.customer_id != current_user.id and not is_admin):
+        raise HTTPException(status_code=404, detail="Order not found")
+
+    if str(order.payment_status) not in {
+        PaymentStatus.PAID.value,
+        PaymentStatus.PARTIALLY_REFUNDED.value,
+        PaymentStatus.REFUND_REQUIRED.value,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Chỉ có thể yêu cầu hoàn tiền cho đơn hàng đã thanh toán",
+        )
+
+    target_sub_order: SubOrder | None = None
+    if body.sub_order_id is not None:
+        target_sub_order = session.get(SubOrder, body.sub_order_id)
+        if not target_sub_order or target_sub_order.order_id != order.id:
+            raise HTTPException(status_code=404, detail="Sub-order not found")
+        cap_base = int(target_sub_order.customer_paid)
+    else:
+        cap_base = int(order.grand_total)
+
+    existing_records = list(
+        session.exec(
+            select(RefundRecord).where(RefundRecord.order_id == order.id)
+        ).all()
+    )
+    already_claimed = sum(
+        int(r.amount)
+        for r in existing_records
+        if str(r.status) in {RefundStatus.PENDING.value, RefundStatus.COMPLETED.value}
+    )
+    remaining_refundable = max(0, min(cap_base, int(order.grand_total) - already_claimed))
+    req_amount = int(body.amount) if body.amount is not None else remaining_refundable
+
+    if req_amount <= 0 or req_amount > remaining_refundable:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Số tiền yêu cầu hoàn ({req_amount:,}đ) vượt quá hạn mức có thể hoàn ({remaining_refundable:,}đ)",
+        )
+
+    record = RefundRecord(
+        order_id=order.id,
+        sub_order_id=target_sub_order.id if target_sub_order else None,
+        amount=req_amount,
+        reason=body.reason.strip()[:500],
+        evidence_url=body.evidence_url.strip()[:500] if body.evidence_url else None,
+        requested_by_id=current_user.id,
+        status=RefundStatus.PENDING,
+    )
+    session.add(record)
+    session.flush()
+    _sync_order_refund_state(session, order)
     session.commit()
     session.refresh(record)
     session.refresh(order)

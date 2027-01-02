@@ -293,12 +293,16 @@ def lookup_guest_support_tickets(
     for t in raw_items:
         copy = SupportTicket.model_validate(t)
         if not is_ops and (current_user is None or t.user_id != current_user.id):
-            # Mask guest email on unauthenticated lookup while preserving SORRY code for guest's own ticket
+            # Mask guest PII and apology voucher codes on unauthenticated lookup (NĐ 13/2023)
             copy.guest_email = None
-            if t.user_id is not None and copy.resolution_note:
+            copy.evidence_url = None
+            if copy.guest_name:
+                parts = copy.guest_name.strip().split()
+                copy.guest_name = f"{parts[0][0]}***" if parts else "***"
+            if copy.resolution_note:
                 copy.resolution_note = re.sub(
                     r"SORRY[A-Z0-9-]+",
-                    "[Mã ưu đãi đã gửi qua CSKH]",
+                    "[Mã ưu đãi đã gửi riêng qua CSKH]",
                     copy.resolution_note,
                 )
         sanitized.append(copy)

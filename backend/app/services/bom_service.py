@@ -10,6 +10,7 @@ from sqlmodel import Session, select
 
 from app.models.bom import OrderIngredientDeduction, ProductRecipe
 from app.models.enterprise import Ingredient, IngredientLog
+from app.models.ingredient import Ingredient as BuilderIngredient
 from app.models.order import OrderItem, OrderItemModifier, SubOrder
 from app.models.user import get_datetime_utc
 
@@ -28,9 +29,9 @@ def _extract_item_size_and_crust(
         name = (m.modifier_name_snapshot or "").lower()
         if "size s" in name or "20cm" in name:
             size_code = "S"
-        elif "size l" in name or "32cm" in name:
+        elif "size l" in name or "32cm" in name or "30cm" in name:
             size_code = "L"
-        elif "size m" in name or "26cm" in name:
+        elif "size m" in name or "26cm" in name or "25cm" in name:
             size_code = "M"
 
         if "viền xúc xích" in name:
@@ -44,10 +45,45 @@ def _extract_item_size_and_crust(
     return size_code, crust_code
 
 
+def _accumulate_product_recipes(
+    session: Session,
+    product_id: uuid.UUID,
+    item_size: str | None,
+    item_crust: str | None,
+    quantity: int,
+    weight: float,
+    required: dict[uuid.UUID, float],
+) -> None:
+    recipes = session.exec(
+        select(ProductRecipe).where(ProductRecipe.product_id == product_id)
+    ).all()
+    if not recipes:
+        return
+
+    # If item_size is None, avoid summing S+M+L simultaneously: pick default "M" (or first size present)
+    effective_size = item_size
+    if effective_size is None:
+        available_sizes = {r.size_code.upper() for r in recipes if r.size_code}
+        if available_sizes:
+            effective_size = "M" if "M" in available_sizes else sorted(available_sizes)[0]
+
+    for rec in recipes:
+        if rec.size_code and effective_size and rec.size_code.upper() != effective_size:
+            continue
+        if rec.crust_code and item_crust and rec.crust_code.lower() != item_crust:
+            continue
+        effective_qty = (
+            rec.qty_per_unit * (1.0 + (rec.wastage_pct / 100.0)) * quantity * weight
+        )
+        required[rec.ingredient_id] = round(
+            required[rec.ingredient_id] + effective_qty, 4
+        )
+
+
 def compute_sub_order_bom_requirements(
     session: Session, sub_order: SubOrder
 ) -> dict[uuid.UUID, float]:
-    """Compute exact required ingredient quantities for a SubOrder based on configured BOM recipes."""
+    """Compute exact required ingredient quantities for a SubOrder (including Half-and-Half & Custom Pizza Builder)."""
     items = session.exec(
         select(OrderItem).where(OrderItem.sub_order_id == sub_order.id)
     ).all()
@@ -56,22 +92,52 @@ def compute_sub_order_bom_requirements(
     for item in items:
         if item.product_id is None:
             continue
-        recipes = session.exec(
-            select(ProductRecipe).where(ProductRecipe.product_id == item.product_id)
-        ).all()
-        if not recipes:
-            continue
         item_size, item_crust = _extract_item_size_and_crust(session, item.id)
-        for rec in recipes:
-            if rec.size_code and item_size and rec.size_code.upper() != item_size:
-                continue
-            if rec.crust_code and item_crust and rec.crust_code.lower() != item_crust:
-                continue
-            # Effective quantity including configured wastage_pct
-            effective_qty = rec.qty_per_unit * (1.0 + (rec.wastage_pct / 100.0)) * item.quantity
-            required[rec.ingredient_id] = round(
-                required[rec.ingredient_id] + effective_qty, 4
+        cfg = item.custom_config if isinstance(item.custom_config, dict) else None
+        if item_size is None and cfg and cfg.get("size"):
+            item_size = str(cfg["size"]).strip().upper()
+
+        if item.second_half_product_id is not None:
+            _accumulate_product_recipes(
+                session, item.product_id, item_size, item_crust, item.quantity, 0.5, required
             )
+            _accumulate_product_recipes(
+                session,
+                item.second_half_product_id,
+                item_size,
+                item_crust,
+                item.quantity,
+                0.5,
+                required,
+            )
+        else:
+            _accumulate_product_recipes(
+                session, item.product_id, item_size, item_crust, item.quantity, 1.0, required
+            )
+
+        # Deduct linked BOM ingredients for Custom Pizza Builder toppings
+        if cfg and isinstance(cfg.get("ingredients"), list):
+            raw_ids: list[uuid.UUID] = []
+            for entry in cfg["ingredients"]:
+                raw_id = entry.get("id") if isinstance(entry, dict) else entry
+                if raw_id:
+                    try:
+                        raw_ids.append(uuid.UUID(str(raw_id)))
+                    except ValueError:
+                        continue
+            if raw_ids:
+                builder_ings = session.exec(
+                    select(BuilderIngredient).where(
+                        BuilderIngredient.id.in_(raw_ids)  # type: ignore[attr-defined]
+                    )
+                ).all()
+                for bi in builder_ings:
+                    if bi.ingredient_id is not None and bi.bom_qty_per_unit > 0:
+                        required[bi.ingredient_id] = round(
+                            required[bi.ingredient_id]
+                            + (bi.bom_qty_per_unit * item.quantity),
+                            4,
+                        )
 
     return dict(required)
 

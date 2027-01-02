@@ -135,7 +135,14 @@ export function Footer() {
               </li>
               <li className="flex items-start gap-2.5">
                 <MapPin className="mt-0.5 size-4 shrink-0 text-[#D9362B]" />
-                <span>Hệ thống chi nhánh tại TP. Hồ Chí Minh</span>
+                <span>
+                  Trụ sở chính: Số 01 Võ Văn Ngân, P. Linh Chiểu, TP. Thủ Đức,
+                  TP. Hồ Chí Minh (Hệ thống chi nhánh UnoPizza)
+                </span>
+              </li>
+              <li className="text-[12px] text-[#C8B6A6]">
+                Đơn vị vận hành (mẫu học thuật): Công ty TNHH UnoPizza Việt Nam
+                · MST/GPKD: 0310000000 (Sở KH&amp;ĐT TP.HCM cấp)
               </li>
             </ul>
           </div>
@@ -145,6 +152,10 @@ export function Footer() {
         <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-[#FFF4E5]/12 pt-6 text-center text-[13px] text-[#C8B6A6] sm:flex-row sm:text-left">
           <p>© {currentYear} UnoPizza — Modern Italian Pizzeria &amp; 3D Studio.</p>
           <div className="flex flex-wrap items-center justify-center gap-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#74A671]/40 bg-[#74A671]/10 px-2.5 py-0.5 text-[12px] text-[#A8D5A3]">
+              <ShieldCheck className="size-3.5 text-[#74A671]" />
+              Mô phỏng Biểu trưng Thông báo Bộ Công Thương (NĐ 52/2013 &amp; NĐ 85/2021)
+            </span>
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="size-4 text-[#74A671]" />
               Môi trường Sandbox học thuật — Không phát sinh giao dịch thật.
